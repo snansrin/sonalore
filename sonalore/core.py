@@ -104,8 +104,12 @@ def group_words(words, turns):
         if rows and rows[-1]['speaker'] == label and w['start'] - rows[-1]['end'] < 1.2 and w['end'] - rows[-1]['start'] < 25:
             rows[-1]['end'] = w['end']
             rows[-1]['text'] += w['text']
+            rows[-1]['word_probs'].append(w.get('probability'))
         else:
-            rows.append(dict(start=w['start'], end=w['end'], speaker=label, text=w['text']))
+            rows.append(dict(start=w['start'], end=w['end'], speaker=label, text=w['text'], word_probs=[w.get('probability')]))
+    for r in rows:
+        probs = [p for p in r.pop('word_probs') if isinstance(p, (int,float))]
+        r['confidence'] = sum(probs)/len(probs) if probs else None
     return [dict(r, text=r['text'].strip()) for r in rows if r['text'].strip()]
 
 
@@ -129,12 +133,12 @@ class Engine:
             from faster_whisper import WhisperModel
             self.model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, local_files_only=a.offline)
         stage("Ses metne dönüştürülüyor", 0)
-        segments, info = self.model.transcribe(pcm_input(wav), language=None if a.language == 'auto' else a.language, beam_size=5, vad_filter=True, word_timestamps=True, initial_prompt=a.vocabulary or None, condition_on_previous_text=False)
+        segments, info = self.model.transcribe(pcm_input(wav), language=None if a.language == 'auto' else a.language, beam_size=8 if getattr(a, "quality", "standard")=="precision" else 5, vad_filter=True, vad_parameters={"min_speech_duration_ms": 100, "min_silence_duration_ms": 300, "speech_pad_ms": 400} if getattr(a, "quality", "standard")=="precision" else None, word_timestamps=True, initial_prompt=a.vocabulary or None, condition_on_previous_text=False)
         rows, words = [], []
         for s in segments:
             stage("Transkripsiyon (kayıt zamanına göre)", min(99, int(100*s.end/max(info.duration, 0.001))))
             if s.text.strip():
-                rows.append(dict(start=s.start, end=s.end, text=s.text.strip(), speaker='UNKNOWN', avg_logprob=s.avg_logprob))
+                rows.append(dict(start=s.start, end=s.end, text=s.text.strip(), speaker='UNKNOWN', avg_logprob=s.avg_logprob, confidence=(sum(w.probability for w in s.words)/len(s.words)) if s.words else None))
             for w in s.words or []:
                 if w.start is not None and w.end is not None:
                     words.append(dict(start=w.start, end=w.end, text=w.word, probability=w.probability))

@@ -10,6 +10,8 @@ from .core import Engine, cached, digest, discover, key, load, normalize, packag
 from .summary import Analyst, merge
 from .report import render, transcript, stamp
 from .progress import stage
+from .speakers import samples, relabel, labeled
+from .review import evidence_search
 from .privacy import configure, data_home, private_home, local_model_name
 
 
@@ -19,12 +21,16 @@ def parser():
     run = sub.add_parser('run', help='Medya dosyalarını işle')
     run.add_argument('paths', nargs='*'); run.add_argument('--manifest', action='append', default=[])
     run.add_argument('--model', default='large-v3-turbo'); run.add_argument('--device', choices=['cpu','cuda'], default='cpu')
-    run.add_argument('--compute-type', default='int8'); run.add_argument('--language', default='auto'); run.add_argument('--vocabulary', default='')
+    run.add_argument('--quality', choices=['standard','precision'], default='standard'); run.add_argument('--compute-type', default='int8'); run.add_argument('--language', default='auto'); run.add_argument('--vocabulary', default='')
     run.add_argument('--diarize', action='store_true'); run.add_argument('--diar-model', default='pyannote/speaker-diarization-community-1')
     run.add_argument('--speakers', type=int); run.add_argument('--speaker-tracks', action='store_true'); run.add_argument('--offline', action='store_true')
     notes = sub.add_parser('notes', help='Mevcut transcript JSON dosyasını özetle')
     notes.add_argument('transcript', type=Path)
-    for s in [run, notes]:
+    rename = sub.add_parser('rename-speakers', help='Konuşmacı adlarıyla raporu yeniden üret')
+    rename.add_argument('directory', type=Path); rename.add_argument('names', type=Path)
+    ask = sub.add_parser('ask-recording', help='Yerel kanıtlarla kayıt hakkında soru sor')
+    ask.add_argument('transcript', type=Path); ask.add_argument('question', type=Path); ask.add_argument('answer', type=Path)
+    for s in [run, notes, rename, ask]:
         s.add_argument('--out', type=Path, default=data_home() / 'reports'); s.add_argument('--cache', type=Path, default=data_home() / 'cache')
         s.add_argument('--llm', help='Ollama model adı; verilmezse sıfır LLM token ile alıntı modu')
         s.add_argument('--report-language', default='Turkish'); s.add_argument('--chunk-bytes', type=int, default=10000)
@@ -64,7 +70,7 @@ def run(a, analyst):
         try:
             stage("Dosya ve önbellek kontrolü")
             filehash = digest(source)
-            config = ['asr-v1', filehash, a.model, a.device, a.compute_type, a.language, a.vocabulary, package('faster-whisper')]
+            config = ['asr-v2', a.quality, filehash, a.model, a.device, a.compute_type, a.language, a.vocabulary, package('faster-whisper')]
             dconfig = ['diar-v1', filehash, a.diar_model, a.device, a.speakers, package('pyannote.audio')]
             slug = re.sub(r'[^\w.-]+', '-', source.stem)[:60].strip('.-') or 'media'
             directory = a.out / f'{slug}-{filehash[:12]}-{key([config,dconfig if a.diarize else None,a.llm,a.report_language])[:8]}'
@@ -90,9 +96,15 @@ def run(a, analyst):
                         from .core import speaker_at
                         data['rows'] = [dict(r, speaker=speaker_at(r['start'], r['end'], turns)) for r in data['rows']]
                     data['speaker_turns'] = turns
+                    if not (directory/'samples'/'index.json').exists():
+                        stage('Konuşmacı örnekleri hazırlanıyor')
+                        samples(audio(), turns, directory)
                     if a.speaker_tracks:
                         tracks(audio(), turns, directory/'speakers')
-                rows, notes, mode = report(a, directory, source.name, dict(data, source=str(source), sha256=filehash), analyst)
+                if (directory/'transcript.json').exists():
+                    names = load(directory/'transcript.json').get('speaker_names', {})
+                    if names: data = labeled(data, names)
+                rows, notes, mode = report(a, directory, source.name, dict(data, source=str(source), sha256=filehash, llm=a.llm, report_language=a.report_language), analyst)
                 batch.append((source, directory, rows, notes, mode))
         except Exception as exc:
             errors += 1
@@ -112,7 +124,7 @@ def batch_report(a, batch, analyst):
         sources.append(dict(prefix=prefix, source=str(source), report=str(directory/'report.html')))
     directory = a.out / ('batch-' + key(sources)[:12])
     notes = merge(parts)
-    mode = batch[0][4]
+    mode = 'ollama' if all(b[4]=='ollama' for b in batch) else 'extractive'
     save(directory/'sources.json', sources)
     save(directory/'batch-transcript.json', dict(rows=rows, sources=sources))
     render(directory, 'Toplu analiz — '+str(len(batch))+' kayıt', rows, notes, mode, analyst.overview(notes))
@@ -149,7 +161,6 @@ def doctor(a):
 
 
 def main(argv=None):
-    # Redirected Windows consoles can otherwise reject Turkish characters.
     if os.name == 'nt':
         for stream in (sys.stdout, sys.stderr):
             if hasattr(stream, 'reconfigure'):
@@ -159,7 +170,7 @@ def main(argv=None):
     try:
         if getattr(a, 'llm', None):
             local_model_name(a.llm)
-        if a.command in ('run', 'notes') and (a.out == data_home() / 'reports' or a.cache == data_home() / 'cache'):
+        if a.command in ('run', 'notes', 'rename-speakers', 'ask-recording') and (a.out == data_home() / 'reports' or a.cache == data_home() / 'cache'):
             private_home()
         if a.command == 'doctor':
             return doctor(a)
@@ -180,6 +191,25 @@ def main(argv=None):
         analyst = Analyst(a, a.cache)
         if a.command == 'run':
             status = run(a, analyst)
+        elif a.command == 'ask-recording':
+            question = a.question.read_text(encoding='utf-8')[:1000]
+            rows = evidence_search(load(a.transcript)['rows'], question)
+            save(a.answer, dict(question=question, rows=rows, answer=analyst.answer(question, rows)))
+            status = 0
+        elif a.command == 'rename-speakers':
+            relabel(a.directory, load(a.names), analyst)
+            # Refresh existing batch reports built from this exact recording folder.
+            for sources_path in a.directory.parent.glob('batch-*/sources.json'):
+                sources = load(sources_path)
+                if not any(Path(x['report']).parent.resolve()==a.directory.resolve() for x in sources): continue
+                parts = []
+                for x in sources:
+                    folder = Path(x['report']).parent
+                    stored = load(folder/'notes.json')
+                    parts.append((Path(x['source']),folder,load(folder/'transcript.json')['rows'],stored['sections'],stored['mode']))
+                batch_report(a, parts, analyst)
+            print(f'OK: {a.directory / "report.html"}')
+            status = 0
         else:
             data = load(a.transcript)
             directory = a.out / ('notes-' + digest(a.transcript)[:12] + '-' + key([a.llm,a.report_language])[:8])
