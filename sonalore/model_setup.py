@@ -69,7 +69,7 @@ def prepare_whisper(name, offline=False):
     if path is not None:
         return path
     if offline:
-        raise ValueError('Whisper modeli yerelde bulunamadı; çevrimdışı modda indirme yapılamaz.')
+        raise ValueError('Whisper modeli yerelde bulunamadı. Ayarlar → Yerel modelleri hazırla ile indirmeyi onaylayın.')
     stage('Whisper modeli eksik · indiriliyor: ' + name)
     from faster_whisper.utils import download_model
     path = Path(download_model(name))
@@ -126,9 +126,11 @@ def env():
     return dict(os.environ, OLLAMA_HOST='127.0.0.1:11434', OLLAMA_NO_CLOUD='1')
 
 
-def ensure_ollama():
+def ensure_ollama(allow_install=True):
     exe = ollama_executable()
     if exe is None:
+        if not allow_install:
+            raise RuntimeError('Ollama bulunamadı. Ayarlar → Yerel modelleri hazırla ile kurun.')
         if os.name != 'nt' or not shutil.which('winget'):
             raise RuntimeError('Ollama otomatik kurulamadı: Windows WinGet bulunamadı. Microsoft App Installer ve Ollama kurulumunu kontrol edin.')
         stage('Ollama eksik · resmi WinGet paketi kuruluyor')
@@ -157,8 +159,8 @@ def prepare_llm(model):
     local_model_name(model)
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._/:\-]*', model):
         raise ValueError('Geçersiz Ollama model adı.')
-    exe = ensure_ollama()
     if not model_ready(model):
+        exe = ensure_ollama()
         stage('Yerel dil modeli eksik · indiriliyor: ' + model)
         subprocess.run([exe, 'pull', model], check=True, timeout=7200, env=env())
     if not model_ready(model):
