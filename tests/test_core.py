@@ -79,6 +79,27 @@ class Tests(unittest.TestCase):
             tracks(dst,[dict(start=.2,end=.5,speaker='A')],p/'tracks')
             with wave.open(str(p/'tracks/speaker-01.wav'),'rb') as f:
                 self.assertEqual(f.getnframes(),16000); self.assertEqual(f.readframes(100),b'\0'*200)
+    def test_identical_sources_in_different_folders_keep_separate_reports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = [root/name/'meeting.wav' for name in ('first', 'second')]
+            for source in sources:
+                source.parent.mkdir()
+                source.write_bytes(b'identical')
+            result = dict(language='tr', duration=1, words=[], rows=[
+                dict(start=0, end=1, speaker='UNKNOWN', text='Toplantı')
+            ])
+            with patch('sonalore.cli.normalize'), \
+                    patch('sonalore.core.Engine.transcribe', return_value=result) as engine:
+                args = ['run', *map(str, sources), '--out', str(root/'out'),
+                        '--cache', str(root/'cache')]
+                self.assertEqual(main(args), 0)
+                engine.assert_called_once()
+            reports = list((root/'out').glob('meeting-*/transcript.json'))
+            self.assertEqual(len(reports), 2)
+            self.assertEqual({json.loads(p.read_text(encoding='utf-8'))['source'] for p in reports},
+                             set(map(str, sources)))
+
     def test_batch_cached_pipeline(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)

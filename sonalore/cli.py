@@ -184,7 +184,16 @@ def run(a, analyst):
                 data = dict(data, analysis_metrics=timing)
                 # Processing revisions get their own output so prior reviews and speaker names stay intact.
                 report_key = key([config, dconfig if turns is not None else None, a.llm, a.report_language])
-                directory = a.out / f'{slug}-{filehash[:12]}-{report_key[:8]}'
+                base = f'{slug}-{filehash[:12]}-{report_key[:8]}'
+                legacy = a.out / base
+                directory = a.out / f'{base}-{key(os.path.normcase(str(source)))[:16]}'
+                if not directory.exists():
+                    try:
+                        existing = load(legacy/'transcript.json')
+                    except FileNotFoundError:
+                        existing = {}
+                    if isinstance(existing, dict) and existing.get('source') == str(source):
+                        directory = legacy
                 if turns is not None:
                     if not turns:
                         print('UYARI: Model konuşmacı aralığı bulamadı; konuşmacılar bilinmiyor.',file=sys.stderr)
