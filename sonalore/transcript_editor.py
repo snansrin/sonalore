@@ -8,6 +8,7 @@ from .report import stamp
 from .corrections import validate_text
 from .review import bookmark_for, bookmarks, set_bookmark, verify_playback_source
 from .waveform_panel import WaveformPanel
+from .media_clock import track_index
 from .targeted_review import uncertain_words
 
 
@@ -87,7 +88,7 @@ class TranscriptEditor:
         ttk.Scale(audio,from_=0,to=100,variable=app.play_volume,length=90).pack(side='left',padx=4)
         ttk.Label(audio,textvariable=app.playback_state).pack(side='right')
         ttk.Label(frame,text='Hız ve ses ayarı bir sonraki oynatmada uygulanır.',font=(app.family,9)).pack(anchor='w',pady=(4,0))
-        self.waveform = WaveformPanel(frame,app,data.get('source'))
+        self.waveform = WaveformPanel(frame,app,data.get('source'),audio_index=track_index(data),signature=data.get('source_signature'))
         marks = ttk.Frame(frame)
         marks.pack(fill='x', pady=(10, 0))
         self.bookmark_text = tk.StringVar(master=w)
@@ -249,8 +250,8 @@ class TranscriptEditor:
         except (OSError, ValueError) as error:
             messagebox.showinfo('Ses oynatıcı', str(error), parent=self.window)
             return
-        if full: self.app.play(source); return
-        r=self.rows[self.current]; self.app.play(source,r['start'],max(.1,r['end']-r['start']))
+        if full: self.app.play(source,audio_index=track_index(self.data)); return
+        r=self.rows[self.current]; self.app.play(source,r['start'],max(.1,r['end']-r['start']),audio_index=track_index(self.data))
 
     def export_clip(self):
         if self.app.job or self.current is None:
