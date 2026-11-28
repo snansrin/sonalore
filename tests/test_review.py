@@ -238,7 +238,7 @@ class ReviewTests(unittest.TestCase):
                     open_citation.assert_called_once_with('S00002')
                 with patch.object(app, 'play') as play:
                     editor = app.open_citation('S00002')
-                    play.assert_called_once_with(str(source), 4, 2)
+                    play.assert_called_once_with(str(source), 4, 2, audio_index=0)
                 self.assertEqual(editor.current, 'S00002')
                 with patch('sonalore.transcript_editor.simpledialog.askstring', return_value='Kontrol et'):
                     editor.edit_bookmark()
