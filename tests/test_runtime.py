@@ -40,7 +40,6 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(console_python(p), p.with_name('python.exe'))
         self.assertEqual(launch_command(Path('repo path'), p), [str(p.with_name('python.exe')), '-u', str(Path('repo path/scripts/launch.py')), 'desktop'])
 
-    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
     def test_startup_exits_after_ready(self):
         from scripts import windows_start
         with tempfile.TemporaryDirectory() as d:
@@ -51,16 +50,25 @@ class RuntimeTests(unittest.TestCase):
             def start(*args, **kwargs):
                 proc = real_popen(*args, **kwargs); children.append(proc); return proc
             try:
-                with patch('sonalore.privacy.private_home', return_value=home), patch.object(windows_start, 'launch_command', return_value=[sys.executable, '-u', '-c', code, str(release)]), patch.object(windows_start.subprocess, 'Popen', side_effect=start):
+                with patch('sonalore.privacy.private_home', return_value=home), patch.object(windows_start, 'launch_command', return_value=[sys.executable, '-u', '-c', code, str(release)]), patch.object(windows_start.subprocess, 'Popen', side_effect=start), patch('tkinter.Tk', side_effect=AssertionError('Startup must not create a window')):
                     self.assertEqual(windows_start.main(), 0)
                 self.assertEqual(len(children), 1)
-                self.assertIsNone(children[0].poll(), 'Splash must exit before desktop child')
+                self.assertIsNone(children[0].poll(), 'Silent bootstrap must exit before desktop child')
                 self.assertIn('@desktop-ready', next((home/'logs').glob('startup-*.log')).read_text(encoding='utf-8'))
             finally:
                 release.touch()
                 for proc in children:
                     try: proc.wait(timeout=5)
                     except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+
+    def test_startup_failure_without_window(self):
+        from scripts import windows_start
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            with patch('sonalore.privacy.private_home', return_value=home), patch.object(windows_start, 'launch_command', return_value=[sys.executable, '-u', '-c', 'import sys; print("startup error"); sys.exit(2)']), patch.object(windows_start, 'show_error') as error, patch('tkinter.Tk', side_effect=AssertionError('Startup must not create a window')):
+                self.assertEqual(windows_start.main(), 2)
+                error.assert_called_once()
+                self.assertIn('startup error', error.call_args.args[0])
 
     @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
     def test_player_shutdown(self):
