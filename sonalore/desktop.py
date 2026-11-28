@@ -18,7 +18,7 @@ from datetime import datetime
 from .core import MEDIA, package, load, save, write
 from .archive import archive_title, move_to_trash, report_index, restore, set_title
 from .report import (LABELS, NOTE_WARNINGS, REPORT_ORDER, REVISION_DIRECTORY,
-                     recover_report, restore_report_revision, stamp, template_report)
+                     recover_report, restore_report_revision, list_report_revisions, stamp, template_report)
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, read_glossary, remember_glossary
 from .ui_theme import (ACTIVE_LINK, CONTROL_BORDER, DARK, INK, PAPER, SIDEBAR, WHITE, MUTED, ACCENT as TEAL,
@@ -1029,40 +1029,55 @@ class Studio:
             return
         directory = self.selected
         history = directory/REVISION_DIRECTORY
-        reports = sorted(history.glob('*/report.html'), reverse=True)
-        if not reports:
+        try:
+            revisions = list_report_revisions(directory)
+        except OSError as error:
+            messagebox.showerror('Rapor sürümleri', str(error), parent=self.root)
+            return
+        if not revisions:
             messagebox.showinfo('Rapor sürümleri', 'Bu raporun önceki sürümü yok.', parent=self.root)
             return
         window = tk.Toplevel(self.root)
-        window.title('Rapor sürümleri')
+        window.title('SonaLore · Rapor sürümleri')
         window.transient(self.root)
-        frame = ttk.Frame(window, padding=16)
+        frame = ttk.Frame(window, padding=18)
         frame.pack(fill='both', expand=True)
-        items = tk.Listbox(frame, width=44, height=min(12, len(reports)), exportselection=False)
-        for report in reports:
-            timestamp = report.parent.name.partition('-')[0]
+        ttk.Label(frame, text='Rapor geçmişi', font=(self.family, 18, 'bold')).pack(anchor='w')
+        ttk.Label(frame, text='Önceki sürümü aç veya geri yükle. Güncel rapor silinmez.',
+                  wraplength=510).pack(anchor='w', pady=(3, 12))
+        items = tk.Listbox(frame, width=56, height=min(8, len(revisions)), exportselection=False)
+        for item in revisions:
+            timestamp = item['name'].partition('-')[0]
             try:
-                label = datetime.strptime(timestamp, '%Y%m%dT%H%M%S%fZ').strftime('%Y-%m-%d %H:%M:%S UTC')
+                label = datetime.strptime(timestamp, '%Y%m%dT%H%M%S%fZ').strftime('%d.%m.%Y %H:%M:%S UTC')
             except ValueError:
                 label = timestamp
-            items.insert('end', label)
+            items.insert('end', label + ('  ·  Geri yüklenebilir' if item['complete'] else '  ·  Eksik sürüm'))
         items.pack(fill='both', expand=True)
+        description = tk.StringVar(master=window)
+        ttk.Label(frame, textvariable=description, wraplength=510, justify='left').pack(anchor='w', pady=(10, 2))
+
+        def selected_item():
+            selected = items.curselection()
+            return revisions[selected[0]] if selected else None
 
         def open_previous(event=None):
-            selected = items.curselection()
-            if selected:
-                webbrowser.open(reports[selected[0]].resolve().as_uri())
+            item = selected_item()
+            if item and not history.is_symlink():
+                path = history/item['name']/'report.html'
+                if not path.parent.is_symlink() and not path.is_symlink() and path.is_file():
+                    webbrowser.open(path.resolve().as_uri())
 
         def restore_previous():
-            selected = items.curselection()
-            if not selected or self.job:
+            item = selected_item()
+            if not item or not item['complete'] or self.job:
                 return
             if not messagebox.askyesno('Rapor sürümünü geri yükle',
                                        'Seçili sürüm etkinleşecek. Güncel rapor sürüm geçmişinde saklanacak.',
                                        parent=window):
                 return
             try:
-                restore_report_revision(directory, reports[selected[0]].parent.name)
+                restore_report_revision(directory, item['name'])
             except (OSError, ValueError) as error:
                 messagebox.showerror('Rapor sürümleri', str(error), parent=window)
                 return
@@ -1070,13 +1085,28 @@ class Studio:
             self.refresh(directory)
             self.status.set('Önceki rapor sürümü geri yüklendi')
 
+        def selection_changed(event=None):
+            item = selected_item()
+            if not item:
+                description.set('')
+                restore_button.configure(state='disabled')
+                return
+            mode = {'ollama':'Yerel AI', 'extractive':'Alıntı notları'}.get(item['mode'], 'Bilinmiyor')
+            count = str(item['rows']) if item['rows'] is not None else 'Bilinmiyor'
+            description.set(f'Konuşma bölümü: {count} · Özet: {mode}\n' +
+                            ('Rapor dosyaları mevcut.' if item['complete'] else 'Eksik sürüm yalnızca görüntülenebilir.'))
+            restore_button.configure(state='normal' if item['complete'] else 'disabled')
+
         controls = ttk.Frame(frame)
-        controls.pack(fill='x', pady=(8, 0))
-        ttk.Button(controls, text='Bu sürümü geri yükle', command=restore_previous).pack(side='right')
+        controls.pack(fill='x', pady=(10, 0))
+        restore_button = ttk.Button(controls, text='Bu sürümü geri yükle', command=restore_previous)
+        restore_button.pack(side='right')
         ttk.Button(controls, text='Önceki raporu aç', command=open_previous).pack(side='right', padx=(0, 6))
+        items.bind('<<ListboxSelect>>', selection_changed)
         items.bind('<Return>', open_previous)
         window.bind('<Escape>', lambda _: window.destroy())
         items.selection_set(0)
+        selection_changed()
         items.focus_set()
         return window
 

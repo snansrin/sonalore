@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from sonalore.core import cached, cached_with_status, discover, group_words, key, normalize, save, tracks
 from sonalore.summary import Analyst, valid_notes, extract, chunks
 from sonalore.cli import main
-from sonalore.report import recover_report, report_publish_lock, restore_report_revision, write_bundle
+from sonalore.report import recover_report, report_publish_lock, restore_report_revision, list_report_revisions, write_bundle
 from sonalore.review import verify_playback_source
 
 class Tests(unittest.TestCase):
@@ -35,6 +35,34 @@ class Tests(unittest.TestCase):
             snapshots = [json.loads(path.read_text(encoding='utf-8'))
                          for path in (target/'.revisions').glob('*/transcript.json')]
             self.assertIn(second, snapshots)
+
+    def test_report_history_identifies_incomplete_and_corrupt_versions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)/'report'
+            row = dict(id='S1', start=0, end=1, speaker='A', text='Eski')
+            for text in ('Eski', 'Güncel'):
+                data = dict(rows=[dict(row, text=text)])
+                notes = extract(data['rows'])
+                write_bundle(target, 'meeting', data, notes, 'extractive', notes)
+            original = (target/'transcript.json').read_bytes()
+            history = target/'.revisions'
+            valid, = list_report_revisions(target)
+            self.assertTrue(valid['complete'])
+            self.assertEqual((valid['rows'], valid['mode']), (1, 'extractive'))
+            incomplete = history/'incomplete'; incomplete.mkdir()
+            (incomplete/'report.html').write_text('old', encoding='utf-8')
+            (incomplete/'transcript.json').write_text('{', encoding='utf-8')
+            entries = {item['name']:item for item in list_report_revisions(target)}
+            self.assertFalse(entries['incomplete']['complete'])
+            with self.assertRaises(ValueError):
+                restore_report_revision(target, 'incomplete')
+            self.assertEqual((target/'transcript.json').read_bytes(), original)
+            (history/valid['name']/'notes.json').write_text('[]', encoding='utf-8')
+            entries = {item['name']:item for item in list_report_revisions(target)}
+            self.assertFalse(entries[valid['name']]['complete'])
+            with self.assertRaises(ValueError):
+                restore_report_revision(target, valid['name'])
+            self.assertEqual((target/'transcript.json').read_bytes(), original)
 
     def test_recovers_interrupted_report_publication(self):
         with tempfile.TemporaryDirectory() as directory:

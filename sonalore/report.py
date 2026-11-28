@@ -236,6 +236,46 @@ def recover_report(directory):
         return recover_pending_reports(directory)
 
 
+def report_revision_info(folder):
+    """Describe a local snapshot without trusting links or treating corrupt data as restorable."""
+    folder = Path(folder)
+    if folder.is_symlink() or not folder.is_dir():
+        return None
+    if not (folder/'report.html').is_file() or (folder/'report.html').is_symlink():
+        return None
+    result = dict(name=folder.name, complete=False, rows=None, mode=None)
+    try:
+        source, notes = folder/'transcript.json', folder/'notes.json'
+        if source.is_symlink() or notes.is_symlink():
+            return result
+        data, stored = load(source), load(notes)
+        rows = data.get('rows')
+        if not isinstance(rows, list) or not isinstance(stored.get('sections'), dict):
+            return result
+        result['rows'] = len(rows)
+        mode = stored.get('mode')
+        result['mode'] = mode if isinstance(mode, str) else None
+        result['complete'] = result['mode'] in NOTE_WARNINGS and all(
+            (folder/name).is_file() and not (folder/name).is_symlink()
+            for name in _BUNDLE_FILES
+        )
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return result
+
+
+def list_report_revisions(directory):
+    history = Path(directory)/REVISION_DIRECTORY
+    if history.is_symlink() or not history.is_dir():
+        return []
+    result = []
+    for folder in sorted(history.iterdir(), reverse=True):
+        item = report_revision_info(folder)
+        if item is not None:
+            result.append(item)
+    return result
+
+
 def restore_report_revision(directory, revision):
     directory = Path(directory)
     history = directory/REVISION_DIRECTORY
@@ -244,9 +284,8 @@ def restore_report_revision(directory, revision):
     source = history/revision
     with report_publish_lock(directory):
         recover_pending_reports(directory)
-        if history.is_symlink() or source.is_symlink() or any(
-            not (source/name).is_file() or (source/name).is_symlink() for name in _BUNDLE_FILES
-        ):
+        info = None if history.is_symlink() else report_revision_info(source)
+        if not info or not info['complete']:
             raise ValueError('Önceki sürümün rapor dosyaları eksik.')
         with tempfile.TemporaryDirectory(prefix='.report-', dir=directory) as temporary:
             stage = Path(temporary)
@@ -287,6 +326,11 @@ def write_bundle(directory, name, data, notes, mode, overview, *, expected_revis
 
 
 def publish_bundle(target, directory):
+    history = directory/REVISION_DIRECTORY
+    if history.is_symlink() or (history.exists() and not history.is_dir()):
+        raise ValueError('Rapor sürüm klasörü güvenli değil.')
+    if any((directory/name).is_symlink() for name in _BUNDLE_FILES):
+        raise ValueError('Rapor dosyası güvenli değil.')
     backup = Path(tempfile.mkdtemp(prefix='.report-backup-', dir=directory))
     marker = backup/'pending.json'
     present = []
