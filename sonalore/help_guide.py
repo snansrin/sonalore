@@ -10,6 +10,7 @@ LANGUAGES = {
 QUALITIES = {'Hızlı': 'fast', 'Standart': 'standard', 'Hassas': 'precision'}
 
 GUIDE = (
+    ('Bağlama duyarlı çeviri', 'Tek kayıt seç, Diğer işlemler → Kaydı çevir. Hedef dili, konuyu ve özel terimleri gir. Dil çifti sözlüğü cihazda saklanır. Yerel Ollama modeli her kaynak satırını yakın konuşma bağlamıyla çevirir. Orijinal korunur; ayrı iki sütunlu raporda terim ve sayı uyarıları görülür. Bu ilk sürüm gerçek çeviri kalite ölçümü gerektirir.'),
     ('Kelime kontrolü', 'Her yeni veya eski kayıtta zamanlı kelime olasılıkları varsa düşük güvenli kelimeler Dinle / düzelt ekranında listelenir. Bu kesin hata tespiti değildir. Elle düzeltilmiş metinde eski kelime olasılıkları gösterilmez; toplu raporlar için tek kayıt üzerinden inceleme yapılır.'),
     ('İkinci transkripsiyon önerileri', 'Hassas profilde düşük güvenli kısa bölümler sınırlı bir bütçeyle orijinal ses üzerinden tekrar çözümlenir. Daha yüksek model güveni ve farklı metin varsa Dinle / düzelt ekranında öneri çıkar. Öneri doğru kabul edilmez ve kendiliğinden rapora yazılmaz. Önce sesi kontrol et; Öneriyi metne al ve raporu yenile. Standart ve Hızlı profilde ek çıkarım yapılmaz.'),
     ('Gerçek ses dalgası', 'Dinle / düzelt ekranında bölüm seç ve Dalga formunu göster düğmesine bas. Orijinal kaydın ilk 30 saniyeye kadar seçili bölümünün gerçek PCM genlikleri çizilir. Dalga üzerinde tıklamak o noktadan görüntülenen bölümün sonuna kadar dinletir. Bu bir oynatma imleci veya gürültü ölçümü değildir; kaynak ses değiştirilmez.'),
