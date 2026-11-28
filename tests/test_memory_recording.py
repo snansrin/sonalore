@@ -28,3 +28,21 @@ class MemoryRecordingTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index('-i')+1],'audio=Mikrofon #1')
         self.assertIn('-n',cmd); self.assertIn('flac',cmd)
         with self.assertRaises(ValueError): capture_command('ffmpeg','',Path('x.flac'))
+
+
+    def test_finished_recording_has_real_flac_samples(self):
+        import subprocess
+        from types import SimpleNamespace
+        from sonalore.recorder import Recording
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'toplanti.flac'
+            subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','sine=frequency=400:duration=0.3','-c:a','flac',str(path)],check=True,capture_output=True)
+            r=Recording.__new__(Recording)
+            r.path=path; r.stop_at=0
+            r.process=SimpleNamespace(poll=lambda:0)
+            self.assertTrue(r.usable())
+            r.stop_at=None
+            self.assertFalse(r.usable())
+            r.stop_at=0
+            path.write_bytes(b'not a FLAC')
+            self.assertFalse(r.usable())
