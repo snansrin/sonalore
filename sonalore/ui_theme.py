@@ -35,7 +35,7 @@ def enable_dpi_awareness():
 
 
 APP_ID = 'SonaLore.Studio.Desktop'
-APP_ICON = Path(__file__).resolve().parents[1] / 'SonaLore-quill.ico'
+APP_ICON = Path(__file__).resolve().parents[1] / 'SonaLore-quill-v2.ico'
 
 
 def set_windows_app_identity():
