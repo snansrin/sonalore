@@ -16,6 +16,8 @@ from .progress import stage
 
 DEFAULT_LLM = 'qwen2.5:3b'
 MODEL_GB = {'qwen2.5:1.5b': 1.0, DEFAULT_LLM: 1.9, 'qwen2.5:7b': 4.7}
+WHISPER_GB = {'tiny': 0.1, 'base': 0.2, 'small': 0.5, 'medium': 1.6,
+              'large-v3-turbo': 1.7, 'large-v3': 3.2, 'auto': 3.2}
 BASE = 'http://127.0.0.1:11434'
 
 
@@ -64,12 +66,22 @@ def whisper_path(name):
     return None
 
 
+def require_space(path, gb):
+    path = Path(path).expanduser().resolve()
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    if shutil.disk_usage(path).free < gb * 10**9:
+        raise RuntimeError(f'Yetersiz disk alanı: {path}. En az {gb:g} GB boş alan gerekli.')
+
+
 def prepare_whisper(name, offline=False):
     path = whisper_path(name)
     if path is not None:
         return path
     if offline:
         raise ValueError('Whisper modeli yerelde bulunamadı. Ayarlar → Yerel modelleri hazırla ile indirmeyi onaylayın.')
+    from huggingface_hub.constants import HF_HUB_CACHE
+    require_space(HF_HUB_CACHE, WHISPER_GB.get(name, 3.2) + 1)
     stage('Whisper modeli eksik · indiriliyor: ' + name)
     from faster_whisper.utils import download_model
     path = Path(download_model(name))
@@ -126,18 +138,59 @@ def env():
     return dict(os.environ, OLLAMA_HOST='127.0.0.1:11434', OLLAMA_NO_CLOUD='1')
 
 
+def refresh_windows_path():
+    """Read Windows' installed PATH without requiring an application restart."""
+    if os.name != 'nt':
+        return
+    import winreg
+    paths = []
+    for hive, key in ((winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'),
+                      (winreg.HKEY_CURRENT_USER, 'Environment')):
+        try:
+            with winreg.OpenKey(hive, key) as handle:
+                value, _ = winreg.QueryValueEx(handle, 'Path')
+                paths.extend(os.path.expandvars(value).split(os.pathsep))
+        except OSError:
+            continue
+    local = Path(os.environ.get('LOCALAPPDATA', str(Path.home() / 'AppData' / 'Local')))
+    paths.append(str(local / 'Microsoft' / 'WinGet' / 'Links'))
+    old = os.environ.get('PATH', '').split(os.pathsep)
+    os.environ['PATH'] = os.pathsep.join(dict.fromkeys(old + [
+        p for p in paths if Path(p.strip('"')).is_absolute()
+    ]))
+
+
+def install_winget(package):
+    if os.name != 'nt' or not shutil.which('winget'):
+        raise RuntimeError(f'{package} otomatik kurulamadı: Windows WinGet bulunamadı. Microsoft App Installer gerekli.')
+    subprocess.run(['winget', 'install', '--id', package, '--exact',
+                    '--source', 'winget', '--silent', '--accept-package-agreements',
+                    '--accept-source-agreements', '--disable-interactivity'],
+                   check=True, timeout=1800, env=env())
+    refresh_windows_path()
+
+
+def ensure_ffmpeg():
+    refresh_windows_path()
+    programs = ('ffmpeg', 'ffprobe', 'ffplay')
+    if not all(shutil.which(p) for p in programs):
+        stage('FFmpeg araçları eksik · resmi WinGet paketi kuruluyor')
+        install_winget('Gyan.FFmpeg')
+    for program in programs:
+        executable = shutil.which(program)
+        if not executable:
+            raise RuntimeError(f'{program} kurulumu doğrulanamadı.')
+        subprocess.run([executable, '-version'], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=15, check=True)
+
+
 def ensure_ollama(allow_install=True):
     exe = ollama_executable()
     if exe is None:
         if not allow_install:
             raise RuntimeError('Ollama bulunamadı. Ayarlar → Yerel modelleri hazırla ile kurun.')
-        if os.name != 'nt' or not shutil.which('winget'):
-            raise RuntimeError('Ollama otomatik kurulamadı: Windows WinGet bulunamadı. Microsoft App Installer ve Ollama kurulumunu kontrol edin.')
         stage('Ollama eksik · resmi WinGet paketi kuruluyor')
-        subprocess.run(['winget', 'install', '--id', 'Ollama.Ollama', '--exact',
-                        '--source', 'winget', '--silent', '--accept-package-agreements',
-                        '--accept-source-agreements', '--disable-interactivity'],
-                       check=True, timeout=1800, env=env())
+        install_winget('Ollama.Ollama')
         exe = ollama_executable()
         if exe is None:
             raise RuntimeError('Ollama kuruldu ancak çalıştırılabilir dosya bulunamadı. Kurulum yeniden denenebilir.')
@@ -162,6 +215,7 @@ def prepare_llm(model):
     if not model_ready(model):
         exe = ensure_ollama()
         if not model_ready(model):
+            require_space(os.environ.get('OLLAMA_MODELS') or Path.home() / '.ollama' / 'models', MODEL_GB.get(model, 5) + 1)
             stage('Yerel dil modeli eksik · indiriliyor: ' + model)
             subprocess.run([exe, 'pull', model], check=True, timeout=7200, env=env())
     if not model_ready(model):
@@ -187,6 +241,7 @@ def main(argv=None):
         if args.whisper == 'auto':
             from .hardware import choose, probe
             args.whisper = choose(**probe())['model']
+        ensure_ffmpeg()
         prepare_whisper(args.whisper)
         prepare_llm(args.llm)
         return 0
