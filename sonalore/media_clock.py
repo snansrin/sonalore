@@ -70,3 +70,30 @@ def probe_media(path,audio_index=0):
         return media_clock(json.loads(output),audio_index)
     except (OSError,subprocess.SubprocessError,UnicodeError,json.JSONDecodeError) as error:
         raise ValueError('FFprobe medya bilgilerini okuyamadı.') from error
+
+
+def track_index(data):
+    """Legacy reports used audio ordinal zero; reject corrupt newer selections."""
+    ordinal=data.get('audio_index',0)
+    audio_selector(ordinal)
+    return ordinal
+
+
+def source_filter(rate):
+    return f'aresample={rate}:async=1:first_pts=0'
+
+
+def interval_pcm(path,start,end,*,audio_index=0,rate=16000,timeout=30):
+    """Use the same normalized source clock as ASR, including pre-audio silence."""
+    start,end=float(start),float(end)
+    if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end):
+        raise ValueError('Kaynak zaman aralığı geçersiz.')
+    path=Path(path).resolve(strict=True)
+    if not path.is_file(): raise ValueError('Kaynak ses dosyası bulunamadı.')
+    args=['ffmpeg','-nostdin','-v','error','-protocol_whitelist','file,pipe,crypto',
+          '-i',str(path),'-map','0:'+audio_selector(audio_index),'-vn',
+          '-af',source_filter(rate)+f',atrim=start={start}:end={end},asetpts=PTS-STARTPTS',
+          '-t',str(end-start),'-ac','1','-ar',str(rate),'-f','s16le','-c:a','pcm_s16le','pipe:1']
+    result=subprocess.run(args,capture_output=True,check=True,timeout=timeout,
+                          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    return result.stdout
