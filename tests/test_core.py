@@ -84,10 +84,18 @@ class Tests(unittest.TestCase):
             self.assertFalse(list_report_revisions(target)[0]['complete'])
             with self.assertRaises(ValueError): restore_report_revision(target,valid['name'])
             self.assertEqual((target/'transcript.json').read_bytes(),before)
-            # Old pre-manifest snapshots are still explicitly compatible.
+            # A known modern snapshot with a missing manifest is also rejected.
             (snapshot/ARTIFACT_MANIFEST).unlink()
-            self.assertTrue(list_report_revisions(target)[0]['complete'])
-            restore_report_revision(target,valid['name'])
+            self.assertFalse(list_report_revisions(target)[0]['complete'])
+            with self.assertRaises(ValueError): restore_report_revision(target,valid['name'])
+            # Simulate a genuine legacy snapshot: full content, no manifest in its inventory.
+            legacy=target/'.revisions'/'legacy'; legacy.mkdir()
+            from sonalore.report import _CONTENT_FILES
+            import shutil
+            for name in _CONTENT_FILES: shutil.copy2(target/name,legacy/name)
+            save(legacy/'pending.json',dict(version=1,present=list(_CONTENT_FILES)))
+            self.assertTrue(next(x for x in list_report_revisions(target) if x['name']=='legacy')['complete'])
+            restore_report_revision(target,'legacy')
             verify_bundle_manifest(target)
 
     def test_recovers_interrupted_report_publication(self):
