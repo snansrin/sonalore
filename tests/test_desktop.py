@@ -48,6 +48,9 @@ class DesktopTests(unittest.TestCase):
                 app = Studio(root, Path(d)); root.update()
                 self.assertEqual(app.language.get(), 'TÜRKÇE (TR)')
                 self.assertEqual(app.quality.get(), 'Hassas')
+                self.assertEqual(app.brand_logo.width(), 32)
+                self.assertTrue(app.diarize.get())
+                self.assertFalse(app.cleanup.get())
                 app.help_button.invoke(); root.update()
                 window = app.help_window
                 self.assertTrue(window.winfo_ismapped())

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import tkinter as tk
+from importlib.resources import files
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 import webbrowser
@@ -33,7 +34,8 @@ def report_index(home):
     return sorted({p.parent for root in roots for p in root.glob('*/report.html')}, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
-def command(paths, model, language, device, llm='', diarize=False, tracks=False, offline=False, quality='standard', vocabulary=''):
+def command(paths, model, language, device, llm='', diarize=False, tracks=False, offline=False,
+            quality='standard', vocabulary='', *, cleanup=False, auto_diarize=False):
     language = LANGUAGES.get(language, language)
     quality = QUALITIES.get(quality, quality)
     args = [sys.executable, '-u', '-m', 'sonalore', 'run', *map(str, paths), '--model', model, '--language', language, '--device', device, '--compute-type', 'float16' if device == 'cuda' else 'int8']
@@ -41,8 +43,10 @@ def command(paths, model, language, device, llm='', diarize=False, tracks=False,
     if vocabulary.strip(): args += ['--vocabulary', vocabulary.strip()]
     if llm.strip(): args += ['--llm', llm.strip()]
     if diarize: args += ['--diarize']
+    elif auto_diarize: args += ['--auto-diarize']
     if tracks and diarize: args += ['--speaker-tracks']
     if offline: args += ['--offline']
+    if cleanup: args += ['--cleanup']
     return args
 
 
@@ -55,7 +59,8 @@ class Studio:
         self.dark = False
         self.quality = tk.StringVar(value="Hassas"); self.vocabulary = tk.StringVar()
         self.model = tk.StringVar(value='small'); self.language = tk.StringVar(value='TÜRKÇE (TR)'); self.device = tk.StringVar(value='cpu')
-        self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
+        self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(value=True); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
+        self.cleanup = tk.BooleanVar()
         self.status = tk.StringVar(value='Hazır · kayıt ekleyin'); self.filter = tk.StringVar(); self.find = tk.StringVar()
         self.family = configure(root)
         root.title('SonaLore Studio')
@@ -71,7 +76,8 @@ class Studio:
         side = tk.Frame(root, bg=WHITE, width=round(278 * scale), highlightbackground=LINE, highlightthickness=1)
         side.pack(side='left', fill='y'); side.pack_propagate(False)
         brand = tk.Frame(side, bg=WHITE); brand.pack(fill='x', padx=20, pady=(22, 18))
-        tk.Label(brand, text='S', bg=TEAL, fg=WHITE, font=(self.family, 17, 'bold'), width=2, pady=2).pack(side='left', padx=(0, 9))
+        self.brand_logo = tk.PhotoImage(master=root, data=files('sonalore').joinpath('logo.png').read_bytes())
+        tk.Label(brand, image=self.brand_logo, bg=WHITE).pack(side='left', padx=(0, 9))
         tk.Label(brand, text='SonaLore', bg=WHITE, fg=INK, font=(self.family, 19, 'bold')).pack(side='left')
         tk.Label(side, text='Kayıt çalışma alanı', bg=WHITE, fg=MUTED, font=(self.family, 10)).pack(anchor='w', padx=20, pady=(0, 8))
         self.button(side, '+ Dosya ekle', self.add_files, primary=True).pack(fill='x', padx=20, pady=3)
@@ -103,7 +109,7 @@ class Studio:
         tk.Label(advanced, text='Yerel Ollama modeli (boş = alıntı modu)', bg=PAPER, fg=MUTED).grid(row=0, column=0, columnspan=3, sticky='w')
         ttk.Entry(advanced, textvariable=self.llm).grid(row=1, column=0, columnspan=2, sticky='ew', padx=(0, 12), pady=(2, 8))
         self.button(advanced, 'Özet modeli hazırla', self.prepare_llm, light=True).grid(row=1, column=2, sticky='ew', pady=(2,8))
-        for i, (label, var) in enumerate([('Konuşmacılar', self.diarize), ('Ayrı sesler*', self.tracks), ('Çevrimdışı ASR', self.offline)]):
+        for i, (label, var) in enumerate([('Otomatik konuşmacı ayrımı', self.diarize), ('Ayrı sesler*', self.tracks), ('Çevrimdışı ASR', self.offline)]):
             ttk.Checkbutton(advanced, text=label, variable=var).grid(row=2, column=i, sticky='w')
         tk.Label(advanced, text='* Zaman aralıklarına göre, fiziksel ses izolasyonu değil.', bg=PAPER, fg=MUTED, font=(self.family, 9)).grid(row=3, column=0, columnspan=3, sticky='w')
         self.advanced_visible = False
@@ -113,12 +119,14 @@ class Studio:
         self.help_button.grid(row=2, column=2, sticky='e', pady=(0, 4))
         self.button(advanced, 'Konuşmacı kurulumu', self.setup).grid(row=4, column=0, sticky='w', pady=(4, 0))
         self.button(advanced, 'Donanım önerisi', self.recommend).grid(row=4, column=1, sticky='w')
-        ttk.Combobox(advanced, textvariable=self.quality, values=tuple(QUALITIES), state='readonly', width=12).grid(row=4,column=2,sticky='ew')
+        ttk.Checkbutton(advanced, text='Hafif ses temizleme', variable=self.cleanup).grid(row=4,column=2,sticky='w')
         tk.Label(advanced, text='Özel kelimeler / proje adları (isteğe bağlı)', bg=PAPER, fg=MUTED).grid(row=5,column=0,columnspan=3,sticky='w')
         ttk.Entry(advanced,textvariable=self.vocabulary).grid(row=6,column=0,columnspan=3,sticky='ew')
         controls = tk.Frame(body, bg=PAPER); controls.pack(fill='x', pady=8)
         self.start_button = self.button(controls, 'Analizi başlat', self.start, primary=True); self.start_button.pack(side='left')
         self.cancel_button = self.button(controls, 'İptal iste', self.cancel, light=True); self.cancel_button.pack(side='left', padx=8); self.cancel_button.configure(state='disabled')
+        ttk.Combobox(controls, textvariable=self.quality, values=tuple(QUALITIES), state='readonly', width=10).pack(side='right')
+        tk.Label(controls, text='Transkript profili', bg=PAPER, fg=MUTED).pack(side='right', padx=(0, 7))
         tk.Label(body, textvariable=self.status, bg=PAPER, fg=TEAL, anchor='w', wraplength=740).pack(fill='x')
         self.bar = ttk.Progressbar(body, mode='determinate', maximum=100); self.bar.pack(fill='x', pady=(4, 12))
         top = tk.Frame(body, bg=PAPER); top.pack(fill='x')
@@ -402,23 +410,32 @@ class Studio:
         if package('pyannote.audio') == 'not-installed':
             if not messagebox.askyesno('Konuşmacı paketi', 'PyTorch ve konuşmacı paketi mevcut ortama kurulacak. Disk alanı gerekebilir. Devam?'): return
             root = Path(__file__).resolve().parents[1]
-            self.spawn([sys.executable, '-u', '-c', 'from scripts.launch import sync; from pathlib import Path; sync(Path.cwd(), True)'], cwd=root, kind='setup')
+            self.spawn([sys.executable, '-u', '-c', 'from scripts.launch import sync; from pathlib import Path; sync(Path.cwd(), True)'], cwd=root, kind='speaker-setup')
         else:
             messagebox.showinfo('Konuşmacı paketi', 'Paket mevcut. Hugging Face community-1 koşullarını kabul edin; erişim tokenını aşağıdaki pencerede yalnızca bu oturum için girin.')
-        if not self.job:
-            from tkinter.simpledialog import askstring
-            t = askstring('Hugging Face', 'HF_TOKEN (oturumluk, kaydedilmez):', show='*', parent=self.root)
-            if t: self.token.set(t)
+            self.ask_speaker_token()
+
+    def ask_speaker_token(self):
+        from tkinter.simpledialog import askstring
+        token = askstring('Hugging Face', 'Community-1 erişim anahtarı (bu oturum için). İlk konuşmacı analizinde model indirilebilir.', show='*', parent=self.root)
+        if token and token.strip():
+            self.token.set(token.strip())
+            self.diarize.set(True)
+
     def start(self):
         if self.job: return
         if not self.paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
-        if self.diarize.get() and package('pyannote.audio') == 'not-installed': messagebox.showinfo('Konuşmacılar','Önce Konuşmacı kurulumu düğmesini kullanın.'); return
-        if self.tracks.get() and not self.diarize.get(): messagebox.showinfo('Ayrı sesler','Önce Konuşmacılar seçeneğini etkinleştirin.'); return
-        if self.offline.get() and self.diarize.get(): messagebox.showinfo('Çevrimdışı','Bu sürümde çevrimdışı konuşmacı modeli için CLI üzerinden yerel model yolu gerekir.'); return
-        self.spawn(command(self.paths,self.model.get(),self.language.get(),self.device.get(),self.llm.get(),self.diarize.get(),self.tracks.get(),self.offline.get(),self.quality.get(),self.vocabulary.get()), cwd=self.home, kind='analysis')
+        tracks = self.tracks.get()
+        if tracks and (not self.diarize.get() or self.offline.get() or package('pyannote.audio') == 'not-installed'):
+            messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için konuşmacı kurulumu ve otomatik konuşmacı ayrımı açık, Çevrimdışı ASR kapalı olmalı.')
+            return
+        self.spawn(command(self.paths, self.model.get(), self.language.get(), self.device.get(),
+                           self.llm.get(), tracks, tracks, self.offline.get(), self.quality.get(),
+                           self.vocabulary.get(), cleanup=self.cleanup.get(), auto_diarize=self.diarize.get()),
+                   cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
-        self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False
+        self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False
         self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind=='analysis' else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
         if self.token.get(): env['HF_TOKEN'] = self.token.get()
@@ -445,6 +462,7 @@ class Studio:
                 else:
                     self.job_lines.append(value); self.job_lines = self.job_lines[-100:]
                     if value.startswith('CUDA:'): self.gpu_failed = True
+                    if value.startswith('UYARI:'): self.speaker_warning = True
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
                 self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
@@ -453,6 +471,10 @@ class Studio:
                     self.archive.selection_set(i); self.show_report()
                 elif value!=0: self.tabs.select(len(self.views)-1)
                 if value not in (0, 130): self.show_failure(value)
+                if value == 0 and self.speaker_warning:
+                    self.status.set('Tamamlandı · konuşmacı ayrımı atlandı. Ayrıntılar işlem günlüğünde.')
+                if value == 0 and self.kind == 'speaker-setup':
+                    self.ask_speaker_token()
                 if self.kind=='question':
                     try:
                         if value==0:

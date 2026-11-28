@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import glob
+import shutil
 import subprocess
 import tempfile
 import wave
@@ -12,6 +13,10 @@ from .progress import stage
 from .runtime import check_cuda
 
 MEDIA = set('.wav .mp3 .m4a .aac .flac .ogg .opus .wma .aiff .mp4 .mkv .mov .webm .avi .mpeg .mpg .m4v .ts .3gp .mts .m2ts'.split())
+# At 16 kHz afftdn's two 200-sample advances delay audio by 25 ms.
+# Pad before filtering and remove the delay afterwards to keep the source timebase.
+SPEECH_FILTER = ('aformat=sample_rates=16000:channel_layouts=mono,highpass=f=70,'
+                 'apad=pad_len=400,afftdn=nr=6:nf=-42,atrim=start_sample=400,asetpts=N/SR/TB')
 
 
 def digest(path):
@@ -88,8 +93,57 @@ def discover(inputs, manifests=()):
     return sorted(found)
 
 
-def normalize(source, target):
-    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe,crypto', '-i', str(source), '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(target)], check=True, capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.environ.get('SONALORE_WINDOWED') == '1' else 0)
+def normalize(source, target, cleanup=False):
+    args = ['ffmpeg', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist',
+            'file,pipe,crypto', '-i', str(source), '-map', '0:a:0', '-vn']
+    if cleanup:
+        args += ['-af', SPEECH_FILTER]
+    args += ['-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(target)]
+    subprocess.run(args, check=True, capture_output=True,
+                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.environ.get('SONALORE_WINDOWED') == '1' else 0)
+
+
+def file_signature(path):
+    stat = path.stat()
+    return [str(path.resolve()), stat.st_size, stat.st_mtime_ns]
+
+
+def model_signature(name):
+    """Detect changes to a local model without hashing gigabytes on every run."""
+    path = Path(name).expanduser()
+    if path.is_dir():
+        return [str(path.resolve()), [file_signature(p) for p in sorted(path.rglob('*')) if p.is_file()]]
+    return file_signature(path) if path.is_file() else name
+
+
+def ffmpeg_signature():
+    executable = shutil.which('ffmpeg')
+    return file_signature(Path(executable)) if executable else None
+
+
+def asr_options(quality):
+    if quality == 'fast':
+        return dict(beam_size=1, best_of=1)
+    if quality == 'precision':
+        return dict(beam_size=8, vad_parameters=dict(min_speech_duration_ms=100,
+                    min_silence_duration_ms=300, speech_pad_ms=400))
+    return dict(beam_size=5)
+
+
+def auto_diarization_ready(model, offline):
+    if package('pyannote.audio') == 'not-installed':
+        return False
+    if Path(model).expanduser().exists():
+        return True
+    if offline:
+        return False
+    if os.environ.get('HF_TOKEN', '').strip():
+        return True
+    try:
+        from huggingface_hub import get_token
+        return bool(get_token())
+    except (ImportError, OSError):
+        return False
 
 
 def speaker_at(start, end, turns):
@@ -136,33 +190,45 @@ class Engine:
             from faster_whisper import WhisperModel
             self.model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, local_files_only=a.offline)
         stage("Ses metne dönüştürülüyor", 0)
-        segments, info = self.model.transcribe(pcm_input(wav), language=None if a.language == 'auto' else a.language, beam_size=8 if getattr(a, "quality", "standard")=="precision" else 5, vad_filter=True, vad_parameters={"min_speech_duration_ms": 100, "min_silence_duration_ms": 300, "speech_pad_ms": 400} if getattr(a, "quality", "standard")=="precision" else None, word_timestamps=True, initial_prompt=a.vocabulary or None, condition_on_previous_text=False)
+        segments, info = self.model.transcribe(
+            pcm_input(wav), language=None if a.language == 'auto' else a.language,
+            task='transcribe', vad_filter=True, word_timestamps=True,
+            initial_prompt=a.vocabulary or None, condition_on_previous_text=False,
+            **asr_options(a.quality))
         rows, words = [], []
+        words_complete = True
         for s in segments:
             stage("Transkripsiyon (kayıt zamanına göre)", min(99, int(100*s.end/max(info.duration, 0.001))))
+            timed = [w for w in s.words or [] if w.start is not None and w.end is not None]
             if s.text.strip():
                 rows.append(dict(start=s.start, end=s.end, text=s.text.strip(), speaker='UNKNOWN', avg_logprob=s.avg_logprob, confidence=(sum(w.probability for w in s.words)/len(s.words)) if s.words else None))
-            for w in s.words or []:
-                if w.start is not None and w.end is not None:
-                    words.append(dict(start=w.start, end=w.end, text=w.word, probability=w.probability))
+                words_complete &= ''.join(w.word for w in timed).split() == s.text.split()
+            words.extend(dict(start=w.start, end=w.end, text=w.word, probability=w.probability) for w in timed)
         stage("Transkripsiyon tamamlandı", 100)
-        return dict(language=info.language, duration=info.duration, rows=rows, words=words)
+        return dict(language=info.language, duration=info.duration, rows=rows, words=words,
+                    words_complete=words_complete)
 
     def diarize(self, wav):
         a = self.args
         if self.diarizer is None:
             os.environ.setdefault('PYANNOTE_METRICS_ENABLED', '0')
             from pyannote.audio import Pipeline
-            if a.offline and not Path(a.diar_model).exists():
+            model_path = Path(a.diar_model).expanduser()
+            if a.offline and not model_path.exists():
                 raise ValueError('--offline ile --diar-model yerel model klasörü olmalı.')
-            self.diarizer = Pipeline.from_pretrained(a.diar_model, token=os.environ.get('HF_TOKEN'))
+            from huggingface_hub import get_token
+            self.diarizer = Pipeline.from_pretrained(str(model_path) if model_path.exists() else a.diar_model,
+                                                     token=None if a.offline else get_token())
             if self.diarizer is None:
                 raise RuntimeError('Diarization modeli yüklenemedi.')
             if a.device == 'cuda':
                 import torch
                 self.diarizer.to(torch.device('cuda'))
         kwargs = {'num_speakers': a.speakers} if a.speakers else {}
-        result = self.diarizer(str(wav), **kwargs)
+        # The already decoded PCM also avoids a second decoder dependency on Windows.
+        import torch
+        result = self.diarizer(dict(waveform=torch.from_numpy(pcm_input(wav)).unsqueeze(0),
+                                    sample_rate=16000), **kwargs)
         annotation = result.exclusive_speaker_diarization
         return [dict(start=t.start, end=t.end, speaker=str(s)) for t, _, s in annotation.itertracks(yield_label=True)]
 
