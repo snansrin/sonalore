@@ -161,8 +161,9 @@ def prepare_llm(model):
         raise ValueError('Geçersiz Ollama model adı.')
     if not model_ready(model):
         exe = ensure_ollama()
-        stage('Yerel dil modeli eksik · indiriliyor: ' + model)
-        subprocess.run([exe, 'pull', model], check=True, timeout=7200, env=env())
+        if not model_ready(model):
+            stage('Yerel dil modeli eksik · indiriliyor: ' + model)
+            subprocess.run([exe, 'pull', model], check=True, timeout=7200, env=env())
     if not model_ready(model):
         raise RuntimeError('Yerel model doğrulanamadı: ' + model)
     stage('Yerel dil modeli test ediliyor')
