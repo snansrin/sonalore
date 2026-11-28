@@ -50,7 +50,8 @@ class LocalModelSetupTests(unittest.TestCase):
             run.assert_not_called()
 
     def test_missing_llm_is_pulled_once_and_verified(self):
-        with patch.object(setup, 'model_ready', side_effect=[False, False, True]), \
+        with patch.object(setup, 'require_space'), \
+                patch.object(setup, 'model_ready', side_effect=[False, False, True]), \
                 patch.object(setup, 'ensure_ollama', return_value='ollama'), \
                 patch.object(setup.subprocess, 'run') as run, \
                 patch.object(setup, 'api', return_value={'done': True}):
@@ -61,11 +62,28 @@ class LocalModelSetupTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs['env']['OLLAMA_NO_CLOUD'], '1')
 
     def test_failed_verification_is_not_success(self):
-        with patch.object(setup, 'model_ready', return_value=False), \
+        with patch.object(setup, 'require_space'), \
+                patch.object(setup, 'model_ready', return_value=False), \
                 patch.object(setup, 'ensure_ollama', return_value='ollama'), \
                 patch.object(setup.subprocess, 'run'):
             with self.assertRaisesRegex(RuntimeError, 'doğrulanamadı'):
                 setup.prepare_llm('qwen2.5:3b')
+
+    def test_existing_ffmpeg_tools_are_not_reinstalled(self):
+        with patch.object(setup, 'refresh_windows_path'), \
+                patch.object(setup.shutil, 'which', side_effect=lambda name: name), \
+                patch.object(setup, 'install_winget') as install, \
+                patch.object(setup.subprocess, 'run') as run:
+            setup.ensure_ffmpeg()
+            install.assert_not_called()
+            self.assertEqual(run.call_count, 3)
+
+    def test_insufficient_space_stops_download(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(setup.shutil, 'disk_usage', return_value=SimpleNamespace(free=1)):
+                with self.assertRaisesRegex(RuntimeError, 'Yetersiz disk'):
+                    setup.require_space(directory, 2)
 
     def test_consent_required(self):
         with patch.object(setup, 'prepare_whisper') as whisper, \
