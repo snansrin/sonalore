@@ -56,6 +56,7 @@ class Studio:
         self.root, self.home = root, home
         self.paths, self.reports, self.events = [], [], queue.Queue()
         self.job = None
+        self.recording_session = None
         self.active_paths = ()
         self.player = None
         self.play_speed = tk.StringVar(master=root,value='1.0')
@@ -884,6 +885,8 @@ class Studio:
             self.root.after_cancel(self.poll_id)
             self.poll_id = None
     def close(self):
+        if self.recording_session is not None:
+            messagebox.showinfo('Kayıt açık','Önce toplantı kaydını durdur.',parent=self.root); return
         if self.job: messagebox.showinfo('İşlem sürüyor','Analiz için iptal isteyin veya kurulumun tamamlanmasını bekleyin.'); return
         if not self.save_workspace():
             if not messagebox.askyesno('Çalışma alanı','Tercihler kaydedilemedi. Yine de kapatılsın mı?',parent=self.root): return
