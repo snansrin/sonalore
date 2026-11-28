@@ -32,3 +32,13 @@ Her aşamada önce hata veya eksik akışı gösteren bir test ekle. Windows ve 
 - Hareket erişilebilirliği: https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions
 
 - Kalıcı çalışma alanı: kuyruk ve ayarlar yerel JSON ile saklanır, token saklanmaz. Başarıda başlatılan öğeler kaldırılır, sonradan eklenenler kalır. Kısmi başarısızlıkta tüm başlatılan öğeler korunur; dosya bazlı başarı durumu sonraki aşamadır.
+
+## Birleşik yerel bilgi ve toplantı mimarisi
+
+1. Açık kullanıcı işlemiyle mikrofon kaydı veya dosya alımı; kaynak yerelde saklanır. Kaydı durdurma ve hata kurtarma, gerçek mikrofon testi gerektirir.
+2. Mevcut ses temizleme, ASR, anonim konuşmacı ayrımı ve hassas inceleme zinciri; kaynak kimlikleri değişmez.
+3. Yerel hafıza: arşivdeki güncel kaynak metinler üzerinde kelime araması; çöp kutusu ve toplu kopyalar hariç. Sonraki aşamada kaynaklı çok kayıtlı AI yanıtı ve anlamsal indeks, indeksin silme/düzeltme uyumu.
+4. Terminoloji katmanı: kullanıcının doğruladığı proje terimleri, dil çifti ve bağlam; yerel modelle kaynak ID başına çeviri, terim/isim/sayı tutarlılığı, orijinal metin korunur. İnsan doğrulaması olmadan çeviri kesin kabul edilmez.
+5. Görsel katman: zaman çizelgesi, kaynaklı bilgi haritası, karar ve görev kartları; ana ekranda Kayıt, Dosya, Hafıza; teknik seçenekler ikincil alanda.
+
+Kabul ölçümleri: fiziksel Windows mikrofon kaydı, farklı dil çiftleri için bağımsız terim referansları, düzeltme/silme sonrası hafıza, kaynak bağlantıları, küçük ekran ve yüksek DPI. Fiziksel konuşmacı izolasyonu ayrı deneysel model gerektirir.
