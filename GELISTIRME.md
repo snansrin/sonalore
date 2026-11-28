@@ -1,5 +1,13 @@
 # SonaLore geliştirme sırası
 
+## Studio 0.3.5 — kayıt ve arayüz
+
+1. İlk kuş tüyü çizimini kaynak al. Altın tüy ve ses çizgisi aynı konumda kalsın. Açık lavanta arka planı ve şeffaf köşeleri Windows kısayolunda, görev çubuğunda ve Studio’da aynı görselle doğrula.
+2. Toplantı kaydını çalışma alanındaki bir panel olarak göster. Arşiv ve rapor ekranı açık kalsın. Dar ekranda da yer kazanmak için kayıt paneli, analiz kontrollerinin alanını kullansın.
+3. Mikrofonun PCM örneklerini 50 ms aralıklarla ölç. Son altı saniyeyi sabit zaman ölçeğiyle çiz. Sayacı gelen örneklerden hesapla. Sessizlikte taban çizgisi, yüksek seviyede renk uyarısı göster.
+4. Mikrofon seçimi, başlatma, durdurma, geçerli FLAC doğrulaması, yerelde dinleme ve analiz kuyruğuna aktarımı uçtan uca test et. Ayrı kayıt denemesi gerektiren fiziksel mikrofonu sonuçlarda açıkça belirt.
+5. Açık ve koyu temayı, küçük ekranı, Windows kısayolunu ve Windows/Linux testlerini doğrula. Masaüstü güncelleme kanalını testler yeşil olduğunda güncelle.
+
 ## Kayıttan doğrulanmış rapora
 
 1. İşlenecek dosyayı al ve kaynak kimliğini içeriğin özetiyle belirle. Kuyruk dosya başına durumu saklayacak. Aynı iş ayarları ve dosya içeriği eski sonucu yeniden kullanabilecek.
@@ -15,7 +23,7 @@
 | 0.3.4 | Masaüstü özetinde doğrudan kaynak oynatma. Görevden kaynağa gitme. Düzenlenebilir bölüm işaretleri ve filtre. | Eski tekli ve toplu rapor açılır. Bağlantı doğru satırı ve doğru dosyanın zaman aralığını seçer. İşaret uygulama yeniden açılınca ve transkript metni düzeltildikten sonra kalır. |
 | 0.3.4 kalite paneli | Referans TXT ile yerel WER/CER ölçümü, ilk ve düzeltilmiş metni ayrı karşılaştırma, ASR süre ve önbellek kaydı. | Sentetik kesin sonuç testleri ve masaüstü açılış testi. Gerçek ölçüm için bağımsız referans gereklidir. |
 | Türkçe başlangıç ölçümü | İzinli ve yerelde saklanan 12–20 kayıtta sessiz konuşma, gürültü, örtüşme ve alan terimleri için referans metin ve konuşmacı aralıkları hazırla. | Aynı donanımda 0.3.3 için kelime hata oranı, konuşmacı ayrım hatası ve işlem süresi kaydedilir. İlk model yüklemesi ile önbellek süresi ayrı raporlanır. |
-| 0.3.5 | Kalıcı kuyruk ve dosya başına yeniden deneme. İsteğe bağlı klasör izleme. Proje bazlı sözlük ve önizlemeli düzeltmeler. | Uygulama kapanıp açılınca kuyruk kalır. Tamamlanan işler tekrar çalıştırılmaz. Dosya kopyalanırken işleme başlanmaz. Terim düzeltmesi kaynak metni ve zaman damgasını korur. |
+| Sonraki altyapı | Kalıcı kuyruğa dosya başına yeniden deneme ekle. İsteğe bağlı klasör izleme. Proje bazlı sözlük ve önizlemeli düzeltmeler. | Uygulama kapanıp açılınca kuyruk kalır. Tamamlanan işler tekrar çalıştırılmaz. Dosya kopyalanırken işleme başlanmaz. Terim düzeltmesi kaynak metni ve zaman damgasını korur. |
 | 0.4.0 | Aynı kayıt için sürümlü toplantı, görüşme ve ders raporları. Görev alanlarını düzenleme. Word, PDF, görev CSV’si ve seçili ses klibi aktarımı. | Yeniden üretim eski rapor ve onaylı görevleri korur. Aktarım önizlemesinde içerik seçilebilir ve alanlar ile zaman damgaları dosyada doğrulanır. |
 | 0.4.x | Windows’ta yerel mikrofon kaydı. Seçili kayıtlar arasında arama ve kaynaklı soru-cevap. | Kayıt kullanıcı işlemiyle başlar ve sonlanır, sonuç yerel dosyada açılır. Her cevap doğru kayda ve zaman aralığına gider. Çöp kutusu aramaya dahil edilmez. |
 

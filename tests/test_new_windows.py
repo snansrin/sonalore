@@ -1,4 +1,5 @@
 import os
+import queue
 import tempfile
 import time
 import tkinter as tk
@@ -94,3 +95,53 @@ class NewWindowTests(unittest.TestCase):
                 button(panel,'Kapat').invoke(); root.update()
                 self.assertIsNone(app.recorder_panel)
         finally: root.destroy()
+
+    def test_studio_recording_keeps_reports_visible_and_queues_saved_audio(self):
+        from sonalore.desktop import Studio
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d)
+            root=create_root()
+            recorder=None
+            class Capture:
+                stop_at=None
+                path=home/'toplanti.flac'
+                log=home/'capture.log'
+                process=SimpleNamespace(stdin=None)
+                preview=SimpleNamespace(events=queue.Queue(), meter_snapshot=lambda:(2.5, [(0,0),(.7,.3)]),close=lambda:None)
+                def __init__(self,*args,**kwargs):
+                    self.path.touch()
+                def stop(self):
+                    self.stop_at=0
+                def poll(self):
+                    return None if self.stop_at is None else 0
+                def usable(self):
+                    return True
+            try:
+                app=Studio(root,home)
+                with patch('sonalore.record_window.microphones',return_value=[('Test microphone','dev')]), patch('sonalore.record_window.Recording',Capture):
+                    recorder=app.record_meeting()
+                    self.assertIs(app.record_meeting(),recorder)
+                    start=button(recorder,'Kaydı başlat')
+                    wait(root,lambda:not start.instate(['disabled']))
+                    self.assertTrue(app.tabs.winfo_ismapped())
+                    self.assertIsNone(root.grab_current())
+                    self.assertFalse(app.analysis_area.winfo_ismapped())
+                    start.invoke()
+                    canvas=next(w for w in widgets(recorder) if isinstance(w,tk.Canvas))
+                    wait(root,lambda:bool(canvas.find_withtag('audio')))
+                    self.assertTrue(button(recorder,'Kapat').instate(['disabled']))
+                    self.assertTrue(app.tabs.winfo_ismapped())
+                    app.toggle_theme()
+                    self.assertTrue(canvas.find_withtag('audio'))
+                    button(recorder,'Kaydı bitir').invoke()
+                    wait(root,lambda:app.recording_session is None)
+                    self.assertEqual(app.paths,[Capture.path])
+                    with patch.object(app,'play') as play:
+                        button(recorder,'Dinle').invoke()
+                        play.assert_called_once_with(Capture.path)
+                    button(recorder,'Analize dön').invoke()
+                    root.update()
+                    self.assertIsNone(app.recorder_panel)
+                    self.assertTrue(app.analysis_area.winfo_ismapped())
+            finally:
+                root.destroy()

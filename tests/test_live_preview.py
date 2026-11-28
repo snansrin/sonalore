@@ -50,6 +50,26 @@ class LivePreviewTests(unittest.TestCase):
         deadline=time.monotonic()+2
         while len(reader.snapshot())<2 and time.monotonic()<deadline: time.sleep(.01)
         self.assertEqual(reader.snapshot(),[(0.,0.),(.5,.5)])
+        self.assertAlmostEqual(reader.meter_snapshot()[0],.1)
         self.assertIsNone(reader.process)
         reader.close()
         self.assertIn('pipe:1',capture_command('ffmpeg','test',Path('a.flac'),meter=True))
+
+    def test_waveform_has_fixed_time_scale_and_preserves_loudness(self):
+        from sonalore.record_window import wave_geometry
+        self.assertEqual(wave_geometry(120, 48, []), [])
+        self.assertEqual(wave_geometry(120, 48, [(0,0), (.5,.25), (1,.5)]),
+                         [(117.5,0,0),(118.5,10,5),(119.5,20,10)])
+
+    def test_measured_time_does_not_reset_when_history_rolls_over(self):
+        import time
+        from sonalore.live_preview import LivePreview,METER_HZ,METER_SECONDS,METER_BYTES
+        count=METER_HZ*(METER_SECONDS+1)
+        reader=LivePreview(io.BytesIO(b'\0'*(count*METER_BYTES)),'tr',enabled=False)
+        deadline=time.monotonic()+2
+        while reader.meter_snapshot()[0]<METER_SECONDS+1 and time.monotonic()<deadline:
+            time.sleep(.01)
+        seconds,levels=reader.meter_snapshot()
+        self.assertEqual(seconds,METER_SECONDS+1)
+        self.assertEqual(levels,[(0.,0.)]*(METER_SECONDS*METER_HZ))
+        reader.close()

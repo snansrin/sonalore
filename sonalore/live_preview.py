@@ -19,7 +19,9 @@ RATE=16000
 SECONDS=8
 CHUNK=RATE*SECONDS*2
 HEADER=struct.Struct('<II')
-METER_BYTES=RATE//20*2
+METER_HZ=20
+METER_SECONDS=6
+METER_BYTES=RATE//METER_HZ*2
 
 
 def pcm_levels(data):
@@ -85,7 +87,9 @@ class LivePreview:
         self.closed=threading.Event()
         self.dropped=False
         self.process=None
-        self.levels=deque(maxlen=80); self.level_lock=threading.Lock()
+        self.levels=deque(maxlen=METER_SECONDS*METER_HZ)
+        self.level_lock=threading.Lock()
+        self.sample_count=0
         try:
             if not enabled: raise StopIteration
             self.process=subprocess.Popen([sys.executable,'-u','-m','sonalore.live_preview',language],
@@ -111,13 +115,20 @@ class LivePreview:
     def snapshot(self):
         with self.level_lock: return list(self.levels)
 
+    def meter_snapshot(self):
+        with self.level_lock:
+            return self.sample_count/RATE, list(self.levels)
+
     def drain(self):
         index=0; chunk=bytearray()
         try:
             while True:
                 data=self.stream.read(METER_BYTES)
                 if not data: break
-                with self.level_lock: self.levels.append(pcm_levels(data))
+                level=pcm_levels(data)
+                with self.level_lock:
+                    self.levels.append(level)
+                    self.sample_count+=len(data)//2
                 if self.closed.is_set() or self.process is None or self.process.poll() is not None:
                     chunk.clear(); continue
                 chunk.extend(data)
