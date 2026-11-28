@@ -1,5 +1,7 @@
 """Read-only, source-linked archive memory window."""
 import queue
+import shutil
+from .semantic_memory import MODEL, search_semantic
 import threading
 import tkinter as tk
 from tkinter import ttk,messagebox
@@ -15,6 +17,9 @@ def open_memory(app):
     ttk.Label(frame,text='Geçmiş kayıtlarında bir konu, kişi etiketi veya terim ara. Sonuçlar kaynak metne dayanır.',wraplength=650).pack(anchor='w',pady=(4,12))
     query=tk.StringVar(master=w); status=tk.StringVar(master=w,value='Kayıtlar cihazında kalır. Arama, kelime eşleşmesine dayanır.')
     top=ttk.Frame(frame); top.pack(fill='x')
+    semantic=tk.BooleanVar(master=w,value=False)
+    mode=ttk.Frame(frame); mode.pack(fill='x',pady=(5,0))
+    ttk.Checkbutton(mode,text='Anlamsal arama',variable=semantic).pack(side='left')
     entry=ttk.Entry(top,textvariable=query); entry.pack(side='left',fill='x',expand=True)
     table=ttk.Treeview(frame,columns=('title','time','excerpt'),show='headings',selectmode='browse')
     for col,label,width in [('title','Kayıt',175),('time','Zaman',90),('excerpt','Kaynak metin',450)]:
@@ -24,29 +29,43 @@ def open_memory(app):
     scroll=ttk.Scrollbar(area,command=table.yview); table.configure(yscrollcommand=scroll.set)
     scroll.pack(side='right',fill='y'); table.pack(in_=area,side='left',fill='both',expand=True)
     ttk.Label(frame,textvariable=status,wraplength=650).pack(anchor='w')
-    results=[]; events=queue.Queue(); timer=[None]
+    results=[]; events=queue.Queue(); timer=[None]; cancelled=threading.Event()
     def poll():
         timer[0]=None
         try: kind,value=events.get_nowait()
         except queue.Empty: timer[0]=w.after(100,poll); return
-        search.configure(state='normal')
+        if kind=='progress':
+            status.set(f'Yerel anlamsal indeks hazırlanıyor · {value[0]}/{value[1]}'); timer[0]=w.after(100,poll); return
+        search.configure(state='normal'); prepare.configure(state='normal')
         if kind=='error': status.set('Arama tamamlanamadı.'); return
-        results[:]=value
+        results[:]=value[0]
         for i,r in enumerate(results):
             table.insert('','end',iid=str(i),values=(r['title'],r['time'],r['text']))
-        status.set(f'{len(results)} kaynak bölüm · En çok 60 sonuç gösterilir.')
+        status.set(f'{len(results)} kaynak bölüm · '+value[1])
     def run(event=None):
         if search.instate(['disabled']): return
         text=query.get().strip()
         if not text: return
         table.delete(*table.get_children()); results.clear()
-        search.configure(state='disabled'); status.set('Yerel arşiv aranıyor…')
+        search.configure(state='disabled'); prepare.configure(state='disabled'); status.set('Yerel arşiv aranıyor…')
+        use_semantic=semantic.get()
         def worker():
-            try: events.put(('ok',search_memory(app.home,text)))
+            try:
+                if use_semantic:
+                    try:
+                        hits,info=search_semantic(app.home,text,cancel=cancelled,progress=lambda a,b:events.put(('progress',(a,b))))
+                        message=f'Anlamsal benzerlik · {info["scanned"]} bölüm tarandı. Benzerlik doğruluk değildir.'
+                        if info['truncated']: message+=' Yalnızca son 600 bölüm.'
+                        events.put(('ok',(hits,message)))
+                    except InterruptedError: return
+                    except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+                        if not cancelled.is_set(): events.put(('ok',(search_memory(app.home,text),'Anlamsal model hazır değil veya hata verdi; kelime araması kullanıldı.')))
+                else: events.put(('ok',(search_memory(app.home,text),'Kelime eşleşmesi · En çok 60 sonuç.')))
             except Exception: events.put(('error',None))
         threading.Thread(target=worker,daemon=True).start()
         timer[0]=w.after(100,poll)
     def close(event=None):
+        cancelled.set()
         if timer[0] is not None:
             w.after_cancel(timer[0]); timer[0]=None
         w.destroy()
@@ -60,6 +79,14 @@ def open_memory(app):
         if app.in_trash: app.toggle_trash()
         app.filter.set(''); app.refresh(select=r['directory'])
         app.open_citation(r['ident'])
+    def install():
+        if app.job: return
+        exe=shutil.which('ollama')
+        if not exe:
+            messagebox.showinfo('Anlamsal model','Önce yerel Ollama kurulmalı.',parent=w); return
+        if not messagebox.askyesno('Anlamsal model','Yaklaşık 639 MB yerel model indirilecek. Devam edilsin mi?',parent=w): return
+        close(); app.spawn([exe,'pull',MODEL],cwd=app.home,kind='setup')
+    prepare=ttk.Button(mode,text='Anlamsal modeli hazırla',command=install); prepare.pack(side='right')
     search=ttk.Button(top,text='Hafızada ara',command=run); search.pack(side='right',padx=(8,0))
     ttk.Button(frame,text='Kaynağı aç ve dinle',command=jump).pack(anchor='e',pady=(8,0))
     entry.bind('<Return>',run); table.bind('<Double-1>',jump)
