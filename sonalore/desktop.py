@@ -264,6 +264,7 @@ class Studio:
         return [self.paths[index] for index in self.files.curselection()]
 
     def refresh_queue(self, selection=()):
+        self.files.configure(height=min(4, max(2, len(self.paths))))
         self.files.delete(0, 'end')
         for i, path in enumerate(self.paths):
             prefix = 'İşleniyor · ' if path == self.running_path else 'Hata · ' if path in self.failed_paths else ''
