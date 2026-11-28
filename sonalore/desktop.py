@@ -27,6 +27,7 @@ from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
 from . import open_speakers
+from .media_clock import track_index, audio_selector
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
@@ -62,10 +63,12 @@ def report_metadata(transcript, notes, batch=False):
 
 
 def command(paths, model, language, device, llm='', diarize=False, tracks=False, offline=False,
-            quality='standard', vocabulary='', *, cleanup=False, auto_diarize=False, adaptive_cleanup=False, speakers=None):
+            quality='standard', vocabulary='', *, cleanup=False, auto_diarize=False, adaptive_cleanup=False, speakers=None, audio_index=0):
     language = LANGUAGES.get(language, language)
     quality = QUALITIES.get(quality, quality)
     args = [sys.executable, '-u', '-m', 'sonalore', 'run', *map(str, paths), '--model', model, '--language', language, '--device', device, '--compute-type', 'float16' if device == 'cuda' else 'int8']
+    audio_selector(audio_index)
+    if audio_index: args += ['--audio-index',str(audio_index)]
     args += ['--quality', quality]
     if vocabulary.strip(): args += ['--vocabulary', vocabulary.strip()]
     if llm.strip(): args += ['--llm', llm.strip()]
@@ -865,7 +868,7 @@ class Studio:
             except (OSError, ValueError) as error:
                 messagebox.showinfo('Ses oynatıcı', str(error), parent=self.root)
             else:
-                self.play(source, row['start'], max(.1, row['end']-row['start']))
+                self.play(source, row['start'], max(.1, row['end']-row['start']),audio_index=self.batch_audio_indices.get(prefix,0))
         self.tabs.select(2)
         w = self.views['Transkript']
         if w.tag_ranges(f'source:{ident}'):
@@ -874,6 +877,7 @@ class Studio:
 
     def show_report(self, _=None):
         self.batch_source_signatures = {}
+        self.batch_audio_indices = {}
         path = self.archive_path()
         self.selected = None if self.in_trash else path
         self.remove_button.configure(state='normal' if path else 'disabled')
@@ -915,6 +919,7 @@ class Studio:
             self.batch_source_signatures = {
                 item['prefix']: item.get('source_signature') for item in data.get('sources', [])
             }
+            self.batch_audio_indices={item['prefix']: track_index(item) for item in data.get('sources', [])}
         except (OSError, ValueError, TypeError, KeyError):
             pass
         try:
@@ -957,6 +962,11 @@ class Studio:
         data=self.selected_data()
         if data is None: return
         source=Path(data.get('source') or '')
+        try:
+            verify_playback_source(source,data.get('source_signature'))
+            ordinal=track_index(data)
+        except (OSError,ValueError) as error:
+            messagebox.showinfo('Ses izolasyonu',str(error),parent=self.root); return
         if not source.is_file():
             messagebox.showinfo('Ses izolasyonu','Orijinal ses dosyası bulunamadı.',parent=self.root); return
         directory=self.selected
@@ -976,7 +986,7 @@ class Studio:
             import uuid
             self.isolation_result=folder/('bolum-'+uuid.uuid4().hex[:12])
             window.destroy()
-            self.spawn([str(isolation_python(self.home)),'-u','-m','sonalore.isolation','run',str(self.home),str(source.resolve()),str(first),str(last),str(self.isolation_result)],cwd=root,kind='isolation')
+            self.spawn([str(isolation_python(self.home)),'-u','-m','sonalore.isolation','run',str(self.home),str(source.resolve()),str(first),str(last),str(self.isolation_result),'--audio-index',str(ordinal)],cwd=root,kind='isolation')
         ttk.Button(panel,text='İki ayrı ses oluştur',command=begin).pack(anchor='e',pady=(8,0))
         window.grab_set()
 
@@ -1236,14 +1246,21 @@ class Studio:
         self.player = None
         if hasattr(self,'playback_state'): self.playback_state.set('Ses durduruldu')
 
-    def play(self, path, start=0, duration=None):
+    def play(self, path, start=0, duration=None, *, audio_index=0):
         try:
             self.stop_player()
-            self.player = subprocess.Popen(playback_command(path,start,duration,speed=self.play_speed.get(),volume=self.play_volume.get()), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            self.player = subprocess.Popen(playback_command(path,start,duration,speed=self.play_speed.get(),volume=self.play_volume.get(),audio_index=audio_index), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             self.playback_state.set(f'Oynatılıyor · {stamp(start)[:8]} · {self.play_speed.get()}×')
         except (OSError, ValueError, tk.TclError) as exc:
             self.playback_state.set('Ses başlatılamadı')
             messagebox.showerror('Ses oynatıcı', str(exc), parent=self.root.grab_current() or self.root)
+
+    def play_source_sample(self,data,source,row):
+        try:
+            verify_playback_source(source,data.get('source_signature'))
+            self.play(source,row['start'],min(8,row['end']-row['start']),audio_index=track_index(data))
+        except (OSError,ValueError) as error:
+            messagebox.showinfo('Ses oynatıcı',str(error),parent=self.root)
 
     def speaker_dialog(self):
         if self.job: return
@@ -1274,7 +1291,7 @@ class Studio:
                 spans=[r for r in data['rows'] if r.get('speaker_id',r['speaker'])==label]; source=data.get('source')
                 if spans and source:
                     r=max(spans,key=lambda r:r['end']-r['start'])
-                    ttk.Button(inner,text='Kayıttan dinle',command=lambda r=r,p=source:self.play(p,r['start'],min(8,r['end']-r['start']))).grid(row=i,column=2)
+                    ttk.Button(inner,text='Kayıttan dinle',command=lambda r=r,p=source:self.play_source_sample(data,p,r)).grid(row=i,column=2)
         bottom=ttk.Frame(window); bottom.pack(fill='x',padx=18,pady=12)
         def apply():
             if self.job: return

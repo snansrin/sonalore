@@ -6,7 +6,10 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 from sonalore.core import normalize
-from sonalore.media_clock import media_clock,probe_media,audio_selector
+from sonalore.media_clock import media_clock,probe_media,audio_selector,interval_pcm
+from sonalore.waveform import waveform
+from sonalore.core import save
+from sonalore.cli import main
 from sonalore.review import playback_command
 
 
@@ -65,3 +68,13 @@ class SourceClockTests(unittest.TestCase):
                 with patch('sonalore.review.shutil.which',return_value='ffplay'):
                     play=playback_command(source,offset+.1,.25,audio_index=ordinal)
                 self.assertEqual(play[play.index('-ast')+1],f'a:{ordinal}')
+                actual=interval_pcm(source,offset+.1,offset+.35,audio_index=ordinal)
+                self.assertEqual(actual,raw)
+                view=waveform(source,0,offset+.2,audio_index=ordinal)
+                self.assertTrue(all(v==0 for v in view['peaks'][:int(offset/(offset+.2)*len(view['peaks']))-2]))
+                metadata=home/f'track-{ordinal}.json'
+                save(metadata,dict(source=str(source),audio_index=ordinal,rows=[dict(id='S1',start=offset+.1,end=offset+.35)]))
+                exported=home/f'export-{ordinal}.flac'
+                self.assertEqual(main(['export-clip',str(metadata),'S1',str(exported)]),0)
+                out=subprocess.check_output(['ffmpeg','-v','error','-i',str(exported),'-f','s16le','-'])
+                self.assertEqual(out,raw)
