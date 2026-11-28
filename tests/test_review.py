@@ -102,6 +102,13 @@ class ReviewTests(unittest.TestCase):
             path=p/'ses #1.wav';path.touch()
             with patch('sonalore.review.shutil.which',return_value='ffplay'):
                 cmd=playback_command(path,3,5); self.assertEqual(cmd[-1],str(path.resolve()));self.assertIn('-protocol_whitelist',cmd);self.assertIn('-t',cmd)
+                fast=playback_command(path,3,5,speed=1.5,volume=42)
+                self.assertEqual(fast[fast.index('-af')+1],'atempo=1.5')
+                self.assertEqual(fast[fast.index('-volume')+1],'42')
+                self.assertEqual(fast[fast.index('-ss')+1],'3.0')
+                self.assertEqual(fast[fast.index('-t')+1],'5.0')
+                for speed in (0,float('nan'),3):
+                    with self.assertRaises(ValueError): playback_command(path,speed=speed)
     def test_qa_and_confidence(self):
         rows=[dict(id='A',speaker='Ayşe',text='Atlas projesi')]
         analyst=Analyst(SimpleNamespace(llm='local',chunk_bytes=1000),Path('.'))
