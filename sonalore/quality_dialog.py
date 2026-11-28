@@ -27,6 +27,11 @@ def quality_dialog(app, data):
         ttk.Label(frame,text=text,wraplength=540).pack(anchor='w')
     else:
         ttk.Label(frame,text='Bu eski kayıtta süre ölçümü yok. Yeni analizlerde otomatik kaydedilir.',wraplength=540).pack(anchor='w')
+    audio=data.get('audio_quality')
+    if isinstance(audio,dict):
+        result='Hafif temizlik uygulandı' if audio.get('profile')=='mild' else 'Orijinal ses korundu'
+        if audio.get('reason')=='filter_fallback': result+=' · filtre doğrulanamadı'
+        ttk.Label(frame,text='Ses: '+result,wraplength=540).pack(anchor='w',pady=(5,0))
     ttk.Separator(frame).pack(fill='x',pady=12)
     ttk.Label(frame,text='Bağımsız referans ile doğruluk',font=(app.family,13,'bold')).pack(anchor='w')
     ttk.Label(frame,text='Elle doğrulanmış, zaman damgası ve konuşmacı etiketi içermeyen UTF-8 TXT seç. WER ve CER düşükse daha iyi. Noktalama ve büyük/küçük harfler dikkate alınmaz; CER boşlukları içermez.',wraplength=540).pack(anchor='w',pady=(5,8))
