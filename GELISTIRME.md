@@ -22,3 +22,11 @@
 Rakiplerdeki doğrulanan iş akışları için [Plaud](https://global.plaud.ai/pages/plaud-notepin-s), [MacWhisper](https://docs.macwhisper.com/article/35-automatically-transcribing-files-in-watch-folders), [Notta](https://support.notta.ai/hc/en-us/articles/15451756393243-Generate-AI-Notes-with-templates), [Fireflies](https://guide.fireflies.ai/articles/2365705932-managing-soundbites-edit-delete-download-share) ve [Buzz](https://buzzcaptions.com/) belgeleri referans alınır.
 
 Her aşamada önce hata veya eksik akışı gösteren bir test ekle. Windows ve Linux testlerini çalıştır, eski arşiv uyumluluğunu kontrol et ve masaüstü başlatıcısıyla güncellemeyi doğrula. Gerçek doğruluk ve hız iddialarını ölçülen kayıtlar ve donanımla sınırla.
+
+## Sade Studio arayüzü
+
+- Varsayılan tek akış: dosya ekle → analizi başlat → kaynağı incele. Ayarlar kademeli açılır, yerel model durumu gizlenmez.
+- Kısa etkileşim hareketi Windows hareket tercihine ve uygulama ayarına uyar; boşta animasyon döngüsü çalışmaz.
+- Plaud otomatik ve özel üretim ayrımı: https://support.plaud.ai/hc/en-us/articles/53793130069657-Transcribe-and-summarize
+- Aşamalı gösterim: https://www.nngroup.com/articles/progressive-disclosure/
+- Hareket erişilebilirliği: https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions
