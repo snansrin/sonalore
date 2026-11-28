@@ -23,6 +23,7 @@ from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
 from .interaction import hover_motion, system_motion_enabled
+from .workspace import read_workspace, write_workspace, SETTING_NAMES
 from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, recommended_model
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
@@ -49,6 +50,7 @@ class Studio:
         self.root, self.home = root, home
         self.paths, self.reports, self.events = [], [], queue.Queue()
         self.job = None
+        self.active_paths = ()
         self.player = None
         self.citations = {}
         self.batch_review = False
@@ -183,9 +185,37 @@ class Studio:
             text.tag_bind('source-link', '<Leave>', lambda event: event.widget.configure(cursor='xterm'))
             text.tag_bind('source-link', '<Button-1>', self.click_citation)
         self.selected = None; self.refresh()
+        self.restore_workspace()
         self.replace('Tek bakışta', '# İlk kaydınızı ekleyin\n\n1. Dosya veya klasör ekle.\n\n2. Analizi başlat.\n\n3. Özetini, konuşmacılarını ve kaynak metni incele.\n\nKayıtlarınız bu cihazda kalır. Ayarları yalnızca ihtiyaç duyduğunuzda açın.')
         self.poll_id = root.after(100, self.poll)
         root.bind("<Destroy>", self.stop_poll, add="+")
+
+    def restore_workspace(self):
+        state = read_workspace(self.home)
+        for name, value in state['settings'].items():
+            getattr(self,name).set(value)
+        for path in state['paths']:
+            self.paths.append(path); self.files.insert('end',path.name)
+        self.update_queue_hint()
+        if state.get('dark'): self.toggle_theme()
+
+    def save_workspace(self):
+        try:
+            write_workspace(self.home,self.paths,{name:getattr(self,name).get() for name in SETTING_NAMES},self.dark)
+            return True
+        except (OSError,ValueError) as exc:
+            self.status.set('Çalışma alanı kaydedilemedi: '+str(exc))
+            return False
+
+    def complete_queue(self):
+        if not self.active_paths: return
+        completed = set(self.active_paths)
+        self.paths[:] = [p for p in self.paths if p not in completed]
+        self.active_paths = ()
+        self.files.delete(0,'end')
+        for path in self.paths: self.files.insert('end',path.name)
+        self.update_queue_hint()
+        self.save_workspace()
 
     def update_setting_hint(self):
         language=self.language.get().split(' (')[0]
@@ -250,13 +280,15 @@ class Studio:
             p = Path(p).resolve()
             if p not in self.paths: self.paths.append(p); self.files.insert('end', p.name)
         self.update_queue_hint()
+        self.save_workspace()
     def add_files(self): self.add(filedialog.askopenfilenames(filetypes=[('Ses ve video', ' '.join('*'+x for x in sorted(MEDIA))), ('Tüm dosyalar','*')]))
     def add_folder(self):
         p = filedialog.askdirectory()
         if p: self.add([p])
     def remove(self):
         for i in reversed(self.files.curselection()): self.files.delete(i); self.paths.pop(i)
-        self.queue_label.set(f'İşlem kuyruğu · {len(self.paths)}')
+        self.update_queue_hint()
+        self.save_workspace()
     def archive_path(self):
         selected = self.archive.curselection()
         return self.reports[selected[0]] if selected else None
@@ -628,7 +660,7 @@ class Studio:
             if not isinstance(w, ttk.Widget):
                 for attr in ('background','foreground','highlightbackground','selectbackground','selectforeground'):
                     try:
-                        old=w.cget(attr)
+                        old=str(w.cget(attr))
                         if old in mapping and not (attr=='foreground' and isinstance(w,tk.Button) and getattr(w,'_sonalore_primary',False)): w.configure(**{attr:mapping[old]})
                     except tk.TclError: pass
             for child in w.winfo_children(): visit(child)
@@ -681,7 +713,13 @@ class Studio:
         if tracks and (not self.diarize.get() or self.offline.get() or package('pyannote.audio') == 'not-installed'):
             messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için konuşmacı kurulumu ve otomatik konuşmacı ayrımı açık, Çevrimdışı ASR kapalı olmalı.')
             return
-        self.spawn(command(self.paths, self.model.get(), self.language.get(), self.device.get(),
+        missing = [p.name for p in self.paths if not p.exists()]
+        if missing:
+            messagebox.showinfo('Kayıt bulunamadı','Kuyruktaki taşınmış veya silinmiş öğeleri kaldırıp tekrar deneyin:\n'+ '\n'.join(missing[:8]),parent=self.root)
+            return
+        self.active_paths = tuple(self.paths)
+        self.save_workspace()
+        self.spawn(command(self.active_paths, self.model.get(), self.language.get(), self.device.get(),
                            self.llm.get(), tracks, tracks, self.offline.get(), self.quality.get(),
                            self.vocabulary.get(), cleanup=self.cleanup.get(), auto_diarize=self.diarize.get()),
                    cwd=self.home, kind='analysis')
@@ -719,6 +757,7 @@ class Studio:
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
                 self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.cancel_button.pack_forget(); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
+                if value==0 and self.kind=='analysis': self.complete_queue()
                 if value==0 and self.kind in ('analysis','review'):
                     if self.in_trash:
                         self.toggle_trash()
@@ -755,6 +794,8 @@ class Studio:
             self.poll_id = None
     def close(self):
         if self.job: messagebox.showinfo('İşlem sürüyor','Analiz için iptal isteyin veya kurulumun tamamlanmasını bekleyin.'); return
+        if not self.save_workspace():
+            if not messagebox.askyesno('Çalışma alanı','Tercihler kaydedilemedi. Yine de kapatılsın mı?',parent=self.root): return
         self.stop_player()
         self.root.destroy()
 
