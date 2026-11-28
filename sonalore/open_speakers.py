@@ -41,7 +41,7 @@ def ready(home=None):
 
 def signature(home=None):
     p=folder(home)
-    return ['sherpa-v1',PACKAGE,SEG_SHA,EMBED_SHA,
+    return ['sherpa-v2-threshold065',PACKAGE,SEG_SHA,EMBED_SHA,
             [(x.name,x.stat().st_mtime_ns) for x in (p/'segmentation.onnx',p/'embedding.onnx') if x.is_file()]]
 
 
@@ -65,14 +65,14 @@ def fetch(url,path,expected,max_size):
     if h.hexdigest()!=expected: raise ValueError(f'Model doğrulama toplamı uyuşmadı. SHA256={h.hexdigest()} · bytes={size}')
 
 
-def build(home=None,num_speakers=None):
+def build(home=None,num_speakers=None,threshold=.65):
     import sherpa_onnx as so
     p=folder(home)
     cfg=so.OfflineSpeakerDiarizationConfig(
         segmentation=so.OfflineSpeakerSegmentationModelConfig(
             pyannote=so.OfflineSpeakerSegmentationPyannoteModelConfig(model=str(p/'segmentation.onnx'))),
         embedding=so.SpeakerEmbeddingExtractorConfig(model=str(p/'embedding.onnx')),
-        clustering=so.FastClusteringConfig(num_clusters=num_speakers or -1,threshold=.5),
+        clustering=so.FastClusteringConfig(num_clusters=num_speakers or -1,threshold=threshold),
         min_duration_on=.3,min_duration_off=.5)
     if not cfg.validate(): raise ValueError('Konuşmacı modeli yapılandırılamadı.')
     model=so.OfflineSpeakerDiarization(cfg)
