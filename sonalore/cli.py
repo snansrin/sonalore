@@ -25,6 +25,7 @@ from .hardware import choose, probe
 from .audio_quality import ADAPTIVE_VERSION, adaptive_audio
 from .targeted_review import VERSION as REVIEW_VERSION, candidates, suggest, attach
 from .speaker_setup import model_location
+from . import open_speakers
 
 
 def parser():
@@ -40,7 +41,7 @@ def parser():
     speaker_mode = run.add_mutually_exclusive_group()
     speaker_mode.add_argument('--diarize', action='store_true')
     speaker_mode.add_argument('--auto-diarize', action='store_true', help='Model erişimi hazırsa anonim konuşmacı ayrımı yap')
-    run.add_argument('--diar-model', default='pyannote/speaker-diarization-community-1')
+    run.add_argument('--diar-model', default=open_speakers.MODEL)
     run.add_argument('--speakers', type=int); run.add_argument('--speaker-tracks', action='store_true'); run.add_argument('--offline', action='store_true')
     notes = sub.add_parser('notes', help='Mevcut transcript JSON dosyasını özetle')
     notes.add_argument('transcript', type=Path)
@@ -105,6 +106,8 @@ def run(a, analyst):
                   package('faster-whisper'), package('ctranslate2'), package('tokenizers'), package('onnxruntime')]
     diar_config = ['diar-v3-cpu', model_signature(model_location(a.diar_model) or a.diar_model), 'cpu', a.speakers,
                    package('pyannote.audio'), package('torch')] if use_speakers else None
+    if use_speakers and a.diar_model == open_speakers.MODEL:
+        diar_config=['diar-open-v1',open_speakers.signature(),a.speakers]
     errors = 0
     batch = []
     for source in discover(a.paths, a.manifest):
@@ -219,8 +222,7 @@ def doctor(a):
               ('FFmpeg', bool(shutil.which('ffmpeg'))),
               ('faster-whisper', package('faster-whisper') != 'not-installed')]
     if a.diarize:
-        checks.append(('pyannote.audio', package('pyannote.audio') != 'not-installed'))
-        print('BİLGİ: pyannote model erişimi ayrıca doğrulanmalı.')
+        checks.append(('Yerel konuşmacı motoru', open_speakers.ready()))
     if a.llm:
         available = False
         try:
