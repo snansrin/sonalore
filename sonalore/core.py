@@ -181,7 +181,7 @@ class Engine:
     def __init__(self, args):
         self.args, self.model, self.diarizer = args, None, None
 
-    def transcribe(self, wav):
+    def transcribe(self, wav, *, quality=None, language=None, progress=True):
         a = self.args
         if self.model is None:
             stage("Whisper modeli hazırlanıyor / ilk kullanımda indiriliyor")
@@ -189,22 +189,23 @@ class Engine:
                 check_cuda(a.compute_type)
             from faster_whisper import WhisperModel
             self.model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, local_files_only=a.offline or getattr(a,'smart_cached',False))
-        stage("Ses metne dönüştürülüyor", 0)
+        if progress: stage("Ses metne dönüştürülüyor", 0)
+        selected_language=language or a.language
         segments, info = self.model.transcribe(
-            pcm_input(wav), language=None if a.language == 'auto' else a.language,
+            pcm_input(wav), language=None if selected_language == 'auto' else selected_language,
             task='transcribe', vad_filter=True, word_timestamps=True,
             initial_prompt=a.vocabulary or None, condition_on_previous_text=False,
-            **asr_options(a.quality))
+            **asr_options(quality or a.quality))
         rows, words = [], []
         words_complete = True
         for s in segments:
-            stage("Transkripsiyon (kayıt zamanına göre)", min(99, int(100*s.end/max(info.duration, 0.001))))
+            stage("Transkripsiyon (kayıt zamanına göre)", min(99, int(100*s.end/max(info.duration, 0.001)))) if progress else stage('İkinci analiz sürüyor')
             timed = [w for w in s.words or [] if w.start is not None and w.end is not None]
             if s.text.strip():
                 rows.append(dict(start=s.start, end=s.end, text=s.text.strip(), speaker='UNKNOWN', avg_logprob=s.avg_logprob, confidence=(sum(w.probability for w in s.words)/len(s.words)) if s.words else None))
                 words_complete &= ''.join(w.word for w in timed).split() == s.text.split()
             words.extend(dict(start=w.start, end=w.end, text=w.word, probability=w.probability) for w in timed)
-        stage("Transkripsiyon tamamlandı", 100)
+        if progress: stage("Transkripsiyon tamamlandı", 100)
         return dict(language=info.language, duration=info.duration, rows=rows, words=words,
                     words_complete=words_complete)
 
