@@ -12,6 +12,7 @@ from importlib.metadata import version, PackageNotFoundError
 from .progress import stage
 from .runtime import check_cuda
 from .speaker_setup import model_location
+from . import open_speakers
 
 MEDIA = set('.wav .mp3 .m4a .aac .flac .ogg .opus .wma .aiff .mp4 .mkv .mov .webm .avi .mpeg .mpg .m4v .ts .3gp .mts .m2ts'.split())
 # At 16 kHz afftdn's two 200-sample advances delay audio by 25 ms.
@@ -132,6 +133,7 @@ def asr_options(quality):
 
 
 def auto_diarization_ready(model, offline):
+    if model == open_speakers.MODEL: return open_speakers.ready()
     if package('pyannote.audio') == 'not-installed':
         return False
     if model_location(model) is not None:
@@ -212,6 +214,10 @@ class Engine:
 
     def diarize(self, wav):
         a = self.args
+        if a.diar_model == open_speakers.MODEL:
+            if not open_speakers.ready(): raise ValueError('Yerel konuşmacı motoru hazır değil.')
+            if self.diarizer is None: self.diarizer=open_speakers.build(num_speakers=a.speakers)
+            return open_speakers.turns(self.diarizer,pcm_input(wav))
         if self.diarizer is None:
             os.environ.setdefault('PYANNOTE_METRICS_ENABLED', '0')
             from pyannote.audio import Pipeline
