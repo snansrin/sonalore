@@ -104,4 +104,8 @@ class ReviewTests(unittest.TestCase):
                     spawn.assert_called_once()
                     self.assertIn('edit-transcript',spawn.call_args.args[0])
                 self.assertEqual(load(folder/'transcript-edits.pending.json'),{'S1':'Atlas'})
+                reopened=app.timeline(); root.update()
+                self.assertEqual(reopened.pending,{'S1':'Atlas'})
+                self.assertEqual(reopened.text.get('1.0','end-1c'),'Atlas')
+                reopened.window.destroy()
             finally: root.destroy()
