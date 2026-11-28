@@ -28,6 +28,7 @@ from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
 from . import open_speakers
 from .media_clock import track_index, audio_selector, probe_media
+from .source_identity import relink as relink_recording, resolve_source
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
@@ -330,6 +331,7 @@ class Studio:
         self.more_menu.add_cascade(label='AI ile yeniden özetle',menu=self.ai_template_menu)
         self.more_menu.add_command(label='Kaydı çevir',command=self.open_translation)
         self.more_menu.add_command(label='Rapor sürümleri', command=self.show_report_history)
+        self.more_menu.add_command(label='Kaynağı yeniden bağla',command=self.relink_source)
         self.more_menu.add_command(label='İki sesi ayır (deneysel)',command=self.open_isolation)
         export_menu = tk.Menu(self.more_menu, tearoff=False)
         for label, filename in [('HTML raporu', 'report.html'), ('Metin', 'transcript.txt'),
@@ -921,6 +923,10 @@ class Studio:
         data = {}
         try:
             data = load(data_path)
+            if self.batch_review:
+                data=dict(data,sources=[resolve_source(self.selected.parent,item) for item in data.get('sources',[])])
+            else:
+                data=resolve_source(self.selected.parent,data)
             self.citations = citation_sources(data)
             self.batch_source_signatures = {
                 item['prefix']: item.get('source_signature') for item in data.get('sources', [])
@@ -1234,9 +1240,56 @@ class Studio:
         if not self.selected:
             messagebox.showinfo('Kayıt', 'Önce arşivden bir kayıt seçin.'); return None
         try:
-            return load(self.selected/'transcript.json')
+            return resolve_source(self.selected.parent,load(self.selected/'transcript.json'))
         except (OSError, ValueError):
             messagebox.showinfo('Kayıt', 'Bu işlem için toplu rapor yerine tek bir kayıt seçin.'); return None
+
+    def relink_source(self):
+        if self.job or self.recording_session is not None: return None
+        data=self.selected_data()
+        if data is None: return None
+        ident=data.get('recording_id'); expected=data.get('sha256')
+        if not ident or not expected:
+            messagebox.showinfo('Kaynağı yeniden bağla','Bu eski raporda kalıcı kaynak kimliği yok. Rapor göçü tamamlanana kadar orijinal konumu kullan.',parent=self.root)
+            return None
+        directory=self.selected
+        chosen=filedialog.askopenfilename(parent=self.root,title='Aynı orijinal medya dosyasını seç',
+                filetypes=[('Ses ve video',' '.join('*'+x for x in sorted(MEDIA))),('Tüm dosyalar','*')])
+        if not chosen: return None
+        if not messagebox.askyesno('Kaynağı yeniden bağla','Bu kayıt kimliğine bağlı raporlar yeni dosya konumunu kullanacak. İçerik aynı değilse işlem reddedilir. Devam edilsin mi?',parent=self.root): return None
+        self.stop_player()
+        win=tk.Toplevel(self.root); win.title('SonaLore · Kaynak doğrulaması'); win.transient(self.root)
+        frame=ttk.Frame(win,padding=20); frame.pack(fill='both',expand=True)
+        ttk.Label(frame,text='Kaynak doğrulanıyor',font=(self.family,18,'bold')).pack(anchor='w')
+        state=tk.StringVar(master=win,value='Orijinal dosyayla aynı içerik olup olmadığı kontrol ediliyor.')
+        ttk.Label(frame,textvariable=state,wraplength=440).pack(anchor='w',pady=(5,10))
+        bar=ttk.Progressbar(frame,mode='indeterminate'); bar.pack(fill='x'); bar.start(15)
+        close_button=ttk.Button(frame,text='Kapat',command=win.destroy,state='disabled'); close_button.pack(anchor='e',pady=(12,0))
+        events=queue.Queue(); timer=[None]
+        def worker():
+            try:
+                relink_recording(directory.parent,ident,Path(chosen),expected_hash=expected)
+                events.put((True,'Kaynak yeniden bağlandı. Rapor ve zaman damgaları korundu.'))
+            except Exception as error:
+                events.put((False,str(error)))
+        def poll():
+            timer[0]=None
+            try: ok,message=events.get_nowait()
+            except queue.Empty: timer[0]=win.after(100,poll); return
+            bar.stop(); state.set(message); close_button.configure(state='normal')
+            win.protocol('WM_DELETE_WINDOW',win.destroy)
+            if ok:
+                self.refresh(directory); self.status.set('Kaynak yeniden bağlandı')
+        def destroyed(event):
+            if event.widget is win and timer[0] is not None:
+                try: win.after_cancel(timer[0])
+                except tk.TclError: pass
+                timer[0]=None
+        win.protocol('WM_DELETE_WINDOW',lambda:None)
+        win.bind('<Destroy>',destroyed,add='+')
+        threading.Thread(target=worker,daemon=True).start()
+        timer[0]=win.after(100,poll); win.grab_set()
+        return win
 
     def stop_player(self):
         if self.player:

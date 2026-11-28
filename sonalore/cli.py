@@ -10,7 +10,7 @@ import tempfile
 from time import perf_counter
 from pathlib import Path
 from .archive import TRASH, archive_title
-from .source_identity import register as register_recording
+from .source_identity import register as register_recording, resolve_source
 from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, cached, cached_with_status,
                    digest, discover, ffmpeg_signature, group_words, key, load,
                    model_signature, normalize, package, save, speaker_at, tracks)
@@ -275,8 +275,9 @@ def batch_report(a, batch, analyst):
         stored = load(directory/'transcript.json')
         signature = stored.get('source_signature')
         sources.append(dict(prefix=prefix, source=str(source), report=str(directory/'report.html'),
-                            source_signature=signature, audio_index=track_index(stored)))
-    identity = [{k: v for k, v in source.items() if k not in ('source_signature','audio_index')} for source in sources]
+                            source_signature=signature, audio_index=track_index(stored),
+                            recording_id=stored.get('recording_id'), sha256=stored.get('sha256')))
+    identity = [{k: v for k, v in source.items() if k not in ('source_signature','audio_index','recording_id','sha256')} for source in sources]
     directory = a.out / ('batch-' + key(identity)[:12])
     notes = merge(parts)
     mode = 'ollama' if all(b[4]=='ollama' for b in batch) else 'extractive'
@@ -346,7 +347,7 @@ def main(argv=None):
         if a.command == 'doctor':
             return doctor(a)
         if a.command == 'export-clip':
-            data = load(a.transcript)
+            data = resolve_source(a.transcript.resolve().parent.parent,load(a.transcript))
             row = next((item for item in data['rows'] if item['id'] == a.segment), None)
             if row is None or not data.get('source'):
                 raise ValueError('Kaynak bölüm veya ses dosyası bulunamadı.')
