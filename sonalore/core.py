@@ -98,8 +98,11 @@ def discover(inputs, manifests=()):
 def normalize(source, target, cleanup=False):
     args = ['ffmpeg', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist',
             'file,pipe,crypto', '-i', str(source), '-map', '0:a:0', '-vn']
+    # Preserve the source timeline when the first audio packet starts late.
+    filters = 'aresample=16000:async=1:first_pts=0'
     if cleanup:
-        args += ['-af', SPEECH_FILTER]
+        filters += ',' + SPEECH_FILTER
+    args += ['-af', filters]
     args += ['-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(target)]
     subprocess.run(args, check=True, capture_output=True,
                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.environ.get('SONALORE_WINDOWED') == '1' else 0)

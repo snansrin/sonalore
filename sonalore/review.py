@@ -23,7 +23,7 @@ def playback_command(path, start=0, duration=None, *, speed=1.0, volume=80):
     cmd = [executable, '-hide_banner', '-loglevel', 'error', '-autoexit', '-nodisp', '-protocol_whitelist', 'file,pipe,crypto', '-ss', str(max(0,float(start)))]
     if duration is not None:
         cmd += ['-t', str(max(.1, float(duration)))]
-    cmd += ['-volume', str(round(volume)), '-vn']
+    cmd += ['-volume', str(round(volume)), '-vn', '-ast', 'a:0']
     if speed != 1.0: cmd += ['-af', f'atempo={speed:g}']
     return cmd + [str(path)]
 

@@ -57,6 +57,23 @@ class Tests(unittest.TestCase):
             self.assertEqual([r['id'] for r in data['rows']],['F001-S00001','F002-S00001'])
             self.assertIn('F002-S00001',(batch/'report.html').read_text())
 
+    def test_changed_source_during_normalization_is_not_cached(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'moving.wav'
+            source.write_bytes(b'first')
+
+            def normalize_changed(path, target, cleanup):
+                path.write_bytes(b'changed source')
+
+            with patch('sonalore.cli.normalize', side_effect=normalize_changed), \
+                    patch('sonalore.core.Engine.transcribe') as transcribe:
+                self.assertEqual(main(['run', str(source), '--out', str(root/'out'),
+                                       '--cache', str(root/'cache')]), 1)
+                transcribe.assert_not_called()
+            self.assertFalse(list((root/'cache').rglob('*.json')))
+            self.assertFalse(list((root/'out').rglob('report.html')))
+
     def test_doctor(self):
         with patch('sonalore.cli.shutil.which', return_value='/ffmpeg'), patch('sonalore.cli.package', return_value='1.2.0'):
             self.assertEqual(main(['doctor']), 0)

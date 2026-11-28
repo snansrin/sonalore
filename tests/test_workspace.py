@@ -5,6 +5,20 @@ from sonalore.core import save,load
 from sonalore.workspace import read_vocabulary_profiles, read_workspace, save_vocabulary_profile, write_workspace
 
 
+class WorkspaceRecoveryTests(unittest.TestCase):
+    def test_recovers_previous_valid_queue_after_corruption(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            source = home / 'meeting.wav'
+            write_workspace(home, [source], {'model': 'small'}, failed={source})
+            write_workspace(home, [], {})
+            (home / 'workspace.json').write_text('{', encoding='utf-8')
+            recovered = read_workspace(home)
+            self.assertEqual(recovered['paths'], [source])
+            self.assertEqual(recovered['failed'], {source})
+            self.assertEqual(recovered['settings']['model'], 'small')
+
+
 class WorkspaceTests(unittest.TestCase):
     def test_project_vocabulary_is_local_and_reusable(self):
         with tempfile.TemporaryDirectory() as d:

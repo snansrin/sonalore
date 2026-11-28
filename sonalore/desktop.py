@@ -19,7 +19,7 @@ from .archive import archive_title, move_to_trash, report_index, restore, set_ti
 from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, stamp, template_report
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, read_glossary, remember_glossary
-from .ui_theme import (ACTIVE_LINK, DARK, INK, PAPER, SIDEBAR, WHITE, MUTED, ACCENT as TEAL,
+from .ui_theme import (ACTIVE_LINK, CONTROL_BORDER, DARK, INK, PAPER, SIDEBAR, WHITE, MUTED, ACCENT as TEAL,
                        LINE, SELECT, apply_theme, configure, create_root, refresh_windows_shortcut)
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
@@ -136,7 +136,7 @@ class Studio:
             self.button(entries, label, action).grid(row=index//2, column=index%2, sticky='ew', padx=2, pady=2)
         self.queue_label = tk.StringVar(value='İşlem kuyruğu · 0')
         tk.Label(side, textvariable=self.queue_label, bg=SIDEBAR, fg=INK, font=(self.family, 11, 'bold')).pack(anchor='w', padx=16, pady=(15, 5))
-        self.files = tk.Listbox(side, bg=WHITE, fg=INK, selectbackground=SELECT, selectforeground=INK, relief='flat', highlightbackground=LINE, highlightcolor=TEAL, highlightthickness=1, height=4, selectmode='extended', exportselection=False)
+        self.files = tk.Listbox(side, bg=WHITE, fg=INK, selectbackground=SELECT, selectforeground=INK, relief='flat', highlightbackground=CONTROL_BORDER, highlightcolor=TEAL, highlightthickness=1, height=4, selectmode='extended', exportselection=False)
         self.files.pack(fill='x', padx=16)
         self.files.bind('<<ListboxSelect>>', lambda _: self.update_queue_hint())
         actions = tk.Frame(side, bg=SIDEBAR); actions.pack(fill='x', padx=16, pady=4)
@@ -163,7 +163,7 @@ class Studio:
         archive_list = tk.Frame(side, bg=SIDEBAR)
         archive_list.pack(fill='both', expand=True, padx=16, pady=6)
         self.archive = tk.Listbox(archive_list, bg=WHITE, fg=INK, selectbackground=SELECT, selectforeground=INK, relief='flat',
-                                  highlightthickness=1, highlightbackground=LINE, highlightcolor=TEAL, exportselection=False)
+                                  highlightthickness=1, highlightbackground=CONTROL_BORDER, highlightcolor=TEAL, exportselection=False)
         archive_scroll = ttk.Scrollbar(archive_list, command=self.archive.yview)
         self.archive.configure(yscrollcommand=archive_scroll.set)
         archive_scroll.pack(side='right', fill='y')
@@ -201,7 +201,14 @@ class Studio:
         for variable in (self.model,self.language,self.device,self.quality,self.llm):
             variable.trace_add('write',lambda *_: self.update_setting_hint())
         self.update_setting_hint()
-        self.advanced = tk.Frame(opts, bg=PAPER)
+        self.settings_window = tk.Toplevel(root)
+        self.settings_window.withdraw()
+        self.settings_window.title('SonaLore Studio · Analiz ayarları')
+        self.settings_window.transient(root)
+        self.settings_window.protocol('WM_DELETE_WINDOW', self.toggle_advanced)
+        self.settings_window.bind('<Escape>', lambda _: self.toggle_advanced())
+        self.advanced = tk.Frame(self.settings_window, bg=PAPER, padx=20, pady=16)
+        self.advanced.pack(fill='both', expand=True)
         for i in range(3): self.advanced.columnconfigure(i, weight=1)
         advanced = self.advanced
         for i, (label,var,values) in enumerate([('Transkript modeli',self.model,('auto','tiny','base','small','medium','large-v3-turbo','large-v3')), ('Kayıt dili',self.language,tuple(LANGUAGES)), ('İşlemci',self.device,('cpu','cuda'))]):
@@ -219,7 +226,7 @@ class Studio:
             ttk.Checkbutton(advanced, text=label, variable=var).grid(row=2, column=i, sticky='w')
         tk.Label(advanced, text='* Zaman aralıklarına göre, fiziksel ses izolasyonu değil.', bg=PAPER, fg=MUTED, font=(self.family, 9)).grid(row=3, column=0, columnspan=3, sticky='w')
         self.advanced_visible = False
-        self.advanced_button = self.button(opts, 'Ayarlar +', self.toggle_advanced)
+        self.advanced_button = self.button(opts, 'Analiz ayarları', self.toggle_advanced)
         self.advanced_button.grid(row=0, column=1, sticky='e', pady=(0, 4),padx=4)
         self.speaker_setup_button=self.button(advanced, 'Konuşmacı kurulumu', self.setup)
         self.speaker_setup_button.grid(row=4, column=0, sticky='w', pady=(4, 0))
@@ -402,10 +409,13 @@ class Studio:
     def toggle_advanced(self):
         self.advanced_visible = not self.advanced_visible
         if self.advanced_visible:
-            self.advanced.grid(row=1, column=0, columnspan=3, sticky='ew',pady=(4,8))
+            self.settings_window.deiconify()
+            self.settings_window.lift()
+            self.settings_window.focus_set()
         else:
-            self.advanced.grid_remove()
-        self.advanced_button.configure(text='Ayarlar −' if self.advanced_visible else 'Ayarlar +')
+            self.settings_window.withdraw()
+            self.advanced_button.focus_set()
+        self.advanced_button.configure(text='Ayarları kapat' if self.advanced_visible else 'Analiz ayarları')
 
     def show_help(self):
         existing = getattr(self, 'help_window', None)

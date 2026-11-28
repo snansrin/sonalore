@@ -123,7 +123,7 @@ def run(a, analyst):
     use_speakers = a.diarize or (a.auto_diarize and auto_diarization_ready(a.diar_model, a.offline))
     if a.auto_diarize and not use_speakers:
         print('UYARI: Konuşmacı ayrımı hazır değil. Ayarlar → Konuşmacı kurulumu ile modeli hazırlayın. Transkript konuşmacı ayrımı olmadan hazırlanacak.', file=sys.stderr)
-    audio_config = ['pcm16-mono-16k-v1', ffmpeg_signature()]
+    audio_config = ['pcm16-mono-16k-v2', ffmpeg_signature()]
     asr_config = ['asr-v3', asr_options(a.quality), ADAPTIVE_VERSION if a.adaptive_cleanup else SPEECH_FILTER if a.cleanup else None,
                   model_signature(a.model), a.device, a.compute_type, a.language, a.vocabulary,
                   package('faster-whisper'), package('ctranslate2'), package('tokenizers'), package('onnxruntime')]
@@ -137,7 +137,16 @@ def run(a, analyst):
             stage("Dosya ve önbellek kontrolü")
             if a.studio_queue:
                 queue_event('running', path=str(source))
+            source_stat = source.stat()
+            def verify_source():
+                current = source.stat()
+                if (current.st_size, current.st_mtime_ns, current.st_ino) != (
+                    source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ino
+                ):
+                    raise ValueError('Kaynak dosya analiz sırasında değişti. Dosya hazır olduğunda yeniden deneyin.')
+
             filehash = digest(source)
+            verify_source()
             config = [filehash, audio_config, asr_config]
             dconfig = [filehash, audio_config, diar_config]
             slug = re.sub(r'[^\w.-]+', '-', source.stem)[:60].strip('.-') or 'media'
@@ -147,6 +156,7 @@ def run(a, analyst):
                     if not wav.exists():
                         stage("Dip gürültüsü azaltılıyor" if cleanup else "Ses hazırlanıyor")
                         normalize(source, wav, cleanup)
+                        verify_source()
                     return wav
                 asr_hit = (a.cache/'asr'/(key(config)+'.json')).is_file()
                 started = perf_counter()
@@ -207,6 +217,7 @@ def run(a, analyst):
                 if (directory/'transcript.json').exists():
                     names = load(directory/'transcript.json').get('speaker_names', {})
                     if names: data = labeled(data, names)
+                verify_source()
                 rows, notes, mode = report(a, directory, source.name, dict(data, source=str(source), sha256=filehash, llm=a.llm, report_language=a.report_language), analyst)
                 batch.append((source, directory, rows, notes, mode))
             if a.studio_queue:
