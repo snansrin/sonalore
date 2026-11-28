@@ -40,11 +40,11 @@ def microphones():
     return devices
 
 
-def capture_command(exe,device,path,live=False):
+def capture_command(exe,device,path,live=False,*,meter=False):
     if not device or '\0' in device: raise ValueError('Geçersiz mikrofon.')
     args=[exe,'-hide_banner','-loglevel','warning','-n','-f','dshow','-i','audio='+device,
           '-map','0:a:0','-vn','-c:a','flac',str(path)]
-    if live: args+=['-map','0:a:0','-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-f','s16le','pipe:1']
+    if live or meter: args+=['-map','0:a:0','-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-f','s16le','pipe:1']
     return args
 
 
@@ -61,11 +61,10 @@ class Recording:
         self.started=time.monotonic(); self.stop_at=None
         self.preview=None
         with self.log.open('wb') as errors:
-            self.process=subprocess.Popen(capture_command(exe,device,self.path,live),stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE if live else subprocess.DEVNULL,stderr=errors,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        if live:
-            from .live_preview import LivePreview
-            self.preview=LivePreview(self.process.stdout,language)
+            self.process=subprocess.Popen(capture_command(exe,device,self.path,live,meter=True),stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,stderr=errors,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        from .live_preview import LivePreview
+        self.preview=LivePreview(self.process.stdout,language,enabled=live)
 
     def stop(self):
         if self.stop_at is not None: return
