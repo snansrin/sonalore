@@ -30,3 +30,5 @@ Her aşamada önce hata veya eksik akışı gösteren bir test ekle. Windows ve 
 - Plaud otomatik ve özel üretim ayrımı: https://support.plaud.ai/hc/en-us/articles/53793130069657-Transcribe-and-summarize
 - Aşamalı gösterim: https://www.nngroup.com/articles/progressive-disclosure/
 - Hareket erişilebilirliği: https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions
+
+- Kalıcı çalışma alanı: kuyruk ve ayarlar yerel JSON ile saklanır, token saklanmaz. Başarıda başlatılan öğeler kaldırılır, sonradan eklenenler kalır. Kısmi başarısızlıkta tüm başlatılan öğeler korunur; dosya bazlı başarı durumu sonraki aşamadır.
