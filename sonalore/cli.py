@@ -28,6 +28,7 @@ from .audio_quality import ADAPTIVE_VERSION, adaptive_audio
 from .targeted_review import VERSION as REVIEW_VERSION, candidates, suggest, attach
 from .speaker_setup import model_location
 from . import open_speakers
+from .media_clock import probe_media, track_index, audio_selector
 
 
 def parser():
@@ -36,6 +37,7 @@ def parser():
     run = sub.add_parser('run', help='Medya dosyalarını işle')
     run.add_argument('paths', nargs='*'); run.add_argument('--manifest', action='append', default=[])
     run.add_argument('--studio-queue', action='store_true', help=argparse.SUPPRESS)
+    run.add_argument('--audio-index', type=int, default=0, help='Ses izi sıra numarası (0 = ilk ses izi)')
     run.add_argument('--model', default='large-v3-turbo'); run.add_argument('--device', choices=['cpu','cuda'], default='cpu')
     run.add_argument('--quality', choices=['fast','standard','precision'], default='standard'); run.add_argument('--compute-type', default='int8'); run.add_argument('--language', default='auto'); run.add_argument('--vocabulary', default='')
     cleaning = run.add_mutually_exclusive_group()
@@ -128,7 +130,9 @@ def run(a, analyst):
     use_speakers = a.diarize or (a.auto_diarize and auto_diarization_ready(a.diar_model, a.offline))
     if a.auto_diarize and not use_speakers:
         print('UYARI: Konuşmacı ayrımı hazır değil. Ayarlar → Konuşmacı kurulumu ile modeli hazırlayın. Transkript konuşmacı ayrımı olmadan hazırlanacak.', file=sys.stderr)
+    audio_selector(a.audio_index)
     audio_config = ['pcm16-mono-16k-v2', ffmpeg_signature()]
+    if a.audio_index: audio_config += ['track',a.audio_index]
     asr_config = ['asr-v3', asr_options(a.quality), ADAPTIVE_VERSION if a.adaptive_cleanup else SPEECH_FILTER if a.cleanup else None,
                   model_signature(a.model), a.device, a.compute_type, a.language, a.vocabulary,
                   package('faster-whisper'), package('ctranslate2'), package('tokenizers'), package('onnxruntime')]
@@ -152,6 +156,13 @@ def run(a, analyst):
 
             filehash = digest(source)
             verify_source()
+            try:
+                clock = probe_media(source,a.audio_index)
+            except ValueError:
+                if a.audio_index: raise
+                # Historical first-track CLI remains usable when metadata cannot be read.
+                clock = None
+            verify_source()
             config = [filehash, audio_config, asr_config]
             dconfig = [filehash, audio_config, diar_config]
             slug = re.sub(r'[^\w.-]+', '-', source.stem)[:60].strip('.-') or 'media'
@@ -160,7 +171,8 @@ def run(a, analyst):
                     wav = Path(tmp)/('speech.wav' if cleanup else 'audio.wav')
                     if not wav.exists():
                         stage("Dip gürültüsü azaltılıyor" if cleanup else "Ses hazırlanıyor")
-                        normalize(source, wav, cleanup)
+                        if a.audio_index: normalize(source, wav, cleanup, audio_index=a.audio_index)
+                        else: normalize(source, wav, cleanup)
                         verify_source()
                     return wav
                 started = perf_counter()
@@ -233,7 +245,7 @@ def run(a, analyst):
                     if names: data = labeled(data, names)
                 verify_source()
                 signature = [source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ino]
-                rows, notes, mode = report(a, directory, source.name, dict(data, source=str(source), sha256=filehash, source_signature=signature, llm=a.llm, report_language=a.report_language), analyst)
+                rows, notes, mode = report(a, directory, source.name, dict(data, source=str(source), sha256=filehash, source_signature=signature, audio_index=a.audio_index, media_clock=clock, llm=a.llm, report_language=a.report_language), analyst)
                 batch.append((source, directory, rows, notes, mode))
             if a.studio_queue:
                 queue_event('done', path=str(source))
@@ -256,10 +268,11 @@ def batch_report(a, batch, analyst):
         prefix = f'F{i:03d}-'
         rows.extend(dict(r, id=prefix+r['id'], speaker=f'{source.name} / {r["speaker"]}') for r in rr)
         parts.append({f:[dict(n, refs=[prefix+r for r in n['refs']]) for n in items] for f,items in notes.items()})
-        signature = load(directory/'transcript.json').get('source_signature')
+        stored = load(directory/'transcript.json')
+        signature = stored.get('source_signature')
         sources.append(dict(prefix=prefix, source=str(source), report=str(directory/'report.html'),
-                            source_signature=signature))
-    identity = [{k: v for k, v in source.items() if k != 'source_signature'} for source in sources]
+                            source_signature=signature, audio_index=track_index(stored)))
+    identity = [{k: v for k, v in source.items() if k not in ('source_signature','audio_index')} for source in sources]
     directory = a.out / ('batch-' + key(identity)[:12])
     notes = merge(parts)
     mode = 'ollama' if all(b[4]=='ollama' for b in batch) else 'extractive'
@@ -343,7 +356,7 @@ def main(argv=None):
             verify_playback_source(source, data.get('source_signature'))
             stage('Kaynak klibi hazırlanıyor')
             try:
-                normalize(source, destination, interval=(start, end))
+                normalize(source, destination, interval=(start, end), audio_index=track_index(data))
             except subprocess.CalledProcessError as error:
                 raise ValueError('FFmpeg kaynak klibini oluşturamadı.') from error
             print('OK: FLAC kaynak klibi oluşturuldu.')
