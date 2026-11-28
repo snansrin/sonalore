@@ -26,7 +26,7 @@ from .ui_theme import (ACTIVE_LINK, CONTROL_BORDER, DARK, INK, PAPER, SIDEBAR, W
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
-from .model_setup import recommended_llm, MODEL_GB, ram_gib
+from .model_setup import recommended_llm, MODEL_GB, WHISPER_GB, ram_gib, refresh_windows_path
 from . import open_speakers
 from .media_clock import track_index, audio_selector, probe_media
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
@@ -1443,9 +1443,9 @@ class Studio:
         if not messagebox.askyesno(
                 'Yerel AI ve transkript kurulumu',
                 f'RAM: {ram:.1f} GiB · Dil modeli: {model}\n'
-                f'Whisper: {whisper}\n\n'
+                f'Whisper: {whisper} (en çok yaklaşık {WHISPER_GB.get(whisper, 3.2):g} GB)\n\n'
                 f'{estimate}; ayrıca Whisper ve gerekirse Ollama kurulumu disk alanı ve internet kullanır. '
-                'Mevcut modeller tekrar indirilmez. Windows üzerinde eksik Ollama, WinGet ile kurulur; '
+                'Mevcut modeller tekrar indirilmez. Windows üzerinde eksik FFmpeg ve Ollama, WinGet ile kurulur; '
                 'onayınız WinGet kaynak/paket koşullarını da kapsar. '
                 'Model yerelde çalışır; kayıtlar gönderilmez.\n\n'
                 'Eksik bileşenler otomatik hazırlansın mı? Hayır: kurulum atlanır; Ayarlar üzerinden tekrar açabilirsiniz.',
@@ -1646,6 +1646,7 @@ class Studio:
                     model = self.model_setup_pending
                     self.model_setup_pending = None
                     if value == 0 and model:
+                        refresh_windows_path()
                         self.llm.set(model)
                         if self.save_workspace():
                             try: save(self.model_setup_marker, {'decision': 'ready', 'llm': model})
