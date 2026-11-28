@@ -26,7 +26,7 @@ def search_memory(home, query, limit=60):
             for row in rows:
                 try:
                     text=row['text']
-                    match=q & terms(text)
+                    match=q & (terms(text) | terms(row.get('speaker','')))
                     if not match: continue
                     score=4*len(match)/len(q)+len(q & title_words)/len(q)
                     yield dict(score=score,directory=directory,ident=row['id'],title=title,
