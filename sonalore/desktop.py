@@ -174,7 +174,11 @@ class Studio:
         self.template_menu = tk.Menu(self.more_menu,tearoff=False)
         for profile,settings in PROFILES.items():
             self.template_menu.add_command(label=settings['label'],command=lambda p=profile:self.open_template(p))
-        self.more_menu.add_cascade(label='Rapor şablonları',menu=self.template_menu)
+        self.more_menu.add_cascade(label='Rapor görünümleri',menu=self.template_menu)
+        self.ai_template_menu = tk.Menu(self.more_menu,tearoff=False)
+        for profile,settings in PROFILES.items():
+            self.ai_template_menu.add_command(label=settings['label'],command=lambda p=profile:self.start_ai_template(p))
+        self.more_menu.add_cascade(label='AI ile yeniden özetle',menu=self.ai_template_menu)
         self.more_button.configure(menu=self.more_menu); self.more_button.grid(row=0,column=2,padx=(4,0))
         review = tk.Frame(body,bg=PAPER); review.pack(fill='x',pady=(5,0))
         for text, fn in [('Dinle / düzelt',self.timeline),('Konuşmacılar',self.speaker_dialog),('Kayda sor',self.ask_recording)]:
@@ -495,6 +499,41 @@ class Studio:
         if data is not None:
             return quality_dialog(self, data)
 
+    def start_ai_template(self, profile):
+        if self.job: return
+        if profile not in PROFILES: return
+        if not self.selected:
+            messagebox.showinfo('AI raporu','Önce arşivden bir rapor seçin.',parent=self.root); return
+        directory=self.selected
+        try:
+            source=directory/'transcript.json'
+            if not source.is_file(): source=directory/'batch-transcript.json'
+            data=load(source)
+            model=self.llm.get().strip() or data.get('llm')
+            if not model:
+                messagebox.showinfo('Yerel AI gerekli','Ayarlar → Özet modeli hazırla ile yerel Ollama modelini seçin. Rapor görünümleri AI olmadan da açılabilir.',parent=self.root); return
+            local_model_name(model)
+            self.template_temp=tempfile.TemporaryDirectory(prefix='sonalore-template-')
+            self.template_result=Path(self.template_temp.name)/'result.json'
+            self.template_directory=directory.resolve()
+            args=[sys.executable,'-u','-m','sonalore','template-ai',str(directory),profile,str(self.template_result),'--llm',model,
+                  '--cache',str(self.home/'cache'),'--out',str(self.home/'reports'),'--report-language',data.get('report_language','Turkish')]
+            self.spawn(args,cwd=self.home,kind='template')
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            messagebox.showerror('AI raporu',str(exc),parent=self.root)
+
+    def finish_ai_template(self, code):
+        try:
+            if code==0:
+                path=Path(load(self.template_result)['path']).resolve()
+                if path.parent!=self.template_directory or not path.name.startswith('report-ai-') or path.suffix!='.html' or not path.is_file():
+                    raise ValueError('Üretilen rapor bulunamadı.')
+                webbrowser.open(path.as_uri())
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            messagebox.showerror('AI raporu',str(exc),parent=self.root)
+        finally:
+            self.template_temp.cleanup()
+
     def open_template(self, profile):
         if self.job: return
         if not self.selected:
@@ -743,8 +782,8 @@ class Studio:
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
         self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False
-        if kind=='analysis': self.cancel_button.pack(side='right',padx=(4,0))
-        self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind=='analysis' else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
+        if kind in ('analysis','template'): self.cancel_button.pack(side='right',padx=(4,0))
+        self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
         if self.token.get(): env['HF_TOKEN'] = self.token.get()
         def worker():
@@ -756,7 +795,7 @@ class Studio:
             self.events.put(('done',code))
         threading.Thread(target=worker,daemon=True).start()
     def cancel(self):
-        if self.job and self.kind=='analysis':
+        if self.job and self.kind in ('analysis','template'):
             (Path(self.job.name)/'cancel').touch(); self.status.set('İptal istendi · güvenli aşama sonunda duracak'); self.cancel_button.configure(state='disabled')
     def poll(self):
         for _ in range(200):
@@ -791,6 +830,7 @@ class Studio:
                     self.status.set('Tamamlandı · konuşmacı ayrımı atlandı. Ayrıntılar işlem günlüğünde.')
                 if value == 0 and self.kind == 'speaker-setup':
                     self.ask_speaker_token()
+                if self.kind=='template': self.finish_ai_template(value)
                 if self.kind=='question':
                     try:
                         if value==0:
