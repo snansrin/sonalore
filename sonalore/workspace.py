@@ -50,11 +50,13 @@ def read_workspace(home):
         data = load(Path(home)/'workspace.json')
         if not isinstance(data,dict): data = {}
     except (OSError,ValueError): data = {}
-    return dict(paths=valid_paths(data.get('paths')),settings=valid_settings(data.get('settings')),
-                dark=data.get('dark') is True)
+    paths = valid_paths(data.get('paths'))
+    return dict(paths=paths, settings=valid_settings(data.get('settings')), dark=data.get('dark') is True,
+                failed=set(valid_paths(data.get('failed'))) & set(paths))
 
 
-def write_workspace(home,paths,settings,dark=False):
+def write_workspace(home,paths,settings,dark=False,*,failed=()):
     # Do not serialize token, search inputs, report contents or unrelated fields.
-    save(Path(home)/'workspace.json',dict(version=1,paths=[str(p) for p in valid_paths([str(p) for p in paths])],
-         settings=valid_settings(settings),dark=bool(dark)))
+    items = valid_paths([str(p) for p in paths])
+    save(Path(home)/'workspace.json',dict(version=2,paths=[str(p) for p in items],
+         settings=valid_settings(settings),dark=bool(dark),failed=[str(p) for p in items if p in failed]))

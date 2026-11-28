@@ -2,6 +2,11 @@
 
 Yerel ses ve video transkripsiyonu, masaüstünde kayıt inceleme ve çevrimdışı HTML raporları.
 
+## Studio 0.3.6
+
+- Her dosya kendi sonucuyla işlenir. Raporu tamamlananlar arşive geçer. Kayıp, okunamayan veya işlenemeyen dosyalar kuyrukta **Hata** etiketiyle kalır.
+- Kuyrukta bir veya birkaç öğe seçip **Seçileni işle** ya da **Yeniden dene** ile yalnızca seçtiklerinizi çalıştırın. İptalden sonra bekleyen öğeler korunur.
+
 ## Studio 0.3.5
 
 - **Toplantı kaydı** Studio çalışma alanında açılır. Kayıt sırasında dalga ve sayaç gerçek mikrofon örneklerinden güncellenir. Zaman çizelgesi son altı saniyeyi gösterir.

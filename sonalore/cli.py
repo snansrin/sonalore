@@ -33,6 +33,7 @@ def parser():
     sub = p.add_subparsers(dest='command', required=True)
     run = sub.add_parser('run', help='Medya dosyalarını işle')
     run.add_argument('paths', nargs='*'); run.add_argument('--manifest', action='append', default=[])
+    run.add_argument('--studio-queue', action='store_true', help=argparse.SUPPRESS)
     run.add_argument('--model', default='large-v3-turbo'); run.add_argument('--device', choices=['cpu','cuda'], default='cpu')
     run.add_argument('--quality', choices=['fast','standard','precision'], default='standard'); run.add_argument('--compute-type', default='int8'); run.add_argument('--language', default='auto'); run.add_argument('--vocabulary', default='')
     cleaning = run.add_mutually_exclusive_group()
@@ -82,7 +83,29 @@ def report(a, directory, name, data, analyst):
     return rows, notes, mode
 
 
+def queue_event(event, **data):
+    print('@queue '+json.dumps(dict(event=event, **data)), flush=True)
+
+
 def run(a, analyst):
+    errors = 0
+    if a.studio_queue:
+        stage('Kayıtlar hazırlanıyor')
+        found, missing = set(), []
+        for path in a.paths:
+            stage('Kayıtlar hazırlanıyor')
+            try:
+                found.update(discover([path]))
+            except (OSError, ValueError) as exc:
+                missing.append(path)
+                print(f'HATA {path}: {exc}', file=sys.stderr)
+        sources = sorted(found)
+        errors = len(missing)
+        queue_event('plan', files=list(map(str, sources)), failed=missing)
+        if not sources:
+            return 1
+    else:
+        sources = discover(a.paths, a.manifest)
     if a.model == 'auto':
         stage('Donanım ve yerel modeller kontrol ediliyor')
         selected = choose(**probe(), quality=a.quality, offline=a.offline)
@@ -108,11 +131,12 @@ def run(a, analyst):
                    package('pyannote.audio'), package('torch')] if use_speakers else None
     if use_speakers and a.diar_model == open_speakers.MODEL:
         diar_config=['diar-open-v1',open_speakers.signature(),a.speakers]
-    errors = 0
     batch = []
-    for source in discover(a.paths, a.manifest):
+    for source in sources:
         try:
             stage("Dosya ve önbellek kontrolü")
+            if a.studio_queue:
+                queue_event('running', path=str(source))
             filehash = digest(source)
             config = [filehash, audio_config, asr_config]
             dconfig = [filehash, audio_config, diar_config]
@@ -185,8 +209,12 @@ def run(a, analyst):
                     if names: data = labeled(data, names)
                 rows, notes, mode = report(a, directory, source.name, dict(data, source=str(source), sha256=filehash, llm=a.llm, report_language=a.report_language), analyst)
                 batch.append((source, directory, rows, notes, mode))
+            if a.studio_queue:
+                queue_event('done', path=str(source))
         except Exception as exc:
             errors += 1
+            if a.studio_queue:
+                queue_event('failed', path=str(source))
             print(f'HATA {source}: {exc}', file=sys.stderr)
             if a.device == 'cuda' and (isinstance(exc, CUDAUnavailable) or cuda_problem(exc)):
                 print('CUDA: GPU çalıştırılamadı. CPU (int8) ile tekrar deneyebilir veya NVIDIA CUDA/cuDNN uyumunu kontrol edebilirsiniz.', file=sys.stderr)
