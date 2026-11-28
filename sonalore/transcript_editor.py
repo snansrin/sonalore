@@ -50,6 +50,11 @@ class TranscriptEditor:
         ttk.Label(frame,textvariable=self.detail).pack(anchor='w')
         self.text = tk.Text(frame,height=4,wrap='word',font=(app.family,12),undo=True,padx=8,pady=6)
         self.text.pack(fill='x',pady=6)
+        self.suggestion_text=tk.StringVar(master=w)
+        suggestion=ttk.Frame(frame); suggestion.pack(fill='x')
+        ttk.Label(suggestion,textvariable=self.suggestion_text,wraplength=530).pack(side='left',fill='x',expand=True)
+        self.suggestion_button=ttk.Button(suggestion,text='Öneriyi metne al',command=self.apply_suggestion,state='disabled')
+        self.suggestion_button.pack(side='right')
         controls=ttk.Frame(frame); controls.pack(fill='x')
         ttk.Button(controls,text='Tüm kaydı dinle',command=lambda:self.listen(full=True)).pack(side='left')
         ttk.Button(controls,text='Bölümü dinle',command=self.listen).pack(side='left',padx=4)
@@ -135,6 +140,7 @@ class TranscriptEditor:
             self.select()
         else:
             self.waveform.select(None)
+            self.update_suggestion(None)
             self.update_bookmark_controls()
 
     def select(self,_=None):
@@ -147,7 +153,29 @@ class TranscriptEditor:
         self.detail.set(f'{stamp(r["start"])[:8]} — {r["speaker"]} · {self.current}')
         self.text.delete('1.0','end'); self.text.insert('1.0',self.value(self.current)); self.text.edit_reset()
         self.waveform.select(r)
+        self.update_suggestion(r)
         self.update_bookmark_controls()
+
+    def update_suggestion(self,row):
+        candidate=row.get('retry_suggestion') if row else None
+        if row and row.get('edited'): candidate=None
+        text=candidate.get('text') if isinstance(candidate,dict) else None
+        if text:
+            self.suggestion_text.set('İkinci analiz önerisi (doğrulanmadı): '+text[:180])
+        else:
+            self.suggestion_text.set('')
+        self.suggestion_button.configure(state='normal' if text else 'disabled')
+
+    def apply_suggestion(self):
+        if self.current is None: return
+        row=self.rows[self.current]
+        candidate=row.get('retry_suggestion')
+        if row.get('edited') or not isinstance(candidate,dict): return
+        value=candidate.get('text')
+        if not value: return
+        if not messagebox.askyesno('İkinci analiz önerisi','Öneriyi düzenleme alanına al? Kaynak sesi kontrol edip raporu yenilemen gerekir.',parent=self.window): return
+        self.text.delete('1.0','end'); self.text.insert('1.0',value)
+        self.capture()
 
     def update_bookmark_controls(self):
         note = bookmark_for(self.bookmarks, self.rows[self.current]) if self.current else None
