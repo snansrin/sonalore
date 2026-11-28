@@ -1,14 +1,15 @@
 """Native transcript review with a local draft and source playback."""
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
 from .core import load, save
 from .report import stamp
 from .corrections import validate_text
+from .review import bookmark_for, bookmarks, set_bookmark
 
 
 class TranscriptEditor:
-    def __init__(self, app, data):
+    def __init__(self, app, data, *, focus_id=None):
         self.app, self.data, self.directory = app, data, app.selected
         self.rows = {r['id']:r for r in data['rows']}
         self.pending = {}
@@ -19,15 +20,23 @@ class TranscriptEditor:
                 self.pending = {i:validate_text(v) for i,v in saved.items() if i in self.rows and v != self.rows[i]['text']}
         except (OSError, ValueError): pass
         self.current = None
+        try:
+            self.bookmarks = bookmarks(self.directory)
+        except (OSError, ValueError):
+            self.bookmarks = {}
         self.window = w = tk.Toplevel(app.root)
         w.title('Dinle ve düzelt'); w.transient(app.root)
         w.geometry(f'{min(900,int(w.winfo_screenwidth()*.92))}x{min(680,int(w.winfo_screenheight()*.84))}')
         w.protocol('WM_DELETE_WINDOW', self.close)
         frame = ttk.Frame(w, padding=16); frame.pack(fill='both', expand=True)
         ttk.Label(frame, text='Transkript inceleme', font=(app.family,18,'bold')).pack(anchor='w')
-        ttk.Label(frame, text='Bölümü dinle, metni düzelt; ardından özetleri yeniden oluştur.').pack(anchor='w', pady=(3,10))
+        filters = ttk.Frame(frame)
+        filters.pack(fill='x', pady=(10, 0))
         self.low = tk.BooleanVar(master=w)
-        ttk.Checkbutton(frame, text='Yalnızca düşük güvenli bölümler', variable=self.low, command=self.refresh).pack(anchor='w')
+        self.marked = tk.BooleanVar(master=w)
+        self.applied_filters = (False, False)
+        ttk.Checkbutton(filters, text='Kontrol önerilenler', variable=self.low, command=self.refresh).pack(side='left')
+        ttk.Checkbutton(filters, text='İşaretli bölümler', variable=self.marked, command=self.refresh).pack(side='left', padx=12)
         table_frame = ttk.Frame(frame); table_frame.pack(fill='both', expand=True, pady=8)
         self.table = ttk.Treeview(table_frame, columns=('time','speaker','confidence','text'), show='headings', selectmode='browse', height=7)
         for name,title,width in [('time','Zaman',85),('speaker','Konuşmacı',125),('confidence','İnceleme',120),('text','Konuşma',400)]:
@@ -45,24 +54,35 @@ class TranscriptEditor:
         ttk.Button(controls,text='Bölümü dinle',command=self.listen).pack(side='left',padx=4)
         ttk.Button(controls,text='Sesi durdur',command=app.stop_player).pack(side='left',padx=4)
         ttk.Button(controls,text='İlk metne dön',command=self.restore).pack(side='right')
+        marks = ttk.Frame(frame)
+        marks.pack(fill='x', pady=(10, 0))
+        self.bookmark_text = tk.StringVar(master=w)
+        self.mark_button = ttk.Button(marks, text='İşaretle', command=self.edit_bookmark)
+        self.mark_button.pack(side='left')
+        self.unmark_button = ttk.Button(marks, text='İşareti kaldır', command=self.remove_bookmark)
+        self.unmark_button.pack(side='left', padx=4)
+        ttk.Label(marks, textvariable=self.bookmark_text, wraplength=440).pack(side='left', padx=8)
         self.state = tk.StringVar(master=w, value=f'{len(self.pending)} değişiklik · henüz rapora yazılmadı')
         bottom=ttk.Frame(frame); bottom.pack(fill='x',pady=(12,0))
         ttk.Label(bottom,textvariable=self.state).pack(side='left')
         ttk.Button(bottom,text='Düzeltmeleri uygula ve raporu yenile',command=self.apply).pack(side='right')
-        self.refresh()
-        if self.table.get_children():
-            self.table.selection_set(self.table.get_children()[0]); self.select()
+        self.refresh(focus_id)
         w.grab_set()
 
     def value(self, ident):
         return self.pending.get(ident,self.rows[ident]['text'])
 
     def label(self,r):
-        if r['id'] in self.pending: return 'Taslak'
-        if r.get('edited'): return 'Düzeltilmiş'
-        confidence=r.get('confidence')
-        if isinstance(confidence,(int,float)): return 'Kontrol önerilir' if confidence < .65 else 'Normal'
-        return 'Ölçülmedi'
+        confidence = r.get('confidence')
+        if r['id'] in self.pending:
+            text = 'Taslak'
+        elif r.get('edited'):
+            text = 'Düzeltilmiş'
+        elif isinstance(confidence, (int, float)):
+            text = 'Kontrol önerilir' if confidence < .65 else 'Normal'
+        else:
+            text = 'Ölçülmedi'
+        return '★ ' + text if bookmark_for(self.bookmarks, r) is not None else text
 
     def capture(self):
         if self.current is None: return True
@@ -79,15 +99,30 @@ class TranscriptEditor:
         self.state.set(f'{len(self.pending)} değişiklik · henüz rapora yazılmadı')
         return True
 
-    def refresh(self):
-        if not self.capture(): self.low.set(not self.low.get()); return
+    def refresh(self, focus_id=None):
+        if not self.capture():
+            self.low.set(self.applied_filters[0])
+            self.marked.set(self.applied_filters[1])
+            return
+        self.applied_filters = (self.low.get(), self.marked.get())
+        previous = focus_id or self.current
         self.current=None
         self.table.delete(*self.table.get_children())
         for ident,r in self.rows.items():
             confidence=r.get('confidence')
             if self.low.get() and (not isinstance(confidence,(int,float)) or confidence >= .65 or (r.get('edited') and ident not in self.pending)): continue
+            if self.marked.get() and bookmark_for(self.bookmarks, r) is None:
+                continue
             self.table.insert('','end',iid=ident,values=(stamp(r['start'])[:8],r['speaker'],self.label(r),self.value(ident)))
         self.text.delete('1.0','end'); self.detail.set('Bir konuşma bölümü seçin.')
+        visible = self.table.get_children()
+        if visible:
+            ident = previous if previous in visible else visible[0]
+            self.table.selection_set(ident)
+            self.table.see(ident)
+            self.select()
+        else:
+            self.update_bookmark_controls()
 
     def select(self,_=None):
         selected=self.table.selection()
@@ -98,6 +133,36 @@ class TranscriptEditor:
         self.current=selected[0]; r=self.rows[self.current]
         self.detail.set(f'{stamp(r["start"])[:8]} — {r["speaker"]} · {self.current}')
         self.text.delete('1.0','end'); self.text.insert('1.0',self.value(self.current)); self.text.edit_reset()
+        self.update_bookmark_controls()
+
+    def update_bookmark_controls(self):
+        note = bookmark_for(self.bookmarks, self.rows[self.current]) if self.current else None
+        self.bookmark_text.set(note or '')
+        self.mark_button.configure(text='İşareti düzenle' if note else 'İşaretle',
+                                   state='normal' if self.current else 'disabled')
+        self.unmark_button.configure(state='normal' if note else 'disabled')
+
+    def edit_bookmark(self):
+        if not self.current:
+            return
+        note = simpledialog.askstring('Bölümü işaretle', 'Bu bölüm için kısa bir not yazın.',
+                                      parent=self.window, initialvalue=self.bookmark_text.get())
+        if note is not None:
+            self.save_bookmark(note)
+
+    def remove_bookmark(self):
+        if self.current:
+            self.save_bookmark(None)
+
+    def save_bookmark(self, note):
+        if not self.capture():
+            return
+        try:
+            self.bookmarks = set_bookmark(self.directory, self.rows[self.current], note)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('Bölüm işareti', str(exc), parent=self.window)
+            return
+        self.refresh()
 
     def restore(self):
         if self.current is None: return

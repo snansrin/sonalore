@@ -7,10 +7,70 @@ from types import SimpleNamespace
 from sonalore.core import load, save, group_words
 from sonalore.speakers import samples, relabel, labeled
 from sonalore.summary import Analyst
-from sonalore.review import evidence_search, set_task, task_states, task_id, playback_command
+from sonalore.review import (
+    bookmark_for, bookmarks, citation_sources, evidence_search, set_bookmark,
+    set_task, task_states, task_id, playback_command,
+)
 from sonalore.cli import main
 
 class ReviewTests(unittest.TestCase):
+    def test_bookmark_survives_text_edits_and_rejects_different_timestamps(self):
+        with tempfile.TemporaryDirectory() as d:
+            directory = Path(d)
+            row = dict(id='S00001', start=2, end=5, text='Atlaş')
+            self.assertEqual(bookmarks(directory), {})
+            set_bookmark(directory, row, '  Kararı doğrula  ')
+            self.assertEqual(bookmark_for(bookmarks(directory), dict(row, text='Atlas')), 'Kararı doğrula')
+            self.assertIsNone(bookmark_for(bookmarks(directory), dict(row, end=6)))
+            set_bookmark(directory, row, None)
+            self.assertEqual(bookmarks(directory), {})
+
+    def test_batch_citations_keep_their_original_recording(self):
+        data = dict(rows=[dict(id='F001-S00001', start=2, end=5),
+                          dict(id='F002-S00001', start=2, end=5),
+                          dict(id='F003-S00001', start=2, end=5)],
+                    sources=[dict(prefix='F001-', source='bir.wav'),
+                             dict(prefix='F002-', source='iki.wav')])
+        targets = citation_sources(data)
+        self.assertEqual(targets['F002-S00001'][1], 'iki.wav')
+        self.assertEqual(targets['F001-S00001'][1], 'bir.wav')
+        self.assertIsNone(targets['F003-S00001'][1])
+
+    def test_search_skips_trashed_reports(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save(root/'.trash'/'report-S'/'private'/'transcript.json',
+                 {'rows': [dict(start=0, speaker='A', text='Atlas özel')]})
+            save(root/'active'/'transcript.json',
+                 {'rows': [dict(start=0, speaker='A', text='Atlas açık')]})
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(['search', 'Atlas', '--out', str(root)]), 0)
+            self.assertIn('active', output.getvalue())
+            self.assertNotIn('private', output.getvalue())
+
+    def test_edit_keeps_batch_when_another_report_is_trashed(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            active = root/'active'
+            save(active/'transcript.json', dict(rows=[
+                dict(id='S00001', start=0, end=2, speaker='A', text='Atlaş')
+            ]))
+            batch = root/'batch-old'
+            save(batch/'sources.json', [
+                dict(source='active.wav', report=str(active/'report.html')),
+                dict(source='archived.wav', report=str(root/'archived'/'report.html')),
+            ])
+            (batch/'report.html').write_text('original batch', encoding='utf-8')
+            changes = root/'edits.json'
+            save(changes, {'S00001': 'Atlas'})
+            self.assertEqual(main(['edit-transcript', str(active), str(changes),
+                                   '--out', str(root), '--cache', str(root/'cache')]), 0)
+            self.assertEqual(load(active/'transcript.json')['rows'][0]['text'], 'Atlas')
+            self.assertEqual((batch/'report.html').read_text(encoding='utf-8'), 'original batch')
+
     def test_samples(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d); wav=p/'test.wav'
@@ -109,3 +169,52 @@ class ReviewTests(unittest.TestCase):
                 self.assertEqual(reopened.text.get('1.0','end-1c'),'Atlas')
                 reopened.window.destroy()
             finally: root.destroy()
+
+    @unittest.skipUnless(__import__('os').environ.get('DISPLAY') or __import__('os').name=='nt','desktop display needed')
+    def test_summary_citation_opens_exact_editor_row_and_bookmark_can_be_found(self):
+        from sonalore.desktop import Studio
+        from sonalore.report import render
+        from sonalore.ui_theme import create_root
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            source = home/'toplantı.wav'
+            source.touch()
+            directory = home/'reports'/'toplantı'
+            rows = [dict(id='S00001', start=0, end=1, text='Merhaba', speaker='A'),
+                    dict(id='S00002', start=4, end=6, text='Atlas projesi yapılmalı.', speaker='B')]
+            save(directory/'transcript.json', dict(source=str(source), rows=rows))
+            analyst = Analyst(SimpleNamespace(llm=None, report_language='Turkish'), home/'cache')
+            notes, mode = analyst.summarize(rows)
+            render(directory, 'Toplantı', rows, notes, mode, analyst.overview(notes))
+            root = create_root()
+            try:
+                app = Studio(root, home)
+                app.archive.selection_set(0)
+                app.show_report()
+                view = app.views['Tam özet']
+                refs = view.tag_ranges('source:S00002')
+                self.assertTrue(refs)
+                app.tabs.select(1)
+                view.see(refs[0])
+                root.update()
+                x, y, _, _ = view.bbox(refs[0])
+                with patch.object(app, 'open_citation') as open_citation:
+                    self.assertEqual(app.click_citation(SimpleNamespace(widget=view, x=x+1, y=y+1)), 'break')
+                    open_citation.assert_called_once_with('S00002')
+                with patch.object(app, 'play') as play:
+                    editor = app.open_citation('S00002')
+                    play.assert_called_once_with(str(source), 4, 2)
+                self.assertEqual(editor.current, 'S00002')
+                with patch('sonalore.transcript_editor.simpledialog.askstring', return_value='Kontrol et'):
+                    editor.edit_bookmark()
+                editor.marked.set(True)
+                editor.refresh()
+                self.assertEqual(editor.table.get_children(), ('S00002',))
+                editor.window.destroy()
+                reopened = app.timeline(focus_id='S00002')
+                self.assertEqual(reopened.bookmark_text.get(), 'Kontrol et')
+                reopened.remove_bookmark()
+                self.assertEqual(bookmarks(directory), {})
+                reopened.window.destroy()
+            finally:
+                root.destroy()

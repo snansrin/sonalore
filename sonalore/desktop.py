@@ -15,13 +15,13 @@ import webbrowser
 
 from .core import MEDIA, package, load, save
 from .archive import archive_title, move_to_trash, report_index, restore, set_title
-from .report import stamp
+from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, stamp
 from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, configure, create_root
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
-from .review import playback_command, evidence_search, task_id, task_states, set_task, recommended_model
+from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, recommended_model
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
 
@@ -48,6 +48,8 @@ class Studio:
         self.paths, self.reports, self.events = [], [], queue.Queue()
         self.job = None
         self.player = None
+        self.citations = {}
+        self.batch_review = False
         self.dark = False
         self.in_trash = False
         self.quality = tk.StringVar(value="Hassas"); self.vocabulary = tk.StringVar()
@@ -72,7 +74,6 @@ class Studio:
         self.brand_logo = tk.PhotoImage(master=root, data=files('sonalore').joinpath('logo.png').read_bytes())
         tk.Label(brand, image=self.brand_logo, bg=WHITE).pack(side='left', padx=(0, 9))
         tk.Label(brand, text='SonaLore', bg=WHITE, fg=INK, font=(self.family, 19, 'bold')).pack(side='left')
-        tk.Label(side, text='Kayıt çalışma alanı', bg=WHITE, fg=MUTED, font=(self.family, 10)).pack(anchor='w', padx=20, pady=(0, 8))
         self.button(side, '+ Dosya ekle', self.add_files, primary=True).pack(fill='x', padx=20, pady=3)
         self.button(side, '+ Klasör ekle', self.add_folder).pack(fill='x', padx=20, pady=3)
         self.queue_label = tk.StringVar(value='İşlem kuyruğu · 0')
@@ -103,7 +104,7 @@ class Studio:
         self.archive.bind('<F5>', lambda _: self.refresh())
         body = tk.Frame(root, bg=PAPER, padx=22, pady=18); body.pack(side='left', fill='both', expand=True)
         tk.Label(body, text='Kayıtları analiz et', bg=PAPER, fg=INK, font=(self.family, 23, 'bold')).pack(anchor='w')
-        tk.Label(body, text='Ses ve video · yerel transkript ve kaynaklı notlar', bg=PAPER, fg=MUTED).pack(anchor='w', pady=(0, 12))
+        tk.Frame(body, bg=PAPER, height=8).pack(fill='x')
         opts = tk.Frame(body, bg=PAPER); opts.pack(fill='x')
         for i, (label, var, values) in enumerate([('Transkript modeli', self.model, ('tiny','base','small','medium','large-v3-turbo','large-v3')), ('Kayıt dili', self.language, tuple(LANGUAGES)), ('İşlemci', self.device, ('cpu','cuda'))]):
             tk.Label(opts, text=label, bg=PAPER, fg=MUTED).grid(row=0, column=i, sticky='w', padx=(0, 12))
@@ -135,8 +136,13 @@ class Studio:
         tk.Label(body, textvariable=self.status, bg=PAPER, fg=TEAL, anchor='w', wraplength=740).pack(fill='x')
         self.bar = ttk.Progressbar(body, mode='determinate', maximum=100); self.bar.pack(fill='x', pady=(4, 12))
         top = tk.Frame(body, bg=PAPER); top.pack(fill='x')
-        self.title = tk.StringVar(value='Kayıt ayrıntıları'); tk.Label(top, textvariable=self.title, bg=PAPER, fg=INK, font=(self.family, 13, 'bold'), anchor='w').pack(side='left', fill='x', expand=True)
-        self.button(top, 'HTML raporu', self.open_report, light=True).pack(side='right'); self.button(top, 'Klasör', self.open_folder, light=True).pack(side='right', padx=4)
+        top.columnconfigure(0, weight=1)
+        self.title = tk.StringVar(value='Kayıt ayrıntıları')
+        tk.Label(top, textvariable=self.title, bg=PAPER, fg=INK, font=(self.family, 13, 'bold'),
+                 anchor='w', width=1).grid(row=0, column=0, sticky='ew')
+        for i, (label, action) in enumerate([('Sesi durdur', self.stop_player), ('Klasör', self.open_folder),
+                                             ('HTML raporu', self.open_report)], 1):
+            self.button(top, label, action).grid(row=0, column=i, padx=(4, 0))
         review = tk.Frame(body,bg=PAPER); review.pack(fill='x',pady=(5,0))
         for text, fn in [('Konuşmacılar',self.speaker_dialog),('Dinle / düzelt',self.timeline),('Görevler',self.tasks),('Kayda sor',self.ask_recording)]:
             self.button(review,text,fn).pack(side='left',padx=(0,4))
@@ -147,6 +153,10 @@ class Studio:
             frame = tk.Frame(self.tabs, bg=WHITE); self.tabs.add(frame, text=name)
             text = tk.Text(frame, bg=WHITE, fg=INK, relief='flat', wrap='word', padx=16, pady=12, font=(self.family, 12), spacing1=2, spacing3=5, selectbackground=SELECT, selectforeground=INK, state='disabled'); scroll = ttk.Scrollbar(frame, command=text.yview); text.configure(yscrollcommand=scroll.set); scroll.pack(side='right', fill='y'); text.pack(fill='both', expand=True)
             text.tag_configure('heading', font=(self.family, 14, 'bold'), foreground=INK, spacing1=12, spacing3=5); text.tag_configure('title', font=(self.family, 19, 'bold'), foreground=INK, spacing3=8); text.tag_configure('bullet', lmargin1=8, lmargin2=24); text.tag_configure('match', background='#ffe39a', foreground=INK); self.views[name] = text
+            text.tag_configure('source-link', foreground=TEAL, underline=True, lmargin1=8, lmargin2=8)
+            text.tag_bind('source-link', '<Enter>', lambda event: event.widget.configure(cursor='hand2'))
+            text.tag_bind('source-link', '<Leave>', lambda event: event.widget.configure(cursor='xterm'))
+            text.tag_bind('source-link', '<Button-1>', self.click_citation)
         self.selected = None; self.refresh()
         self.replace('Tek bakışta', '# İlk kaydınızı ekleyin\n\nSol taraftan bir ses veya video dosyası seçin. Birden fazla kaydı aynı anda işleyebilirsiniz.\n\nAnaliz tamamlandığında ana konular, projeler, kararlar, yapılacaklar ve kaynak metin burada görünecek.\n\nKayıtlarınız bu cihazda kalır.')
         self.poll_id = root.after(100, self.poll)
@@ -281,7 +291,8 @@ class Studio:
         self.refresh()
         self.status.set('Rapor çöp kutusuna taşındı.')
     def replace(self, name, value):
-        w = self.views[name]; w.configure(state='normal'); w.delete('1.0','end')
+        w = self.views[name]
+        self.clear_review_text(w)
         for line in value.splitlines(keepends=True):
             if name in ('Tek bakışta', 'Tam özet'):
                 if line.startswith('# '): w.insert('end', line[2:].replace('**', ''), 'title')
@@ -290,11 +301,73 @@ class Studio:
                 else: w.insert('end', line.replace('**', ''))
             else: w.insert('end', line)
         w.configure(state='disabled')
+
+    def clear_review_text(self, widget):
+        widget.configure(state='normal')
+        widget.delete('1.0', 'end')
+        source_tags = [tag for tag in widget.tag_names() if tag.startswith('source:')]
+        if source_tags:
+            widget.tag_delete(*source_tags)
+
+    def replace_notes(self, name, report):
+        w = self.views[name]
+        preview = name == 'Tek bakışta'
+        self.clear_review_text(w)
+        w.insert('end', name + '\n', 'title')
+        w.insert('end', NOTE_WARNINGS.get(report['mode'], NOTE_WARNINGS['extractive']) + '\n')
+        for section in REPORT_ORDER[:-1] if preview else REPORT_ORDER:
+            items = report['sections'].get(section, [])
+            if not items:
+                continue
+            w.insert('end', LABELS[section] + '\n', 'heading')
+            for note in items[:5] if preview else items:
+                if report['mode'] != 'extractive':
+                    w.insert('end', note['title'] + '\n', 'bullet')
+                w.insert('end', note['text'] + '\n', 'bullet')
+                if section == 'actions':
+                    owner = note.get('owner') or 'Belirtilmedi'
+                    due = note.get('due') or 'Belirtilmedi'
+                    w.insert('end', f'Sorumlu {owner} · Tarih {due}\n', 'bullet')
+                for ident in note['refs']:
+                    if ident not in self.citations:
+                        continue
+                    row, source = self.citations[ident]
+                    action = 'Kaynağı dinle' if source else 'Metne git'
+                    time = stamp(row['start'])[:8]
+                    if self.batch_review and source:
+                        time += f' · {Path(source).name}'
+                    w.insert('end', f'{action} {time}   ', ('source-link', f'source:{ident}'))
+                w.insert('end', '\n')
+        w.configure(state='disabled')
+
+    def click_citation(self, event):
+        index = event.widget.index(f'@{event.x},{event.y}')
+        for tag in event.widget.tag_names(index):
+            if tag.startswith('source:'):
+                self.open_citation(tag.removeprefix('source:'))
+                return 'break'
+
+    def open_citation(self, ident):
+        if self.job or ident not in self.citations:
+            return None
+        row, source = self.citations[ident]
+        if not self.batch_review:
+            return self.timeline(focus_id=ident, autoplay=bool(source))
+        if source:
+            self.play(source, row['start'], max(.1, row['end']-row['start']))
+        self.tabs.select(2)
+        w = self.views['Transkript']
+        if w.tag_ranges(f'source:{ident}'):
+            w.see(f'source:{ident}.first')
+        return None
+
     def show_report(self, _=None):
         path = self.archive_path()
         self.selected = None if self.in_trash else path
         self.remove_button.configure(state='normal' if path else 'disabled')
         self.rename_button.configure(state='normal' if self.selected else 'disabled')
+        self.citations = {}
+        self.batch_review = False
         if not self.selected:
             self.title.set('Kayıt ayrıntıları')
             for name in TABS:
@@ -303,10 +376,30 @@ class Studio:
                 self.replace('Tek bakışta', 'Çöp kutusu boş.' if not self.reports else 'Arşive almak istediğiniz raporu seçip Geri yükle’ye basın.')
             return
         self.title.set(archive_title(self.selected))
+        data_path = self.selected/'transcript.json'
+        self.batch_review = not data_path.is_file()
+        if self.batch_review:
+            data_path = self.selected/'batch-transcript.json'
+        try:
+            self.citations = citation_sources(load(data_path))
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        try:
+            note_data = load(self.selected/'notes.json')
+        except (OSError, ValueError):
+            note_data = None
         for name, file in TABS.items():
+            if name == 'Transkript' and self.citations:
+                continue
             p = self.selected/file
             if name == 'Transkript' and not p.exists(): p = self.selected/'batch-transcript.json'
             try:
+                if name != 'Transkript' and note_data:
+                    try:
+                        self.replace_notes(name, note_data)
+                        continue
+                    except (ValueError, TypeError, AttributeError, KeyError):
+                        pass
                 value = p.read_text(encoding='utf-8')
                 if p.suffix == '.json':
                     value = '\n'.join(f'[{stamp(r["start"])}] {r["speaker"]}: {r["text"]}' for r in json.loads(value)['rows'])
@@ -352,7 +445,8 @@ class Studio:
         try:
             self.stop_player()
             self.player = subprocess.Popen(playback_command(path,start,duration), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        except (OSError, ValueError) as exc: messagebox.showerror('Ses oynatıcı',str(exc))
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('Ses oynatıcı', str(exc), parent=self.root.grab_current() or self.root)
 
     def speaker_dialog(self):
         if self.job: return
@@ -400,23 +494,26 @@ class Studio:
 
     def color_transcript(self):
         if not self.selected: return
-        try: rows=load(self.selected/'transcript.json')['rows']
-        except (OSError,ValueError,KeyError): return
-        w=self.views['Transkript']; w.configure(state='normal'); w.delete('1.0','end'); palette=['#a9caff','#8be1d4','#ffcb97','#dfb7ff','#ffa7c3'] if self.dark else ['#2158b4','#08746a','#9b4b12','#8152a2','#9e3457']; colors={}
-        for i,r in enumerate(rows):
+        if not self.citations: return
+        w=self.views['Transkript']; palette=['#a9caff','#8be1d4','#ffcb97','#dfb7ff','#ffa7c3'] if self.dark else ['#2158b4','#08746a','#9b4b12','#8152a2','#9e3457']; colors={}
+        self.clear_review_text(w)
+        for ident, (r, _) in self.citations.items():
             label=r['speaker']; colors.setdefault(label,len(colors)%len(palette)); tag=f'speaker-color-{colors[label]}'
             w.tag_configure(tag,foreground=palette[colors[label]],font=(self.family,11,'bold'))
-            w.insert('end',f'{stamp(r["start"])[:8]}  {label}\n',tag)
+            w.insert('end',f'{stamp(r["start"])[:8]}  {label}\n',(tag, f'source:{ident}'))
             if r.get('edited'): w.insert('end','[Düzeltilmiş] ')
             elif isinstance(r.get('confidence'),(int,float)) and r['confidence']<.65: w.insert('end','[Dinleyerek kontrol edin] ')
             w.insert('end',r['text']+'\n\n')
         w.configure(state='disabled')
 
-    def timeline(self):
+    def timeline(self, *, focus_id=None, autoplay=False):
         if self.job: return
         data=self.selected_data()
         if data is None: return
-        return TranscriptEditor(self,data)
+        editor = TranscriptEditor(self, data, focus_id=focus_id)
+        if autoplay:
+            editor.listen()
+        return editor
 
     def tasks(self):
         if not self.selected: return
@@ -434,8 +531,21 @@ class Studio:
         def change(state):
             for sel in table.selection():
                 n=items[int(sel)]; set_task(directory,n,state); table.set(sel,'status',state)
+
+        def inspect_source():
+            if self.job or not table.selection():
+                return
+            note = items[int(table.selection()[0])]
+            ident = next((ref for ref in note['refs'] if ref in self.citations), None)
+            if ident is None:
+                messagebox.showinfo('Görev kaynağı', 'Bu görev için bir kaynak bölümü bulunamadı.', parent=window)
+                return
+            window.destroy()
+            self.open_citation(ident)
+
         footer=ttk.Frame(window); footer.pack(fill='x',padx=18,pady=10)
         for state in ('Açık','Devam ediyor','Tamamlandı'): ttk.Button(footer,text=state,command=lambda s=state:change(s)).pack(side='left',padx=4)
+        ttk.Button(footer, text='Kaynağı aç', command=inspect_source).pack(side='right')
         window.grab_set()
 
     def ask_recording(self):
@@ -478,6 +588,7 @@ class Studio:
         style.configure('TEntry',fieldbackground=field,foreground=fg); style.configure('TCombobox',fieldbackground=field,foreground=fg); style.map('TCombobox',fieldbackground=[('readonly',field)],foreground=[('readonly',fg)]); style.configure('TCheckbutton',background=bg,foreground=fg)
         for w in self.views.values():
             for tag in ('heading','title'): w.tag_configure(tag,foreground=fg)
+            w.tag_configure('source-link', foreground='#9fc5ff' if self.dark else TEAL)
         self.color_transcript()
 
     def recommend(self):

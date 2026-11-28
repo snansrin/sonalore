@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from .archive import TRASH
 from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, cached,
                    digest, discover, ffmpeg_signature, group_words, key, load,
                    model_signature, normalize, package, save, speaker_at, tracks)
@@ -204,6 +205,8 @@ def main(argv=None):
                 raise ValueError('Arama metni ve pozitif limit gerekli.')
             count = 0
             for p in sorted(a.out.rglob('transcript.json')):
+                if TRASH in p.relative_to(a.out).parts:
+                    continue
                 data = load(p)
                 for r in data['rows']:
                     if a.query.casefold() in r['text'].casefold():
@@ -233,9 +236,13 @@ def main(argv=None):
                 parts = []
                 for x in sources:
                     folder = Path(x['report']).parent
+                    if not (folder/'transcript.json').is_file():
+                        # The source report may be in the trash. Keep the archived batch as it was.
+                        break
                     stored = load(folder/'notes.json')
                     parts.append((Path(x['source']),folder,load(folder/'transcript.json')['rows'],stored['sections'],stored['mode']))
-                batch_report(a, parts, analyst)
+                else:
+                    batch_report(a, parts, analyst)
             print(f'OK: {a.directory / "report.html"}')
             status = 0
         else:
