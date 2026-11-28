@@ -242,7 +242,7 @@ class Engine:
             if a.device == 'cuda':
                 check_cuda(a.compute_type)
             from faster_whisper import WhisperModel
-            path = prepare_whisper(a.model, offline=a.offline or getattr(a,'smart_cached',False))
+            path = prepare_whisper(a.model, offline=a.offline or getattr(a,'smart_cached',False) or getattr(a,'no_model_download',False))
             stage("Yerel Whisper modeli belleğe yükleniyor")
             self.model = WhisperModel(str(path), device=a.device, compute_type=a.compute_type, local_files_only=True)
         if progress: stage("Ses metne dönüştürülüyor", 0)
