@@ -10,6 +10,7 @@ LANGUAGES = {
 QUALITIES = {'Hızlı': 'fast', 'Standart': 'standard', 'Hassas': 'precision'}
 
 GUIDE = (
+    ('Ses oynatıcı', 'Dinle / düzelt ekranında tüm kaydı veya seçili bölümü dinle. Önceki ve Sonraki düğmeleri görünür transkript bölümleri arasında ilerler. Hız ve ses düzeyi bir sonraki oynatmada uygulanır. Oynatma durumu gerçek süreçten gelir; tam zamanlı oynatma imleci değildir.'),
     ('Şablona özel AI raporları', 'Arşivden bir kayıt seç. Diğer işlemler → Rapor görünümleri mevcut notları farklı biçimde sunar. AI ile yeniden özetle, Toplantı / Görüşme / Ders için transkripti yerel Ollama ile yeniden değerlendirir. Ses yeniden çözümlenmez; eski notlar ve raporlar korunur. Yerel model gerekir ve yeni AI notları kaynakla doğrulanmalıdır.'),
     ('Kaldığın yerden devam et', 'Kuyruk, dil, model, özet tercihi ve tema cihazında saklanır. Başarılı toplu analiz tamamlandığında işlenen öğeler kuyruktan çıkar. Hata veya iptalde kuyruk korunur; önceki analizler önbellekten kullanılabilir. Taşınmış dosyaları kaldırman gerekir. Hugging Face erişim anahtarı kaydedilmez.'),
     ('Sade çalışma alanı', 'Dosya ekle ve Analizi başlat ile varsayılan Türkçe / Standart profil çalışır. Ana ekrandaki satır seçili dil, profil ve özet türünü gösterir. Model, işlemci, gelişmiş ayarlar ve hareket efektleri Ayarlar altında; görevler, kalite ve klasör Diğer işlemler menüsündedir.'),
