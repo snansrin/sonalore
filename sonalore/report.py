@@ -1,6 +1,8 @@
 import html
 from collections import Counter
-from .core import write, save
+from .core import write, save, load, key
+from .report_profiles import PROFILES
+import tempfile
 from .mindmap import evidence_map, MAP_CSS
 
 LABELS = dict(topics='Ana konular', projects='Projeler', decisions='Kararlar', actions='Yapılacaklar', risks='Riskler / sorunlar', questions='Açık sorular', details='Detaylı notlar')
@@ -31,7 +33,10 @@ def transcript(directory, rows):
         write(directory/f'transcript.{ext}', ('WEBVTT\n\n' if ext=='vtt' else '')+'\n\n'.join(blocks)+'\n')
 
 
-def render(directory, title, rows, notes, mode, overview):
+def render(directory, title, rows, notes, mode, overview, *, profile=None):
+    view = PROFILES.get(profile) if profile else None
+    if profile and view is None: raise ValueError('Geçersiz rapor şablonu.')
+    html_order = view['order'] if view else REPORT_ORDER
     source = {r['id']:r for r in rows}
     def item(n):
         refs = ', '.join(f"{i} · {stamp(source[i]['start'])}" for i in n['refs'] if i in source)
@@ -65,12 +70,19 @@ def render(directory, title, rows, notes, mode, overview):
                         for i in refs if i in source)
 
     map_html = evidence_map(notes, LABELS, source, source_links)
+    focus = []
+    if view:
+        for category in view['focus']:
+            if overview[category]:
+                focus.append(overview[category][0])
+    else:
+        focus = overview['topics'][:3]
     highlights = ''.join(
         f'<li><strong>{esc(n["title"])}</strong><p>{esc(n["text"])}</p>{source_links(n["refs"])}</li>'
-        for n in overview['topics'][:3])
+        for n in focus)
     overview_html = f'<section id="overview"><h2>Tek bakışta</h2><ul class="highlights">{highlights}</ul></section>' if highlights else ''
     sections = []
-    for f in REPORT_ORDER:
+    for f in html_order:
         cards = []
         for n in notes[f]:
             refs = source_links(n['refs'])
@@ -81,8 +93,8 @@ def render(directory, title, rows, notes, mode, overview):
         sections.append(f'<section id="section-{f}"><div class="sectionhead"><h2>{LABELS[f]}</h2><span>{len(cards)} not</span></div><div class="cards">{"".join(cards) or "<p class=empty>Belirlenmedi.</p>"}</div></section>')
     transcript_rows = ''.join(f'<article class="utterance" id="{esc(r["id"],quote=True)}"><div class="meta">{esc(r["id"])} · {stamp(r["start"])} {speaker_badges([r["speaker"]])} {"<span class=review>Düzeltilmiş</span>" if r.get("edited") else "<span class=review>Dinleyerek kontrol edin</span>" if isinstance(r.get("confidence"),(int,float)) and r["confidence"]<.65 else ""}</div><p>{esc(r["text"])}</p></article>' for r in rows)
     duration = max((r['end'] for r in rows), default=0)
-    metrics = ''.join(f'<a class="metric" href="#section-{f}"><strong>{len(notes[f])}</strong><span>{LABELS[f]}</span></a>' for f in ('decisions','actions','risks','questions'))
-    nav = ''.join(f'<a href="#section-{f}">{LABELS[f]}</a>' for f in REPORT_ORDER)
+    metrics = ''.join(f'<a class="metric" href="#section-{f}"><strong>{len(notes[f])}</strong><span>{LABELS[f]}</span></a>' for f in (view['metrics'] if view else ('decisions','actions','risks','questions')))
+    nav = ''.join(f'<a href="#section-{f}">{LABELS[f]}</a>' for f in html_order)
     css = """*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f4f6f9;color:#17212b;font:16px/1.65 system-ui,sans-serif}main{max-width:1140px;margin:auto;padding:36px 24px 80px}.hero{background:#fff;border:1px solid #dce3eb;border-top:5px solid #245db6;border-radius:12px;padding:28px}.brand{font-size:12px;letter-spacing:.14em;font-weight:750;color:#245db6}h1{font-size:clamp(26px,4vw,40px);line-height:1.2;letter-spacing:-.035em;margin:12px 0}h2{font-size:23px;letter-spacing:-.02em;margin:0}h3{font-size:16px;margin:0 0 6px}p{margin:6px 0 12px;overflow-wrap:anywhere;white-space:pre-wrap}.meta,.warning{color:#53616e;font-size:13px}.warning{border-left:3px solid #bc7920;padding-left:12px;margin-top:18px}.metrics,.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}.metrics{margin:18px 0}.metric,article{background:#fff;border:1px solid #dce3eb;border-radius:10px;padding:18px}.metric{text-decoration:none;color:inherit}.metric strong{font-size:30px;display:block;color:#245db6;line-height:1.1}.metric span{font-size:13px;font-weight:650}nav{display:flex;gap:10px 18px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #dce3eb}a{color:#2257a7;text-underline-offset:3px}nav a{font-size:13px}section{margin-top:30px;scroll-margin-top:12px}.sectionhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.sectionhead span{color:#53616e;font-size:13px}footer{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}.source{font-size:12px;background:#edf3fa;padding:3px 8px;border-radius:5px;text-decoration:none}.speaker{font-size:12px;font-weight:650;color:var(--speaker);border-left:3px solid var(--speaker);padding:2px 8px;display:inline-block;margin:3px 4px 3px 0;background:#f4f6f9}.utterance{margin:8px 0;border-radius:6px}.review{font-size:12px;color:#92520c}.empty{color:#53616e}:target{outline:2px solid #245db6;outline-offset:3px}#section-details .cards{grid-template-columns:1fr}@media print{body{background:white}main{padding:0}article{break-inside:avoid}nav{display:none}}"""
     css += """
         .highlights{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:1px;background:#dce3eb;
@@ -98,6 +110,7 @@ def render(directory, title, rows, notes, mode, overview):
     css += MAP_CSS
     mode_label = 'Yerel AI' if mode == 'ollama' else 'Alıntı modu'
     speaker_count = f' · {len(known_speakers)} konuşmacı etiketi' if known_speakers else ''
+    profile_intro = (f'<p class="meta">{esc(view["label"])} · {esc(view["intro"])}. Mevcut kaynaklı notların farklı görünümü; yeni AI özeti değildir.</p>' if view else '')
     write(directory/'report.html', f"""<!doctype html>
 <html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -105,9 +118,29 @@ def render(directory, title, rows, notes, mode, overview):
 <title>{esc(title)}</title><style>{css}</style></head>
 <body><main><header class="hero"><div class="brand">SONALORE / KAYIT RAPORU</div>
 <h1>{esc(title)}</h1><div class="meta">{stamp(duration)[:8]} · {len(rows)} konuşma bölümü{speaker_count} · {mode_label}</div>
-{speaker_badges(known_speakers)}<p class="warning">{esc(warning)}</p></header>
+{profile_intro}{speaker_badges(known_speakers)}<p class="warning">{esc(warning)}</p></header>
 <div class="metrics">{metrics}</div>
 <nav aria-label="Rapor bölümleri">{nav}{"<a href=#mindmap>Zihin haritası</a>" if map_html else ""}<a href="#transcript">Transkript</a></nav>
 {overview_html}{map_html}{"".join(sections)}
 <section id="transcript"><h2>Kaynak transkript</h2>{transcript_rows}</section>
 </main></body></html>""")
+
+
+def template_report(directory, title, profile):
+    """Create an immutable-by-content local view; never overwrite base reports."""
+    if profile not in PROFILES:
+        raise ValueError('Geçersiz rapor şablonu.')
+    data_path = directory/'transcript.json'
+    if not data_path.is_file(): data_path = directory/'batch-transcript.json'
+    data = load(data_path); stored = load(directory/'notes.json')
+    rows, notes = data['rows'], stored['sections']
+    ident = key(['report-view-v1',title,profile,rows,stored])[:16]
+    target = directory/f'report-{profile}-{ident}.html'
+    if target.exists(): return target
+    overview = {name:notes[name][:5] for name in REPORT_ORDER}
+    with tempfile.TemporaryDirectory(prefix='.template-',dir=directory) as tmp:
+        from pathlib import Path
+        work=Path(tmp)
+        render(work,title,rows,notes,stored['mode'],overview,profile=profile)
+        write(target,(work/'report.html').read_text(encoding='utf-8'))
+    return target
