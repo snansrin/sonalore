@@ -1,0 +1,79 @@
+import os
+import tempfile
+import time
+import tkinter as tk
+import unittest
+from pathlib import Path
+from tkinter import ttk
+from types import SimpleNamespace
+from unittest.mock import patch
+from sonalore.ui_theme import create_root
+from sonalore.memory_window import open_memory
+from sonalore.record_window import open_recorder
+from sonalore.core import save
+
+
+def widgets(root):
+    for child in root.winfo_children():
+        yield child
+        yield from widgets(child)
+
+
+def button(root,text):
+    return next(w for w in widgets(root) if isinstance(w,(ttk.Button,ttk.Checkbutton)) and w.cget('text')==text)
+
+
+def wait(root,predicate):
+    end=time.monotonic()+4
+    while time.monotonic()<end:
+        root.update()
+        if predicate(): return
+        time.sleep(.02)
+    raise AssertionError('UI state did not become ready')
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY') or os.name=='nt','desktop display needed')
+class NewWindowTests(unittest.TestCase):
+    def test_memory_graph_uses_completed_query_and_real_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d); p=home/'reports'/'Atlas'; p.mkdir(parents=True)
+            (p/'report.html').touch()
+            save(p/'transcript.json',dict(rows=[dict(id='S1',start=0,text='Atlas bakım planı')]))
+            root=create_root()
+            try:
+                app=SimpleNamespace(root=root,home=home,family='Arial',dark=False,job=None)
+                window=open_memory(app); root.update()
+                entry=next(w for w in widgets(window) if isinstance(w,ttk.Entry))
+                table=next(w for w in widgets(window) if isinstance(w,ttk.Treeview))
+                entry.insert(0,'Atlas')
+                button(window,'Hafızada ara').invoke()
+                wait(root,lambda:bool(table.get_children()))
+                self.assertIn('Atlas',table.item(table.get_children()[0],'values')[0])
+                entry.delete(0,'end'); entry.insert(0,'Başka sorgu')
+                button(window,'Görsel bilgi ağı').invoke(); root.update()
+                graph=next(w for w in window.winfo_children() if isinstance(w,tk.Toplevel))
+                canvas=next(w for w in widgets(graph) if isinstance(w,tk.Canvas))
+                self.assertTrue(canvas.find_withtag('node0'))
+                texts=[canvas.itemcget(i,'text') for i in canvas.find_all() if canvas.type(i)=='text']
+                self.assertIn('Atlas',texts)
+                self.assertNotIn('Başka sorgu',texts)
+                graph.event_generate('<Escape>'); root.update()
+            finally: root.destroy()
+
+    def test_recording_preview_toggle_and_discovery(self):
+        root=create_root()
+        try:
+            app=SimpleNamespace(root=root,job=None,family='Arial')
+            with patch('sonalore.record_window.microphones',return_value=[('Test microphone','dev')]):
+                window=open_recorder(app)
+                start=button(window,'Kaydı başlat')
+                wait(root,lambda:not start.instate(['disabled']))
+                preview=next(w for w in widgets(window) if isinstance(w,tk.Text))
+                self.assertFalse(preview.winfo_ismapped())
+                button(window,'Canlı metin önizlemesi (isteğe bağlı)').invoke(); root.update()
+                self.assertTrue(preview.winfo_ismapped())
+                button(window,'Canlı metin önizlemesi (isteğe bağlı)').invoke(); root.update()
+                self.assertFalse(preview.winfo_ismapped())
+                button(window,'Kapat').invoke(); root.update()
+            self.assertFalse(window.winfo_exists())
+        finally: root.destroy()
