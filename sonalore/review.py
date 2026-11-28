@@ -1,5 +1,6 @@
 """Private review helpers: playback, task state, evidence retrieval and hardware advice."""
 import re
+import math
 import shutil
 import subprocess
 import os
@@ -7,7 +8,12 @@ from pathlib import Path
 from .core import load, save, key
 
 
-def playback_command(path, start=0, duration=None):
+def playback_command(path, start=0, duration=None, *, speed=1.0, volume=80):
+    speed, volume = float(speed), float(volume)
+    if not math.isfinite(speed) or not .75 <= speed <= 2 or not math.isfinite(volume) or not 0 <= volume <= 100:
+        raise ValueError('Oynatma hızı veya ses düzeyi geçersiz.')
+    if not math.isfinite(float(start)) or (duration is not None and not math.isfinite(float(duration))):
+        raise ValueError('Oynatma zaman aralığı geçersiz.')
     path = Path(path).resolve(strict=True)
     if not path.is_file():
         raise ValueError('Ses dosyası bulunamadı.')
@@ -17,6 +23,8 @@ def playback_command(path, start=0, duration=None):
     cmd = [executable, '-hide_banner', '-loglevel', 'error', '-autoexit', '-nodisp', '-protocol_whitelist', 'file,pipe,crypto', '-ss', str(max(0,float(start)))]
     if duration is not None:
         cmd += ['-t', str(max(.1, float(duration)))]
+    cmd += ['-volume', str(round(volume)), '-vn']
+    if speed != 1.0: cmd += ['-af', f'atempo={speed:g}']
     return cmd + [str(path)]
 
 

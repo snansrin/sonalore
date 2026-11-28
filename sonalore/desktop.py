@@ -55,6 +55,9 @@ class Studio:
         self.job = None
         self.active_paths = ()
         self.player = None
+        self.play_speed = tk.StringVar(master=root,value='1.0')
+        self.play_volume = tk.IntVar(master=root,value=80)
+        self.playback_state = tk.StringVar(master=root,value='Ses hazır')
         self.citations = {}
         self.batch_review = False
         self.dark = False
@@ -579,12 +582,15 @@ class Studio:
             except OSError:
                 pass
         self.player = None
+        if hasattr(self,'playback_state'): self.playback_state.set('Ses durduruldu')
 
     def play(self, path, start=0, duration=None):
         try:
             self.stop_player()
-            self.player = subprocess.Popen(playback_command(path,start,duration), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        except (OSError, ValueError) as exc:
+            self.player = subprocess.Popen(playback_command(path,start,duration,speed=self.play_speed.get(),volume=self.play_volume.get()), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            self.playback_state.set(f'Oynatılıyor · {stamp(start)[:8]} · {self.play_speed.get()}×')
+        except (OSError, ValueError, tk.TclError) as exc:
+            self.playback_state.set('Ses başlatılamadı')
             messagebox.showerror('Ses oynatıcı', str(exc), parent=self.root.grab_current() or self.root)
 
     def speaker_dialog(self):
@@ -799,6 +805,11 @@ class Studio:
         if self.job and self.kind in ('analysis','template'):
             (Path(self.job.name)/'cancel').touch(); self.status.set('İptal istendi · güvenli aşama sonunda duracak'); self.cancel_button.configure(state='disabled')
     def poll(self):
+        if self.player is not None:
+            code=self.player.poll()
+            if code is not None:
+                self.player=None
+                self.playback_state.set('Oynatma bitti' if code==0 else 'Oynatma tamamlanamadı')
         for _ in range(200):
             try: kind, value = self.events.get_nowait()
             except queue.Empty: break
