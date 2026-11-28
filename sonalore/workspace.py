@@ -70,13 +70,27 @@ def valid_paths(items):
     return result
 
 
+def valid_audio_tracks(data,paths):
+    if not isinstance(data,dict): return {}
+    result={}
+    for path in paths:
+        value=data.get(str(path))
+        if not isinstance(value,dict): continue
+        index=value.get('index'); signature=value.get('signature')
+        if (type(index) is int and 0<index<=1024 and isinstance(signature,list) and
+                len(signature)==3 and all(type(x) is int for x in signature)):
+            result[path]=dict(index=index,signature=signature)
+    return result
+
+
 def read_workspace(home):
     data = read_workspace_file(home, 'workspace.json')
     if data is None:
         data = read_workspace_file(home, 'workspace.previous.json') or {}
     paths = valid_paths(data.get('paths'))
     return dict(paths=paths, settings=valid_settings(data.get('settings')), dark=data.get('dark') is True,
-                failed=set(valid_paths(data.get('failed'))) & set(paths))
+                failed=set(valid_paths(data.get('failed'))) & set(paths),
+                audio_tracks=valid_audio_tracks(data.get('audio_tracks'),paths))
 
 
 def read_workspace_file(home, name):
@@ -87,11 +101,12 @@ def read_workspace_file(home, name):
     return data if isinstance(data, dict) else None
 
 
-def write_workspace(home,paths,settings,dark=False,*,failed=()):
+def write_workspace(home,paths,settings,dark=False,*,failed=(),audio_tracks=None):
     # Do not serialize token, search inputs, report contents or unrelated fields.
     items = valid_paths([str(p) for p in paths])
     previous = read_workspace_file(home, 'workspace.json')
     if previous is not None:
         save(Path(home)/'workspace.previous.json', previous)
     save(Path(home)/'workspace.json',dict(version=2,paths=[str(p) for p in items],
-         settings=valid_settings(settings),dark=bool(dark),failed=[str(p) for p in items if p in failed]))
+         settings=valid_settings(settings),dark=bool(dark),failed=[str(p) for p in items if p in failed],
+         audio_tracks={str(p):v for p,v in valid_audio_tracks({str(p):v for p,v in (audio_tracks or {}).items()},items).items()}))
