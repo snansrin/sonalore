@@ -14,7 +14,7 @@ from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, c
                    digest, discover, ffmpeg_signature, group_words, key, load,
                    model_signature, normalize, package, save, speaker_at, tracks)
 from .summary import Analyst, merge
-from .report import render, transcript, stamp, ai_template_report, write_bundle, report_revision
+from .report import render, transcript, stamp, ai_template_report, write_bundle, report_revision, recover_report
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, parse_glossary, translate_report
 from .progress import stage
@@ -75,6 +75,7 @@ def parser():
 
 
 def report(a, directory, name, data, analyst):
+    recover_report(directory)
     revision = report_revision(directory)
     rows = [dict(r, id=f'S{i:05d}') for i,r in enumerate(data['rows'], 1)]
     data = preserve_corrections(directory, dict(data, rows=rows))
@@ -380,6 +381,7 @@ def main(argv=None):
             save(a.answer, dict(question=question, rows=rows, answer=analyst.answer(question, rows)))
             status = 0
         elif a.command in ('rename-speakers', 'edit-transcript'):
+            recover_report(a.directory)
             if a.command == 'rename-speakers':
                 relabel(a.directory, load(a.names), analyst)
             else:

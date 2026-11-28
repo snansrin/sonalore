@@ -16,7 +16,7 @@ import webbrowser
 
 from .core import MEDIA, package, load, save, write
 from .archive import archive_title, move_to_trash, report_index, restore, set_title
-from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, stamp, template_report
+from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, recover_report, stamp, template_report
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, read_glossary, remember_glossary
 from .ui_theme import (ACTIVE_LINK, CONTROL_BORDER, DARK, INK, PAPER, SIDEBAR, WHITE, MUTED, ACCENT as TEAL,
@@ -804,6 +804,18 @@ class Studio:
                 self.replace('Tek bakışta', '# Kayıt seçin\n\nRaporu açmak için arşivden bir kayıt seçin. Yeni bir kayıt için dosya ekleyin veya Toplantı kaydı’nı kullanın.')
             return
         self.title.set(archive_title(self.selected))
+        try:
+            if recover_report(self.selected):
+                self.status.set('Yarım kalan rapor yazımı geri alındı')
+        except (OSError, ValueError) as error:
+            self.selected = None
+            self.report_button.configure(state='disabled')
+            self.rename_button.configure(state='disabled')
+            self.remove_button.configure(state='disabled')
+            for name in TABS:
+                self.replace(name, '')
+            self.replace('Tek bakışta', str(error))
+            return
         data_path = self.selected/'transcript.json'
         self.batch_review = not data_path.is_file()
         if self.batch_review:

@@ -11,10 +11,24 @@ from types import SimpleNamespace
 from sonalore.core import cached, cached_with_status, discover, group_words, key, normalize, save, tracks
 from sonalore.summary import Analyst, valid_notes, extract, chunks
 from sonalore.cli import main
-from sonalore.report import report_publish_lock, write_bundle
+from sonalore.report import recover_report, report_publish_lock, write_bundle
 from sonalore.review import verify_playback_source
 
 class Tests(unittest.TestCase):
+    def test_recovers_interrupted_report_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            backup = root/'.report-backup-test'
+            backup.mkdir()
+            (backup/'report.html').write_text('previous', encoding='utf-8')
+            save(backup/'pending.json', {'version': 1, 'present': ['report.html']})
+            (root/'report.html').write_text('partially published', encoding='utf-8')
+            (root/'transcript.txt').write_text('new file', encoding='utf-8')
+            self.assertTrue(recover_report(root))
+            self.assertEqual((root/'report.html').read_text(encoding='utf-8'), 'previous')
+            self.assertFalse((root/'transcript.txt').exists())
+            self.assertFalse(recover_report(root))
+
     def test_notes_cache_includes_resolved_local_model_digest(self):
         with tempfile.TemporaryDirectory() as directory:
             args = SimpleNamespace(llm='local', report_language='Turkish', context=2048, predict=256)
