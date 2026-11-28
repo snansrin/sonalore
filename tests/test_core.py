@@ -64,6 +64,32 @@ class Tests(unittest.TestCase):
                 restore_report_revision(target, valid['name'])
             self.assertEqual((target/'transcript.json').read_bytes(), original)
 
+
+    def test_revision_artifact_hashes_reject_tampering_and_allow_legacy(self):
+        from sonalore.report import ARTIFACT_MANIFEST, verify_bundle_manifest
+        with tempfile.TemporaryDirectory() as directory:
+            target=Path(directory)/'report'
+            row=dict(id='S1',start=0,end=1,speaker='A',text='Eski')
+            for text in ('Eski','Güncel'):
+                data=dict(rows=[dict(row,text=text)]); notes=extract(data['rows'])
+                write_bundle(target,'meeting',data,notes,'extractive',notes)
+                verify_bundle_manifest(target)
+            valid,=list_report_revisions(target)
+            snapshot=target/'.revisions'/valid['name']
+            verify_bundle_manifest(snapshot)
+            before=(target/'transcript.json').read_bytes()
+            # A structurally valid HTML edit must not pass as an intact revision.
+            with (snapshot/'report.html').open('a',encoding='utf-8') as stream:
+                stream.write('tampered')
+            self.assertFalse(list_report_revisions(target)[0]['complete'])
+            with self.assertRaises(ValueError): restore_report_revision(target,valid['name'])
+            self.assertEqual((target/'transcript.json').read_bytes(),before)
+            # Old pre-manifest snapshots are still explicitly compatible.
+            (snapshot/ARTIFACT_MANIFEST).unlink()
+            self.assertTrue(list_report_revisions(target)[0]['complete'])
+            restore_report_revision(target,valid['name'])
+            verify_bundle_manifest(target)
+
     def test_recovers_interrupted_report_publication(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
