@@ -18,6 +18,7 @@ from .report import stamp
 from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, configure, create_root
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
+from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .review import playback_command, evidence_search, task_id, task_states, set_task, recommended_model
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
@@ -32,6 +33,8 @@ def report_index(home):
 
 
 def command(paths, model, language, device, llm='', diarize=False, tracks=False, offline=False, quality='standard', vocabulary=''):
+    language = LANGUAGES.get(language, language)
+    quality = QUALITIES.get(quality, quality)
     args = [sys.executable, '-u', '-m', 'sonalore', 'run', *map(str, paths), '--model', model, '--language', language, '--device', device, '--compute-type', 'float16' if device == 'cuda' else 'int8']
     args += ['--quality', quality]
     if vocabulary.strip(): args += ['--vocabulary', vocabulary.strip()]
@@ -49,8 +52,8 @@ class Studio:
         self.job = None
         self.player = None
         self.dark = False
-        self.quality = tk.StringVar(value="precision"); self.vocabulary = tk.StringVar()
-        self.model = tk.StringVar(value='small'); self.language = tk.StringVar(value='tr'); self.device = tk.StringVar(value='cpu')
+        self.quality = tk.StringVar(value="Hassas"); self.vocabulary = tk.StringVar()
+        self.model = tk.StringVar(value='small'); self.language = tk.StringVar(value='TÜRKÇE (TR)'); self.device = tk.StringVar(value='cpu')
         self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
         self.status = tk.StringVar(value='Hazır · kayıt ekleyin'); self.filter = tk.StringVar(); self.find = tk.StringVar()
         self.family = configure(root)
@@ -64,6 +67,7 @@ class Studio:
         height = min(round(780 * scale), int(root.winfo_screenheight() * .85))
         root.geometry(f'{width}x{height}'); root.minsize(min(width, 820), min(height, 580)); root.configure(bg=PAPER)
         root.protocol('WM_DELETE_WINDOW', self.close)
+        root.bind('<F1>', lambda _: self.show_help())
         root.bind('<Control-o>', lambda _: self.add_files())
         root.bind('<Control-f>', lambda _: self.search_entry.focus_set())
         side = tk.Frame(root, bg=WHITE, width=round(278 * scale), highlightbackground=LINE, highlightthickness=1)
@@ -92,7 +96,7 @@ class Studio:
         tk.Label(body, text='Kayıtları analiz et', bg=PAPER, fg=INK, font=(self.family, 23, 'bold')).pack(anchor='w')
         tk.Label(body, text='Ses ve video · yerel transkript ve kaynaklı notlar', bg=PAPER, fg=MUTED).pack(anchor='w', pady=(0, 12))
         opts = tk.Frame(body, bg=PAPER); opts.pack(fill='x')
-        for i, (label, var, values) in enumerate([('Transkript modeli', self.model, ('tiny','base','small','medium','large-v3-turbo','large-v3')), ('Kayıt dili', self.language, ('tr','auto','en','de','fr','es')), ('İşlemci', self.device, ('cpu','cuda'))]):
+        for i, (label, var, values) in enumerate([('Transkript modeli', self.model, ('tiny','base','small','medium','large-v3-turbo','large-v3')), ('Kayıt dili', self.language, tuple(LANGUAGES)), ('İşlemci', self.device, ('cpu','cuda'))]):
             tk.Label(opts, text=label, bg=PAPER, fg=MUTED).grid(row=0, column=i, sticky='w', padx=(0, 12))
             ttk.Combobox(opts, textvariable=var, values=values, state='readonly', width=15).grid(row=1, column=i, sticky='ew', padx=(0, 12), pady=(2, 8)); opts.columnconfigure(i, weight=1)
         self.advanced = tk.Frame(opts, bg=PAPER)
@@ -106,10 +110,12 @@ class Studio:
         tk.Label(advanced, text='* Zaman aralıklarına göre, fiziksel ses izolasyonu değil.', bg=PAPER, fg=MUTED, font=(self.family, 9)).grid(row=3, column=0, columnspan=3, sticky='w')
         self.advanced_visible = False
         self.advanced_button = self.button(opts, 'Gelişmiş ayarlar +', self.toggle_advanced)
-        self.advanced_button.grid(row=2, column=0, columnspan=3, sticky='w', pady=(0, 4))
+        self.advanced_button.grid(row=2, column=0, columnspan=2, sticky='w', pady=(0, 4))
+        self.help_button = self.button(opts, 'Yardım rehberi (F1)', self.show_help)
+        self.help_button.grid(row=2, column=2, sticky='e', pady=(0, 4))
         self.button(advanced, 'Konuşmacı kurulumu', self.setup).grid(row=4, column=0, sticky='w', pady=(4, 0))
         self.button(advanced, 'Donanım önerisi', self.recommend).grid(row=4, column=1, sticky='w')
-        ttk.Combobox(advanced, textvariable=self.quality, values=('precision','standard'), state='readonly', width=12).grid(row=4,column=2,sticky='ew')
+        ttk.Combobox(advanced, textvariable=self.quality, values=tuple(QUALITIES), state='readonly', width=12).grid(row=4,column=2,sticky='ew')
         tk.Label(advanced, text='Özel kelimeler / proje adları (isteğe bağlı)', bg=PAPER, fg=MUTED).grid(row=5,column=0,columnspan=3,sticky='w')
         ttk.Entry(advanced,textvariable=self.vocabulary).grid(row=6,column=0,columnspan=3,sticky='ew')
         controls = tk.Frame(body, bg=PAPER); controls.pack(fill='x', pady=8)
@@ -145,6 +151,28 @@ class Studio:
         else:
             self.advanced.grid_remove()
         self.advanced_button.configure(text='Gelişmiş ayarlar −' if self.advanced_visible else 'Gelişmiş ayarlar +')
+
+    def show_help(self):
+        existing = getattr(self, 'help_window', None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift(); existing.focus_set(); return existing
+        window = self.help_window = tk.Toplevel(self.root)
+        window.title('SonaLore · Kullanım ve gelişmiş ayarlar'); window.transient(self.root)
+        window.geometry(f'{min(800, int(self.root.winfo_screenwidth()*.90))}x{min(700, int(self.root.winfo_screenheight()*.82))}')
+        frame = ttk.Frame(window, padding=16); frame.pack(fill='both', expand=True)
+        ttk.Label(frame, text='Kullanım rehberi', font=(self.family, 19, 'bold')).pack(anchor='w', pady=(0, 5))
+        ttk.Label(frame, text='Ayarları tanı, kaydına uygun seçim yap. F1 ile her zaman açabilirsin.').pack(anchor='w', pady=(0, 12))
+        footer = ttk.Frame(frame); footer.pack(side='bottom', fill='x', pady=(10, 0))
+        ttk.Button(footer, text='Kapat', command=window.destroy).pack(side='right')
+        bg, fg = ('#17212b', '#eaf0f6') if self.dark else (WHITE, INK)
+        self.help_text = w = tk.Text(frame, wrap='word', bg=bg, fg=fg, font=(self.family, 11), padx=14, pady=10, relief='flat')
+        scroll = ttk.Scrollbar(frame, command=w.yview); w.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right', fill='y'); w.pack(fill='both', expand=True)
+        w.tag_configure('heading', font=(self.family, 13, 'bold'), spacing1=12, spacing3=4)
+        for title, detail in GUIDE:
+            w.insert('end', title+'\n', 'heading'); w.insert('end', detail+'\n\n')
+        w.configure(state='disabled'); window.bind('<Escape>', lambda _: window.destroy()); w.focus_set()
+        return window
 
     def copy_text(self):
         w = list(self.views.values())[self.tabs.index('current')]
