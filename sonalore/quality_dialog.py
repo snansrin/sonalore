@@ -5,6 +5,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, filedialog
 from .quality import diagnostics, evaluate
+from .targeted_review import uncertain_words
 
 
 def quality_dialog(app, data):
@@ -16,6 +17,8 @@ def quality_dialog(app, data):
     stats=diagnostics(data)
     ttk.Label(frame,text=f"{stats['segments']} bölüm  ·  {stats['low']} düşük güven  ·  {stats['edited']} düzeltilmiş",font=(app.family,12,'bold')).pack(anchor='w',pady=(12,4))
     ttk.Label(frame,text=f"{stats['unknown']} bölümde güven puanı yok. Model güveni doğruluk yüzdesi değildir.",wraplength=540).pack(anchor='w')
+    flagged=uncertain_words(data)
+    if flagged: ttk.Label(frame,text=f'{len(flagged)} bölümde düşük güvenli kelimeler var; bunlar kesin hata değildir.',wraplength=540).pack(anchor='w')
     ttk.Separator(frame).pack(fill='x',pady=12)
     timing=data.get('analysis_metrics') or {}
     if timing:
@@ -27,6 +30,9 @@ def quality_dialog(app, data):
         ttk.Label(frame,text=text,wraplength=540).pack(anchor='w')
     else:
         ttk.Label(frame,text='Bu eski kayıtta süre ölçümü yok. Yeni analizlerde otomatik kaydedilir.',wraplength=540).pack(anchor='w')
+    review=data.get('review_metrics')
+    if isinstance(review,dict):
+        ttk.Label(frame,text=f"İkinci analiz: {review['attempted']} bölüm · {review['suggestions']} öneri · {review['seconds']:.2f} sn",wraplength=540).pack(anchor='w')
     audio=data.get('audio_quality')
     if isinstance(audio,dict):
         result='Hafif temizlik uygulandı' if audio.get('profile')=='mild' else 'Orijinal ses korundu'
