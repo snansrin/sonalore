@@ -1,4 +1,7 @@
 """Local runtime checks and recoverable analysis failures."""
+import sys
+
+
 class CUDAUnavailable(RuntimeError):
     pass
 
@@ -9,12 +12,40 @@ def cuda_problem(message):
     return any(s in text for s in ('cuda', 'cublas', 'cudnn', 'cudart', 'cufft', 'nvidia driver', 'gpu out of memory', 'gpu memory', 'float16 compute type'))
 
 
+def check_windows_cuda_libraries():
+    """Check the DLLs required by current CUDA 12 / cuDNN 9 builds."""
+    if sys.platform != "win32": return
+    import ctypes
+    for name in ("cublasLt64_12.dll", "cublas64_12.dll", "cudnn64_9.dll"):
+        try:
+            # Search trusted system/application directories and configured PATH,
+            # not the current working directory (which may contain user data).
+            ctypes.WinDLL(name, winmode=0x1000)
+        except OSError:
+            # Native CTranslate2 may use PATH; try only explicit absolute PATH entries.
+            import os
+            from pathlib import Path
+            for folder in os.environ.get("PATH", "").split(os.pathsep):
+                path = Path(folder.strip('"'))
+                if not path.is_absolute(): continue
+                candidate = path / name
+                if not candidate.is_file(): continue
+                try:
+                    ctypes.WinDLL(str(candidate), winmode=0x1000 | 0x100)
+                    break
+                except OSError:
+                    continue
+            else:
+                raise CUDAUnavailable(f"NVIDIA kütüphanesi yüklenemedi: {name}. CPU modu kullanılabilir.") from None
+
+
 def check_cuda(compute_type):
     """A device/compute check, not a guarantee of successful model inference."""
     try:
         import ctranslate2
         if ctranslate2.get_cuda_device_count() < 1:
             raise CUDAUnavailable('CUDA destekli NVIDIA cihazı bulunamadı.')
+        check_windows_cuda_libraries()
         if compute_type != 'default' and compute_type != 'auto' and compute_type not in ctranslate2.get_supported_compute_types('cuda'):
             raise CUDAUnavailable(f'CUDA cihazı {compute_type} hesaplama türünü desteklemiyor.')
     except CUDAUnavailable:

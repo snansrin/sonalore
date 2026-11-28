@@ -34,3 +34,19 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(cpu_retry(updated)[updated.index('--device')+1],'cpu')
         self.assertEqual(cpu_retry(updated)[updated.index('--model')+1],'small')
         self.assertEqual(args[args.index('--model')+1],'auto')
+
+
+    def test_missing_cuda_libraries_select_cpu(self):
+        from sonalore.hardware import inspect_local
+        from sonalore.runtime import CUDAUnavailable
+        import sys
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            model=Path(d)
+            for f in ('model.bin','config.json','tokenizer.json'): (model/f).write_bytes(b'x')
+            utils=SimpleNamespace(download_model=lambda name,**kwargs: str(model) if name=='small' else '/nonexistent')
+            with patch.dict(sys.modules,{'faster_whisper.utils':utils}), patch('sonalore.hardware.shutil.which',return_value='nvidia-smi'), patch('sonalore.hardware.subprocess.run',return_value=SimpleNamespace(stdout='12000\n')), patch('sonalore.runtime.check_cuda',side_effect=CUDAUnavailable('cublas64_12.dll')):
+                info=inspect_local()
+                self.assertFalse(info['cuda'])
+                self.assertEqual(choose(**info)['device'],'cpu')

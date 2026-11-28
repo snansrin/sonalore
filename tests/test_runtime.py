@@ -18,13 +18,25 @@ class RuntimeTests(unittest.TestCase):
         with patch.dict(sys.modules, {'ctranslate2': fake}):
             with self.assertRaises(CUDAUnavailable): check_cuda('float16')
         fake = SimpleNamespace(get_cuda_device_count=lambda: 1, get_supported_compute_types=lambda _: {'float32', 'float16'})
-        with patch.dict(sys.modules, {'ctranslate2': fake}):
+        with patch.dict(sys.modules, {'ctranslate2': fake}), patch('sonalore.runtime.check_windows_cuda_libraries'):
             check_cuda('float16')
             with self.assertRaises(CUDAUnavailable): check_cuda('int8')
         self.assertTrue(cuda_problem('Library cublas64_12.dll is not found'))
         self.assertFalse(cuda_problem('Model file not found'))
         self.assertTrue(native_crash(-1073741819))
         self.assertFalse(native_crash(1))
+
+    def test_windows_dll_failure_blocks_cuda(self):
+        from sonalore.runtime import check_windows_cuda_libraries
+        fake = SimpleNamespace(get_cuda_device_count=lambda: 1, get_supported_compute_types=lambda _: {'float16'})
+        with patch('sonalore.runtime.sys.platform','win32'), patch.dict(os.environ,{'PATH':''}), patch('ctypes.WinDLL',side_effect=OSError('missing'),create=True):
+            with self.assertRaisesRegex(CUDAUnavailable,'cublasLt64_12.dll'):
+                check_windows_cuda_libraries()
+            with patch.dict(sys.modules,{'ctranslate2':fake}):
+                with self.assertRaises(CUDAUnavailable): check_cuda('float16')
+        with patch('sonalore.runtime.sys.platform','win32'), patch('ctypes.WinDLL',create=True) as dll:
+            check_windows_cuda_libraries()
+            self.assertEqual([x.args[0] for x in dll.call_args_list],['cublasLt64_12.dll','cublas64_12.dll','cudnn64_9.dll'])
 
     def test_retry_preserves_settings(self):
         args = command([Path('kayıt #1 (1).m4a')], 'large-v3-turbo', 'tr', 'cuda', 'qwen2.5:3b', True, True, False, 'precision', 'Atlas')
