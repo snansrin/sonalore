@@ -40,7 +40,7 @@ def prepare():
     os.environ.setdefault('PYANNOTE_METRICS_ENABLED','0')
     path=cached_snapshot()
     if path is None:
-        token=get_token()
+        token=os.environ.get('HF_TOKEN','').strip() or get_token()
         if not token:
             raise ValueError('Önce Community-1 koşullarını kabul edin ve erişim anahtarını girin.')
         stage('Konuşmacı modeli indiriliyor')
