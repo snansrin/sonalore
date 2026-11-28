@@ -1,6 +1,7 @@
 import html
 from collections import Counter
 from .core import write, save
+from .mindmap import evidence_map, MAP_CSS
 
 LABELS = dict(topics='Ana konular', projects='Projeler', decisions='Kararlar', actions='Yapılacaklar', risks='Riskler / sorunlar', questions='Açık sorular', details='Detaylı notlar')
 REPORT_ORDER = ('decisions', 'actions', 'topics', 'projects', 'risks', 'questions', 'details')
@@ -63,6 +64,7 @@ def render(directory, title, rows, notes, mode, overview):
         return ' '.join(f'<a class="source" href="#{esc(i,quote=True)}">{esc(i)} · {stamp(source[i]["start"])[:8]}</a>'
                         for i in refs if i in source)
 
+    map_html = evidence_map(notes, LABELS, source, source_links)
     highlights = ''.join(
         f'<li><strong>{esc(n["title"])}</strong><p>{esc(n["text"])}</p>{source_links(n["refs"])}</li>'
         for n in overview['topics'][:3])
@@ -93,6 +95,7 @@ def render(directory, title, rows, notes, mode, overview):
         #section-actions article{border-left:3px solid #2257a7}
         @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
     """
+    css += MAP_CSS
     mode_label = 'Yerel AI' if mode == 'ollama' else 'Alıntı modu'
     speaker_count = f' · {len(known_speakers)} konuşmacı etiketi' if known_speakers else ''
     write(directory/'report.html', f"""<!doctype html>
@@ -104,7 +107,7 @@ def render(directory, title, rows, notes, mode, overview):
 <h1>{esc(title)}</h1><div class="meta">{stamp(duration)[:8]} · {len(rows)} konuşma bölümü{speaker_count} · {mode_label}</div>
 {speaker_badges(known_speakers)}<p class="warning">{esc(warning)}</p></header>
 <div class="metrics">{metrics}</div>
-<nav aria-label="Rapor bölümleri">{nav}<a href="#transcript">Transkript</a></nav>
-{overview_html}{"".join(sections)}
+<nav aria-label="Rapor bölümleri">{nav}{"<a href=#mindmap>Zihin haritası</a>" if map_html else ""}<a href="#transcript">Transkript</a></nav>
+{overview_html}{map_html}{"".join(sections)}
 <section id="transcript"><h2>Kaynak transkript</h2>{transcript_rows}</section>
 </main></body></html>""")
