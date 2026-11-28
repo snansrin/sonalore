@@ -20,6 +20,7 @@ from .corrections import revise, preserve_corrections
 from .review import evidence_search
 from .privacy import configure, data_home, private_home, local_model_name
 from .hardware import choose, probe
+from .audio_quality import ADAPTIVE_VERSION, adaptive_audio
 
 
 def parser():
@@ -29,7 +30,9 @@ def parser():
     run.add_argument('paths', nargs='*'); run.add_argument('--manifest', action='append', default=[])
     run.add_argument('--model', default='large-v3-turbo'); run.add_argument('--device', choices=['cpu','cuda'], default='cpu')
     run.add_argument('--quality', choices=['fast','standard','precision'], default='standard'); run.add_argument('--compute-type', default='int8'); run.add_argument('--language', default='auto'); run.add_argument('--vocabulary', default='')
-    run.add_argument('--cleanup', action='store_true', help='Hafif dip gürültüsü azaltma uygula')
+    cleaning = run.add_mutually_exclusive_group()
+    cleaning.add_argument('--cleanup', action='store_true', help='Hafif dip gürültüsü azaltma uygula')
+    cleaning.add_argument('--adaptive-cleanup', action='store_true', help='Ses seviyesine göre güvenli temizlik seç')
     speaker_mode = run.add_mutually_exclusive_group()
     speaker_mode.add_argument('--diarize', action='store_true')
     speaker_mode.add_argument('--auto-diarize', action='store_true', help='Model erişimi hazırsa anonim konuşmacı ayrımı yap')
@@ -89,7 +92,7 @@ def run(a, analyst):
     if a.auto_diarize and not use_speakers and not a.offline:
         print('UYARI: Konuşmacı paketi veya model erişimi hazır değil. Transkript konuşmacı ayrımı olmadan hazırlanacak.', file=sys.stderr)
     audio_config = ['pcm16-mono-16k-v1', ffmpeg_signature()]
-    asr_config = ['asr-v3', asr_options(a.quality), SPEECH_FILTER if a.cleanup else None,
+    asr_config = ['asr-v3', asr_options(a.quality), ADAPTIVE_VERSION if a.adaptive_cleanup else SPEECH_FILTER if a.cleanup else None,
                   model_signature(a.model), a.device, a.compute_type, a.language, a.vocabulary,
                   package('faster-whisper'), package('ctranslate2'), package('tokenizers'), package('onnxruntime')]
     diar_config = ['diar-v2', model_signature(a.diar_model), a.device, a.speakers,
@@ -112,8 +115,15 @@ def run(a, analyst):
                     return wav
                 asr_hit = (a.cache/'asr'/(key(config)+'.json')).is_file()
                 started = perf_counter()
-                data = cached(a.cache, 'asr', config, lambda: engine.transcribe(audio(a.cleanup)))
-                timing = dict(model=a.model, device=a.device, quality=a.quality, cleanup=a.cleanup,
+                def transcribe_selected():
+                    if not a.adaptive_cleanup:
+                        return engine.transcribe(audio(a.cleanup))
+                    stage('Ses kalitesi değerlendiriliyor')
+                    selected, stats = adaptive_audio(audio(), Path(tmp)/'adaptive.wav')
+                    stage('Hafif temizlik uygulandı' if stats['profile']=='mild' else 'Orijinal ses korunuyor')
+                    return dict(engine.transcribe(selected), audio_quality=stats)
+                data = cached(a.cache, 'asr', config, transcribe_selected)
+                timing = dict(model=a.model, device=a.device, quality=a.quality, cleanup=a.cleanup or a.adaptive_cleanup,
                               asr_cache_hit=asr_hit, asr_seconds=perf_counter()-started)
                 turns = None
                 if use_speakers:
