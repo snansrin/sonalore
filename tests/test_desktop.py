@@ -62,6 +62,42 @@ class DesktopTests(unittest.TestCase):
                 self.assertIsNone(app.job)
             finally: root.destroy()
 
+    @unittest.skipUnless(os.name == 'nt', 'Windows shell identity only')
+    def test_windows_application_identity(self):
+        import ctypes
+        from ctypes import wintypes
+        from sonalore.ui_theme import APP_ID, APP_ICON, create_root
+        self.assertTrue(APP_ICON.is_file())
+        root = create_root()
+        try:
+            root.update()
+            shell = ctypes.windll.shell32
+            getter = shell.GetCurrentProcessExplicitAppUserModelID
+            getter.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
+            getter.restype = ctypes.c_long
+            value = ctypes.c_void_p()
+            self.assertEqual(getter(ctypes.byref(value)), 0)
+            try:
+                self.assertEqual(ctypes.wstring_at(value), APP_ID)
+            finally:
+                free = ctypes.windll.ole32.CoTaskMemFree
+                free.argtypes = [ctypes.c_void_p]; free.restype = None
+                free(value)
+            user = ctypes.windll.user32
+            ancestor = user.GetAncestor
+            ancestor.argtypes = [wintypes.HWND, wintypes.UINT]
+            ancestor.restype = wintypes.HWND
+            hwnd = ancestor(root.winfo_id(), 2)
+            self.assertTrue(hwnd)
+            send = user.SendMessageW
+            send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            send.restype = ctypes.c_ssize_t
+            self.assertEqual(set(root._sonalore_native_icons), {0, 1})
+            for kind, (handle, _) in root._sonalore_native_icons.items():
+                self.assertEqual(send(hwnd, 0x007F, kind, 0), handle, 'Window must expose SonaLore ICO, not a generic icon')
+        finally:
+            root.destroy()
+
     def test_index(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d); p = root/'reports'/'test'; p.mkdir(parents=True)
