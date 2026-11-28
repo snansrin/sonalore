@@ -23,6 +23,7 @@ from .privacy import configure, data_home, private_home, local_model_name
 from .hardware import choose, probe
 from .audio_quality import ADAPTIVE_VERSION, adaptive_audio
 from .targeted_review import VERSION as REVIEW_VERSION, candidates, suggest, attach
+from .speaker_setup import model_location
 
 
 def parser():
@@ -93,13 +94,13 @@ def run(a, analyst):
         os.environ['HF_HUB_OFFLINE'] = '1'
     engine = Engine(a)
     use_speakers = a.diarize or (a.auto_diarize and auto_diarization_ready(a.diar_model, a.offline))
-    if a.auto_diarize and not use_speakers and not a.offline:
-        print('UYARI: Konuşmacı paketi veya model erişimi hazır değil. Transkript konuşmacı ayrımı olmadan hazırlanacak.', file=sys.stderr)
+    if a.auto_diarize and not use_speakers:
+        print('UYARI: Konuşmacı ayrımı hazır değil. Ayarlar → Konuşmacı kurulumu ile modeli hazırlayın. Transkript konuşmacı ayrımı olmadan hazırlanacak.', file=sys.stderr)
     audio_config = ['pcm16-mono-16k-v1', ffmpeg_signature()]
     asr_config = ['asr-v3', asr_options(a.quality), ADAPTIVE_VERSION if a.adaptive_cleanup else SPEECH_FILTER if a.cleanup else None,
                   model_signature(a.model), a.device, a.compute_type, a.language, a.vocabulary,
                   package('faster-whisper'), package('ctranslate2'), package('tokenizers'), package('onnxruntime')]
-    diar_config = ['diar-v2', model_signature(a.diar_model), a.device, a.speakers,
+    diar_config = ['diar-v3-cpu', model_signature(model_location(a.diar_model) or a.diar_model), 'cpu', a.speakers,
                    package('pyannote.audio'), package('torch')] if use_speakers else None
     errors = 0
     batch = []
@@ -147,6 +148,8 @@ def run(a, analyst):
                 report_key = key([config, dconfig if turns is not None else None, a.llm, a.report_language])
                 directory = a.out / f'{slug}-{filehash[:12]}-{report_key[:8]}'
                 if turns is not None:
+                    if not turns:
+                        print('UYARI: Model konuşmacı aralığı bulamadı; konuşmacılar bilinmiyor.',file=sys.stderr)
                     if turns and data['words'] and data.get('words_complete'):
                         data['rows'] = group_words(data['words'], turns)
                     else:
