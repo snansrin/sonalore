@@ -8,7 +8,7 @@ import tempfile
 from time import perf_counter
 from pathlib import Path
 from .archive import TRASH, archive_title
-from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, cached,
+from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, cached, cached_with_status,
                    digest, discover, ffmpeg_signature, group_words, key, load,
                    model_signature, normalize, package, save, speaker_at, tracks)
 from .summary import Analyst, merge
@@ -156,7 +156,6 @@ def run(a, analyst):
                         normalize(source, wav, cleanup)
                         verify_source()
                     return wav
-                asr_hit = (a.cache/'asr'/(key(config)+'.json')).is_file()
                 started = perf_counter()
                 def transcribe_selected():
                     if not a.adaptive_cleanup:
@@ -165,16 +164,17 @@ def run(a, analyst):
                     selected, stats = adaptive_audio(audio(), Path(tmp)/'adaptive.wav')
                     stage('Hafif temizlik uygulandı' if stats['profile']=='mild' else 'Orijinal ses korunuyor')
                     return dict(engine.transcribe(selected), audio_quality=stats)
-                data = cached(a.cache, 'asr', config, transcribe_selected)
+                data, asr_hit = cached_with_status(a.cache, 'asr', config, transcribe_selected)
                 timing = dict(model=a.model, device=a.device, quality=a.quality, cleanup=a.cleanup or a.adaptive_cleanup,
                               asr_cache_hit=asr_hit, asr_seconds=perf_counter()-started)
                 turns = None
                 if use_speakers:
                     stage("Konuşmacılar ayrılıyor")
-                    timing['diar_cache_hit'] = (a.cache/'diarization'/(key(dconfig)+'.json')).is_file()
+                    timing['diar_cache_hit'] = False
                     started = perf_counter()
                     try:
-                        turns = cached(a.cache, 'diarization', dconfig, lambda: engine.diarize(audio()))
+                        turns, timing['diar_cache_hit'] = cached_with_status(
+                            a.cache, 'diarization', dconfig, lambda: engine.diarize(audio()))
                     except Exception:
                         if a.diarize:
                             raise

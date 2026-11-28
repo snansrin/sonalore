@@ -60,12 +60,18 @@ def load(path):
 
 
 def cached(root, namespace, config, create):
+    return cached_with_status(root, namespace, config, create)[0]
+
+
+def cached_with_status(root, namespace, config, create):
     path = root / namespace / (key(config) + '.json')
-    if path.exists():
-        return load(path)
+    try:
+        return load(path), True
+    except (FileNotFoundError, ValueError):
+        pass  # Replace incomplete or invalid JSON only after successful recomputation.
     value = create()
     save(path, value)
-    return value
+    return value, False
 
 
 def discover(inputs, manifests=()):
@@ -160,8 +166,21 @@ def speaker_at(start, end, turns):
 
 def group_words(words, turns):
     rows = []
+    ordered = iter(sorted(turns, key=lambda turn: turn['start']))
+    upcoming = next(ordered, None)
+    active = []
+    previous_start = -float('inf')
+    sorted_words = True
     for w in words:
-        label = speaker_at(w['start'], w['end'], turns)
+        start, end = w['start'], w['end']
+        sorted_words = sorted_words and start >= previous_start
+        previous_start = start
+        if sorted_words:
+            while upcoming is not None and upcoming['start'] < end:
+                active.append(upcoming)
+                upcoming = next(ordered, None)
+            active = [turn for turn in active if turn['end'] > start]
+        label = speaker_at(start, end, active if sorted_words else turns)
         if rows and rows[-1]['speaker'] == label and w['start'] - rows[-1]['end'] < 1.2 and w['end'] - rows[-1]['start'] < 25:
             rows[-1]['end'] = w['end']
             rows[-1]['text'] += w['text']

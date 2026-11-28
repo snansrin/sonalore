@@ -5,7 +5,7 @@ import unittest
 import wave
 from unittest.mock import patch
 from pathlib import Path
-from sonalore.core import cached, discover, group_words, normalize, tracks
+from sonalore.core import cached, cached_with_status, discover, group_words, normalize, tracks
 from sonalore.summary import valid_notes, extract, chunks
 from sonalore.cli import main
 from sonalore.report import write_bundle
@@ -50,6 +50,16 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(cached(Path(d),'x',[1],lambda:3),3)
             self.assertEqual(cached(Path(d),'x',[1],lambda:9),3)
+            next((Path(d)/'x').glob('*.json')).write_text('{', encoding='utf-8')
+            self.assertEqual(cached_with_status(Path(d),'x',[1],lambda:9),(9, False))
+            self.assertEqual(cached_with_status(Path(d),'x',[1],lambda:3),(9, True))
+
+    def test_speaker_assignment_with_overlap_and_out_of_order_words(self):
+        words = [dict(start=start,end=start+1,text=text)
+                 for start,text in [(0,'A'), (2,' B'), (1,' C'), (8,' D')]]
+        turns = [dict(start=2,end=4,speaker='Z'), dict(start=0,end=3,speaker='A')]
+        rows = group_words(words, turns)
+        self.assertEqual([row['speaker'] for row in rows], ['A', 'Z', 'A', 'UNKNOWN'])
     def test_speakers(self):
         w=[dict(start=0,end=1,text=' Merhaba'),dict(start=1,end=2,text=' Selam')]
         t=[dict(start=0,end=1,speaker='A'),dict(start=1,end=2,speaker='B')]
