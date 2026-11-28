@@ -13,7 +13,7 @@ def confidence(row):
 
 
 def candidates(rows, duration, limit=8, budget=60):
-    """At most eight short suspect intervals, at most 60 seconds and 10% of recording."""
+    """At most eight short suspect intervals, at most 60 seconds; short recordings get a 3-second minimum budget."""
     remaining=min(budget,max(3,duration*.1))
     ranked=[]
     for i,row in enumerate(rows):
@@ -48,12 +48,8 @@ def suggest(rows, audio, clip, engine, language, duration):
     for index in selected:
         row=rows[index]
         stage('Düşük güvenli bölüm ikinci kez inceleniyor')
-        try:
-            clip_pcm(audio,clip,row['start'],row['end'])
-            retry=engine.transcribe(clip, quality='precision', language=language, progress=False)
-        except (OSError,ValueError,RuntimeError,wave.Error):
-            # Do not silently cache a failed second pass as a successful review.
-            raise
+        clip_pcm(audio,clip,row['start'],row['end'])
+        retry=engine.transcribe(clip, quality='precision', language=language, progress=False)
         segments=retry['rows']
         text=' '.join(' '.join(r['text'].split()) for r in segments).strip()
         scores=[confidence(r) for r in segments]
@@ -74,3 +70,31 @@ def attach(rows,result):
     for item in result['suggestions']:
         updated[item['index']]['retry_suggestion']={k:v for k,v in item.items() if k!='index'}
     return updated
+
+
+def uncertain_words(data, threshold=.55):
+    """Map low-confidence timed words to their original single-recording rows.
+
+    Do not pretend a low probability means a proven spelling error. Do not
+    align original ASR words with manually edited text.
+    """
+    if data.get('sources'): return {}
+    rows=sorted((r for r in data.get('rows',[]) if not r.get('edited')),
+                key=lambda r:r['start'])
+    result={}
+    cursor=0
+    for w in sorted(data.get('words',[]),key=lambda w:w['start']):
+        p=w.get('probability')
+        if not isinstance(p,(int,float)) or not math.isfinite(p) or not 0<=p<threshold: continue
+        start,end=w['start'],w['end']
+        if end<start: continue
+        mid=(start+end)/2
+        while cursor<len(rows) and rows[cursor]['end']<mid: cursor+=1
+        if cursor==len(rows): break
+        r=rows[cursor]
+        if r['start']<=mid<=r['end'] and 'id' in r:
+            text=w.get('text','').strip()
+            if text:
+                items=result.setdefault(r['id'],[])
+                if len(items)<20: items.append(text)
+    return result
