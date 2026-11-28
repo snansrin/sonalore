@@ -19,12 +19,13 @@ from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, stamp
 from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, configure, create_root
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
+from .hardware import resolved_command
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
 from .interaction import hover_motion, system_motion_enabled
 from .workspace import read_workspace, write_workspace, SETTING_NAMES
-from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, recommended_model
+from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
 
@@ -59,7 +60,7 @@ class Studio:
         self.quality = tk.StringVar(value="Standart"); self.vocabulary = tk.StringVar()
         self.motion = tk.BooleanVar(value=system_motion_enabled())
         self.setting_hint = tk.StringVar(); self.queue_hint = tk.StringVar(value="Henüz kayıt eklenmedi")
-        self.model = tk.StringVar(value='small'); self.language = tk.StringVar(value='TÜRKÇE (TR)'); self.device = tk.StringVar(value='cpu')
+        self.model = tk.StringVar(value='auto'); self.language = tk.StringVar(value='TÜRKÇE (TR)'); self.device = tk.StringVar(value='cpu')
         self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(value=True); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
         self.cleanup = tk.BooleanVar()
         self.status = tk.StringVar(value='Hazır · kayıt ekleyin'); self.filter = tk.StringVar(); self.find = tk.StringVar()
@@ -135,7 +136,7 @@ class Studio:
         self.advanced = tk.Frame(opts, bg=PAPER)
         for i in range(3): self.advanced.columnconfigure(i, weight=1)
         advanced = self.advanced
-        for i, (label,var,values) in enumerate([('Transkript modeli',self.model,('tiny','base','small','medium','large-v3-turbo','large-v3')), ('Kayıt dili',self.language,tuple(LANGUAGES)), ('İşlemci',self.device,('cpu','cuda'))]):
+        for i, (label,var,values) in enumerate([('Transkript modeli',self.model,('auto','tiny','base','small','medium','large-v3-turbo','large-v3')), ('Kayıt dili',self.language,tuple(LANGUAGES)), ('İşlemci',self.device,('cpu','cuda'))]):
             tk.Label(advanced,text=label,bg=PAPER,fg=MUTED).grid(row=7,column=i,sticky='w',pady=(8,0))
             ttk.Combobox(advanced,textvariable=var,values=values,state='readonly',width=12).grid(row=8,column=i,sticky='ew',padx=(0,6))
         tk.Label(advanced,text='Transkript profili',bg=PAPER,fg=MUTED).grid(row=9,column=0,sticky='w',pady=(8,0))
@@ -153,7 +154,7 @@ class Studio:
         self.help_button = self.button(opts, 'Yardım (F1)', self.show_help)
         self.help_button.grid(row=0, column=2, sticky='e', pady=(0, 4))
         self.button(advanced, 'Konuşmacı kurulumu', self.setup).grid(row=4, column=0, sticky='w', pady=(4, 0))
-        self.button(advanced, 'Donanım önerisi', self.recommend).grid(row=4, column=1, sticky='w')
+        self.button(advanced, 'Akıllı model seçimi', self.recommend).grid(row=4, column=1, sticky='w')
         ttk.Checkbutton(advanced, text='Hafif ses temizleme', variable=self.cleanup).grid(row=4,column=2,sticky='w')
         tk.Label(advanced, text='Özel kelimeler / proje adları (isteğe bağlı)', bg=PAPER, fg=MUTED).grid(row=5,column=0,columnspan=3,sticky='w')
         ttk.Entry(advanced,textvariable=self.vocabulary).grid(row=6,column=0,columnspan=3,sticky='ew')
@@ -220,7 +221,7 @@ class Studio:
     def update_setting_hint(self):
         language=self.language.get().split(' (')[0]
         summary='Yerel AI' if self.llm.get().strip() else 'Alıntı notları'
-        self.setting_hint.set(f'{language}  ·  {self.quality.get()}  ·  {summary}')
+        self.setting_hint.set(f'{language}  ·  {self.quality.get()}  ·  {summary}' + ('  ·  Otomatik model' if self.model.get()=='auto' else ''))
 
     def update_queue_hint(self):
         count=len(self.paths)
@@ -674,7 +675,7 @@ class Studio:
         self.color_transcript()
 
     def recommend(self):
-        model,device,note=recommended_model(); self.model.set(model); self.device.set(device); messagebox.showinfo('Donanım önerisi',note)
+        self.model.set('auto'); self.save_workspace(); self.status.set('Akıllı seçim etkin · donanım ve indirilen modeller analizde kontrol edilecek.')
 
     def prepare_llm(self):
         if self.job: return
@@ -746,6 +747,10 @@ class Studio:
             try: kind, value = self.events.get_nowait()
             except queue.Empty: break
             if kind=='line':
+                if value.startswith('@hardware '):
+                    try: self.job_args=resolved_command(self.job_args,json.loads(value[10:]))
+                    except (TypeError,ValueError): pass
+                    continue
                 if value.startswith('@progress '):
                     _, pct, stage = value.strip().split(' ',2); self.status.set(stage)
                     if pct=='?': self.bar.configure(mode='indeterminate'); self.bar.start(12)
@@ -784,6 +789,7 @@ class Studio:
             self.status.set('GPU işlemi başarısız · CPU ile tekrar denenebilir')
             if messagebox.askyesno('GPU analizi tamamlanamadı', detail + '\n\nAynı dosyalar ve model ile CPU (int8) üzerinden tekrar denensin mi? CPU daha yavaş olabilir. Mevcut raporlar silinmez.', parent=self.root):
                 self.device.set('cpu')
+                if self.model.get()=='auto': self.model.set(retry[retry.index('--model')+1]); self.save_workspace()
                 self.spawn(retry, self.job_cwd, 'analysis')
         else:
             messagebox.showerror('İşlem tamamlanamadı', detail + ('\n\nCUDA seçili. GPU uyumsuzluğundan şüpheleniyorsanız CPU seçip yeniden deneyebilirsiniz.' if retry else '') + '\n\nAyrıntılar İşlem günlüğü sekmesinde.', parent=self.root)
