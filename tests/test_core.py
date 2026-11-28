@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 import wave
@@ -12,6 +13,29 @@ from sonalore.report import write_bundle
 from sonalore.review import verify_playback_source
 
 class Tests(unittest.TestCase):
+    def test_cancel_normalization_retains_previous_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cancel = root/'cancel'
+            target = root/'audio.wav'
+            target.write_bytes(b'original')
+
+            def wait_for_output(timeout=None):
+                if timeout is not None:
+                    cancel.touch()
+                    raise subprocess.TimeoutExpired('ffmpeg', timeout)
+                return None, b''
+
+            with patch.dict(os.environ, {'SONALORE_CANCEL_FILE': str(cancel)}), \
+                    patch('sonalore.core.subprocess.Popen') as popen:
+                process = popen.return_value.__enter__.return_value
+                process.communicate.side_effect = wait_for_output
+                with self.assertRaises(KeyboardInterrupt):
+                    normalize(root/'source.wav', target)
+                process.kill.assert_called_once()
+            self.assertEqual(target.read_bytes(), b'original')
+            self.assertFalse(list(root.glob('.normalize-*')))
+
     def test_replaced_recording_is_rejected_before_playback(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)/'recording.wav'

@@ -9,7 +9,7 @@ import tempfile
 import wave
 from pathlib import Path
 from importlib.metadata import version, PackageNotFoundError
-from .progress import stage
+from .progress import check_cancel, stage
 from .runtime import check_cuda
 from .speaker_setup import model_location
 from . import open_speakers
@@ -109,9 +109,30 @@ def normalize(source, target, cleanup=False):
     if cleanup:
         filters += ',' + SPEECH_FILTER
     args += ['-af', filters]
-    args += ['-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(target)]
-    subprocess.run(args, check=True, capture_output=True,
-                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.environ.get('SONALORE_WINDOWED') == '1' else 0)
+    target = Path(target)
+    check_cancel()
+    with tempfile.TemporaryDirectory(prefix='.normalize-', dir=target.parent) as directory:
+        staged = Path(directory)/'audio.wav'
+        args += ['-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(staged)]
+        flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.environ.get('SONALORE_WINDOWED') == '1' else 0
+        with subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                              creationflags=flags) as process:
+            try:
+                while True:
+                    check_cancel()
+                    try:
+                        _, stderr = process.communicate(timeout=.25)
+                    except subprocess.TimeoutExpired:
+                        continue
+                    break
+            except KeyboardInterrupt:
+                process.kill()
+                process.communicate()
+                raise
+            if process.returncode:
+                raise subprocess.CalledProcessError(process.returncode, args, stderr=stderr)
+        check_cancel()
+        os.replace(staged, target)
 
 
 def file_signature(path):

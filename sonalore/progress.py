@@ -3,9 +3,13 @@ import os
 from pathlib import Path
 
 
-def stage(message, percent=None):
+def check_cancel():
     cancel = os.environ.get('SONALORE_CANCEL_FILE')
     if cancel and Path(cancel).exists():
         raise KeyboardInterrupt('İptal istendi')
+
+
+def stage(message, percent=None):
+    check_cancel()
     if os.environ.get('SONALORE_PROGRESS') == '1':
         print(f'@progress {"?" if percent is None else percent} {message}', flush=True)
