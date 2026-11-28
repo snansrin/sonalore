@@ -8,11 +8,12 @@ from sonalore.ui_theme import APP_ICON
 class BrandAssetTests(unittest.TestCase):
     def test_multisize_quill_icon(self):
         raw=APP_ICON.read_bytes()
-        self.assertEqual(raw[:6],b'\0\0\1\0\4\0')
+        self.assertEqual(raw[:6],b'\0\0\1\0\t\0')
         self.assertEqual(raw,APP_ICON.with_name('SonaLore.ico').read_bytes())
         sizes=[]
-        for i in range(4):
+        for i in range(9):
             w,h,_,_,planes,bpp,length,offset=struct.unpack_from('<BBBBHHII',raw,6+16*i)
+            w,h=w or 256,h or 256
             self.assertEqual(w,h); self.assertEqual(planes,1)
             image=raw[offset:offset+length]
             self.assertEqual(len(image),length)
@@ -29,7 +30,7 @@ class BrandAssetTests(unittest.TestCase):
                     self.assertEqual(zlib.crc32(image[pos+4:end]),struct.unpack_from('>I',image,end)[0])
                     pos=end+4
                 self.assertEqual(pos,len(image))
-        self.assertEqual(sizes,[16,32,64,128])
+        self.assertEqual(sizes,[16,24,32,40,48,64,96,128,256])
 
     def test_sidebar_brand_is_32px_png(self):
         from importlib.resources import files

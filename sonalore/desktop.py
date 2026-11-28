@@ -18,7 +18,7 @@ from .archive import archive_title, move_to_trash, report_index, restore, set_ti
 from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, stamp, template_report
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, read_glossary, remember_glossary
-from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, configure, create_root
+from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, configure, create_root, refresh_windows_shortcut
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
@@ -31,7 +31,7 @@ from .motion_buttons import MotionButtons
 from .isolation import environment as isolation_python,ready as isolation_ready,interval as isolation_interval
 from .memory_window import open_memory
 from .record_window import open_recorder
-from .workspace import read_workspace, valid_paths, write_workspace, SETTING_NAMES
+from .workspace import read_vocabulary_profiles, read_workspace, save_vocabulary_profile, valid_paths, write_workspace, SETTING_NAMES
 from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
@@ -188,7 +188,9 @@ class Studio:
         self.button(advanced, 'Akıllı model seçimi', self.recommend).grid(row=4, column=1, sticky='w')
         ttk.Checkbutton(advanced, text='Akıllı ses temizleme', variable=self.cleanup).grid(row=4,column=2,sticky='w')
         tk.Label(advanced, text='Özel kelimeler / proje adları (isteğe bağlı)', bg=PAPER, fg=MUTED).grid(row=5,column=0,columnspan=3,sticky='w')
-        ttk.Entry(advanced,textvariable=self.vocabulary).grid(row=6,column=0,columnspan=3,sticky='ew')
+        ttk.Entry(advanced,textvariable=self.vocabulary).grid(row=6,column=0,columnspan=2,sticky='ew',padx=(0,6))
+        self.vocabulary_button = self.button(advanced, 'Terim profilleri', self.open_vocabulary_profiles)
+        self.vocabulary_button.grid(row=6,column=2,sticky='ew')
         status_panel=tk.Frame(self.analysis_area,bg=WHITE,padx=10,pady=5,highlightbackground=LINE,highlightthickness=1)
         status_panel.pack(fill='x',pady=(4,12))
         status_row=tk.Frame(status_panel,bg=WHITE); status_row.pack(fill='x')
@@ -373,6 +375,69 @@ class Studio:
             w.insert('end', title+'\n', 'heading'); w.insert('end', detail+'\n\n')
         w.configure(state='disabled'); window.bind('<Escape>', lambda _: window.destroy()); w.focus_set()
         return window
+
+    def open_vocabulary_profiles(self):
+        try:
+            profiles = read_vocabulary_profiles(self.home)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('Terim profilleri', str(exc), parent=self.root)
+            return None
+        win = tk.Toplevel(self.root)
+        win.title('Terim profilleri')
+        win.transient(self.root)
+        frame = ttk.Frame(win, padding=15)
+        frame.pack(fill='both', expand=True)
+        ttk.Label(frame, text='Proje adı').pack(anchor='w')
+        names = ttk.Combobox(frame, values=tuple(sorted(profiles)), width=36)
+        names.pack(fill='x', pady=(2,10))
+        ttk.Label(frame, text='Özel adlar ve teknik terimler').pack(anchor='w')
+        terms = tk.Text(frame, width=36, height=6, wrap='word')
+        terms.pack(fill='both', expand=True, pady=(2,5))
+        terms.insert('1.0', self.vocabulary.get())
+        ttk.Label(frame, text='Bir terimi her satıra yazın veya virgülle ayırın.').pack(anchor='w')
+        notice = tk.StringVar(master=win)
+        ttk.Label(frame, textvariable=notice, wraplength=340).pack(anchor='w', pady=(3,4))
+
+        def load_terms(_=None):
+            terms.delete('1.0', 'end')
+            terms.insert('1.0', profiles.get(names.get(), ''))
+            notice.set('')
+
+        def save_profile():
+            nonlocal profiles
+            name = names.get().strip()
+            try:
+                profiles = save_vocabulary_profile(self.home, name, terms.get('1.0','end-1c'))
+            except (ValueError, OSError) as exc:
+                notice.set(str(exc))
+                return
+            names.configure(values=tuple(sorted(profiles)))
+            names.set(name)
+            load_terms()
+            notice.set('Profil kaydedildi.')
+
+        def use_profile():
+            name = names.get().strip()
+            if name not in profiles:
+                notice.set('Önce kaydedilmiş bir profil seçin.')
+                return
+            if terms.get('1.0','end-1c').strip() != profiles[name]:
+                notice.set('Değişiklikleri önce kaydedin.')
+                return
+            self.vocabulary.set(profiles[name])
+            if self.save_workspace():
+                self.status.set(f'Terim profili etkin · {name}')
+            win.destroy()
+
+        names.bind('<<ComboboxSelected>>', load_terms)
+        footer = ttk.Frame(frame)
+        footer.pack(fill='x')
+        ttk.Button(footer, text='Kaydet', command=save_profile).pack(side='left')
+        ttk.Button(footer, text='Analizde kullan', command=use_profile).pack(side='right')
+        win.bind('<Escape>', lambda _: win.destroy())
+        win.grab_set()
+        names.focus_set()
+        return win
 
     def copy_text(self):
         w = list(self.views.values())[self.tabs.index('current')]
@@ -1122,5 +1187,6 @@ def main():
     try: Studio(root, private_home())
     except (OSError, ValueError) as exc: messagebox.showerror('SonaLore',str(exc)); root.destroy(); return 1
     if os.environ.get("SONALORE_WINDOWED") == "1":
+        refresh_windows_shortcut()
         print("@desktop-ready", flush=True)
     root.mainloop(); return 0

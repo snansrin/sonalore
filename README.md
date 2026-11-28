@@ -2,6 +2,11 @@
 
 Yerel ses ve video transkripsiyonu, masaüstünde kayıt inceleme ve çevrimdışı HTML raporları.
 
+## Studio 0.3.7
+
+- Windows masaüstü simgesinin küçük boyutlarında altın tüy ve ses çizgisi daha belirgin. Açık lavanta arka planı ve şeffaf köşeler korunur.
+- **Ayarlar → Terim profilleri** altında proje bazında özel ad ve terim listeleri saklanabilir. **Analizde kullan** seçilen listeyi konuşma tanıma ipucu olarak uygular.
+
 ## Studio 0.3.6
 
 - Her dosya kendi sonucuyla işlenir. Raporu tamamlananlar arşive geçer. Kayıp, okunamayan veya işlenemeyen dosyalar kuyrukta **Hata** etiketiyle kalır.

@@ -10,6 +10,7 @@ LANGUAGES = {
 QUALITIES = {'Hızlı': 'fast', 'Standart': 'standard', 'Hassas': 'precision'}
 
 GUIDE = (
+    ('Terim profilleri', 'Ayarlar → Terim profilleri bölümünde projeye özel ad ve terim listesi kaydet. Analizde kullan ile seçili liste konuşma tanıma modeline ipucu olarak verilir.'),
     ('İşlem kuyruğu', 'Bir dosya hata verirse diğer kayıtlar işlenmeye devam eder. Hata etiketli öğeyi seçip Yeniden dene’ye bas. Analizi iptal edersen tamamlanmış rapor arşivde, bekleyen öğeler kuyrukta kalır.'),
     ('Bağlama duyarlı çeviri', 'Tek kayıt seç, Diğer işlemler → Kaydı çevir. Hedef dili, konuyu ve özel terimleri gir. Dil çifti sözlüğü cihazda saklanır. Yerel Ollama modeli her kaynak satırını yakın konuşma bağlamıyla çevirir. Orijinal korunur; ayrı iki sütunlu raporda terim ve sayı uyarıları görülür. Bu ilk sürüm gerçek çeviri kalite ölçümü gerektirir.'),
     ('Otomatik konuşmacı modeli', 'Ayarlar → Konuşmacı kurulumu. İlk kurulum açık ONNX modellerini ve çalışma paketini indirir. Hesap, abonelik veya erişim anahtarı gerekmez. Sonraki analizler çevrimdışı CPU üzerinde anonim konuşmacı etiketleri üretir; isimleri kullanıcı belirler.'),

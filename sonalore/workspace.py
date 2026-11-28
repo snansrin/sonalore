@@ -15,6 +15,31 @@ TEXT = ('vocabulary','llm')
 SETTING_NAMES = (*ENUMS,*FLAGS,*TEXT)
 
 
+def read_vocabulary_profiles(home):
+    path = Path(home)/'vocabulary-profiles.json'
+    try:
+        profiles = load(path)
+    except FileNotFoundError:
+        return {}
+    if not isinstance(profiles, dict) or any(not isinstance(value, str) for value in profiles.values()):
+        raise ValueError('Terim profilleri okunamadı.')
+    return profiles
+
+
+def save_vocabulary_profile(home, name, terms):
+    name = name.strip()
+    if not name or len(name)>60 or not name.isprintable():
+        raise ValueError('Profil adı tek satırda 1–60 karakter olmalı.')
+    terms = ', '.join(dict.fromkeys(term.strip() for term in terms.replace('\r', '\n').replace('\n', ',').split(',')
+                                    if term.strip()))
+    if not terms or len(terms)>4000 or not terms.isprintable():
+        raise ValueError('Terimleri virgül veya satır sonuyla ayırın. En fazla 4000 karakter girin.')
+    profiles = read_vocabulary_profiles(home)
+    profiles[name] = terms
+    save(Path(home)/'vocabulary-profiles.json', profiles)
+    return profiles
+
+
 def valid_settings(data):
     if not isinstance(data,dict): return {}
     result = {}

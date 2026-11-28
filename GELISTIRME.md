@@ -24,7 +24,8 @@
 | 0.3.4 kalite paneli | Referans TXT ile yerel WER/CER ölçümü, ilk ve düzeltilmiş metni ayrı karşılaştırma, ASR süre ve önbellek kaydı. | Sentetik kesin sonuç testleri ve masaüstü açılış testi. Gerçek ölçüm için bağımsız referans gereklidir. |
 | Türkçe başlangıç ölçümü | İzinli ve yerelde saklanan 12–20 kayıtta sessiz konuşma, gürültü, örtüşme ve alan terimleri için referans metin ve konuşmacı aralıkları hazırla. | Aynı donanımda 0.3.3 için kelime hata oranı, konuşmacı ayrım hatası ve işlem süresi kaydedilir. İlk model yüklemesi ile önbellek süresi ayrı raporlanır. |
 | 0.3.6 | Kalıcı kuyrukta dosya başına sonuç ve seçili öğeleri yeniden deneme. | Klasörde bir dosya hata verirse diğer geçerli dosyalar işlenir. Tamamlananlar arşivde kalır. İptal ve yeniden açılışta bekleyen öğeler kalır. |
-| Sonraki altyapı | İsteğe bağlı klasör izleme. Proje bazlı sözlük ve önizlemeli düzeltmeler. | Dosya kopyalanırken işleme başlanmaz. Terim düzeltmesi kaynak metni ve zaman damgasını korur. |
+| 0.3.7 | Windows simgesinde boyuta özel görüntüler ve yerel proje terim profilleri. | Windows kısayolu yeni simgeyi kullanır. Kaydedilen profil yeni analiz komutundaki kelime ipuçlarına aktarılır. |
+| Sonraki altyapı | İsteğe bağlı klasör izleme ve önizlemeli terim düzeltmeleri. | Dosya kopyalanırken işleme başlanmaz. Onaylanan terim düzeltmesi kaynak metni ve zaman damgasını korur. |
 | 0.4.0 | Aynı kayıt için sürümlü toplantı, görüşme ve ders raporları. Görev alanlarını düzenleme. Word, PDF, görev CSV’si ve seçili ses klibi aktarımı. | Yeniden üretim eski rapor ve onaylı görevleri korur. Aktarım önizlemesinde içerik seçilebilir ve alanlar ile zaman damgaları dosyada doğrulanır. |
 | 0.4.x | Windows’ta yerel mikrofon kaydı. Seçili kayıtlar arasında arama ve kaynaklı soru-cevap. | Kayıt kullanıcı işlemiyle başlar ve sonlanır, sonuç yerel dosyada açılır. Her cevap doğru kayda ve zaman aralığına gider. Çöp kutusu aramaya dahil edilmez. |
 
