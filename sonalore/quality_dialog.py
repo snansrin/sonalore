@@ -27,6 +27,9 @@ def quality_dialog(app, data):
         ttk.Label(frame,text=text,wraplength=540).pack(anchor='w')
     else:
         ttk.Label(frame,text='Bu eski kayıtta süre ölçümü yok. Yeni analizlerde otomatik kaydedilir.',wraplength=540).pack(anchor='w')
+    review=data.get('review_metrics')
+    if isinstance(review,dict):
+        ttk.Label(frame,text=f"İkinci analiz: {review['attempted']} bölüm · {review['suggestions']} öneri · {review['seconds']:.2f} sn",wraplength=540).pack(anchor='w')
     audio=data.get('audio_quality')
     if isinstance(audio,dict):
         result='Hafif temizlik uygulandı' if audio.get('profile')=='mild' else 'Orijinal ses korundu'
