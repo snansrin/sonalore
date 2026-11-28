@@ -29,6 +29,39 @@ class DesktopTests(unittest.TestCase):
         self.assertIn('--speaker-tracks', args)
         self.assertIn('qwen2.5:7b', args)
         self.assertNotIn('--speaker-tracks', command([p], 'small', 'tr', 'cpu', tracks=True))
+    def test_display_language_codes(self):
+        from sonalore.help_guide import LANGUAGES, QUALITIES
+        for label, code in LANGUAGES.items():
+            self.assertEqual(label, label.upper())
+            for quality, expected in QUALITIES.items():
+                args = command(['test.wav'], 'small', label, 'cpu', quality=quality)
+                self.assertEqual(args[args.index('--language')+1], code)
+                self.assertEqual(args[args.index('--quality')+1], expected)
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_help_window(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        with tempfile.TemporaryDirectory() as d:
+            root = create_root()
+            try:
+                app = Studio(root, Path(d)); root.update()
+                self.assertEqual(app.language.get(), 'TÜRKÇE (TR)')
+                self.assertEqual(app.quality.get(), 'Hassas')
+                app.help_button.invoke(); root.update()
+                window = app.help_window
+                self.assertTrue(window.winfo_ismapped())
+                self.assertIs(app.show_help(), window)
+                body = app.help_text.get('1.0', 'end')
+                for term in ('Ollama', 'Konuşmacı kurulumu', 'Çevrimdışı ASR', 'CUDA', 'Özel kelimeler', 'Standart'):
+                    self.assertIn(term, body)
+                self.assertEqual(app.help_text.cget('state'), 'disabled')
+                window.destroy(); root.update()
+                app.toggle_theme(); app.show_help(); root.update()
+                self.assertEqual(app.help_text.cget('bg'), '#17212b')
+                self.assertIsNone(app.job)
+            finally: root.destroy()
+
     def test_index(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d); p = root/'reports'/'test'; p.mkdir(parents=True)
