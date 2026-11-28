@@ -106,7 +106,7 @@ class RuntimeTests(unittest.TestCase):
             r = subprocess.run(['powershell.exe', '-NoProfile', '-Command', '$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:SONALORE_TEST_LINK); $s.TargetPath; $s.Arguments; $s.IconLocation'], env=env, capture_output=True, text=True, errors='replace', timeout=20, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
             self.assertIn('wscript.exe', r.stdout.lower())
             self.assertIn('SonaLore.vbs', r.stdout)
-            self.assertIn('SonaLore-quill.ico', r.stdout)
+            self.assertIn('SonaLore-quill-v2.ico', r.stdout)
 
     @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
     def test_gui_failure_and_retry(self):
