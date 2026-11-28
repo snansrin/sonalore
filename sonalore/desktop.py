@@ -38,7 +38,7 @@ TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript':
 
 
 def command(paths, model, language, device, llm='', diarize=False, tracks=False, offline=False,
-            quality='standard', vocabulary='', *, cleanup=False, auto_diarize=False, adaptive_cleanup=False):
+            quality='standard', vocabulary='', *, cleanup=False, auto_diarize=False, adaptive_cleanup=False, speakers=None):
     language = LANGUAGES.get(language, language)
     quality = QUALITIES.get(quality, quality)
     args = [sys.executable, '-u', '-m', 'sonalore', 'run', *map(str, paths), '--model', model, '--language', language, '--device', device, '--compute-type', 'float16' if device == 'cuda' else 'int8']
@@ -48,6 +48,7 @@ def command(paths, model, language, device, llm='', diarize=False, tracks=False,
     if diarize: args += ['--diarize']
     elif auto_diarize: args += ['--auto-diarize']
     if tracks and diarize: args += ['--speaker-tracks']
+    if speakers is not None and (diarize or auto_diarize): args += ['--speakers',str(speakers)]
     if offline: args += ['--offline']
     if adaptive_cleanup: args += ['--adaptive-cleanup']
     elif cleanup: args += ['--cleanup']
@@ -77,6 +78,7 @@ class Studio:
         self.model = tk.StringVar(value='auto'); self.language = tk.StringVar(value='TÜRKÇE (TR)'); self.device = tk.StringVar(value='cpu')
         self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(value=True); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
         self.cleanup = tk.BooleanVar(value=True)
+        self.speaker_count=tk.StringVar(value='Otomatik')
         self.status = tk.StringVar(value='Hazır · kayıt ekleyin'); self.filter = tk.StringVar(); self.find = tk.StringVar()
         self.family = configure(root)
         self.motion_buttons = MotionButtons(root,self.family,lambda:self.motion.get())
@@ -162,6 +164,8 @@ class Studio:
         tk.Label(advanced,text='Transkript profili',bg=PAPER,fg=MUTED).grid(row=9,column=0,sticky='w',pady=(8,0))
         ttk.Combobox(advanced,textvariable=self.quality,values=tuple(QUALITIES),state='readonly',width=12).grid(row=10,column=0,sticky='ew',padx=(0,6))
         ttk.Checkbutton(advanced,text='Hafif arayüz animasyonları',variable=self.motion).grid(row=10,column=1,columnspan=2,sticky='w')
+        tk.Label(advanced,text='Konuşmacı sayısı (isteğe bağlı)',bg=PAPER,fg=MUTED).grid(row=11,column=0,columnspan=2,sticky='w',pady=(5,0))
+        ttk.Combobox(advanced,textvariable=self.speaker_count,values=('Otomatik',*map(str,range(1,13))),state='readonly',width=10).grid(row=11,column=2,sticky='ew',pady=(5,0))
         tk.Label(advanced, text='Yerel Ollama modeli (boş = alıntı modu)', bg=PAPER, fg=MUTED).grid(row=0, column=0, columnspan=3, sticky='w')
         ttk.Entry(advanced, textvariable=self.llm).grid(row=1, column=0, columnspan=2, sticky='ew', padx=(0, 12), pady=(2, 8))
         self.button(advanced, 'Özet modeli hazırla', self.prepare_llm, light=True).grid(row=1, column=2, sticky='ew', pady=(2,8))
@@ -248,6 +252,7 @@ class Studio:
         completed = set(self.active_paths)
         self.paths[:] = [p for p in self.paths if p not in completed]
         self.active_paths = ()
+        self.speaker_count.set('Otomatik')
         self.files.delete(0,'end')
         for path in self.paths: self.files.insert('end',path.name)
         self.update_queue_hint()
@@ -890,6 +895,7 @@ class Studio:
         if self.job: return
         if not self.paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
         tracks = self.tracks.get()
+        count=int(self.speaker_count.get()) if self.diarize.get() and self.speaker_count.get().isdigit() else None
         if tracks and not self.diarize.get():
             messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için otomatik konuşmacı ayrımı açık olmalı.')
             return
@@ -898,17 +904,17 @@ class Studio:
             messagebox.showinfo('Kayıt bulunamadı','Kuyruktaki taşınmış veya silinmiş öğeleri kaldırıp tekrar deneyin:\n'+ '\n'.join(missing[:8]),parent=self.root)
             return
         if self.diarize.get() and not open_speakers.ready(self.home):
-            if not self.speaker_setup_deferred or tracks:
+            if not self.speaker_setup_deferred or tracks or count:
                 if not self.offline.get() and messagebox.askyesno('Otomatik konuşmacı ayrımı','Konuşmacıları otomatik ayırmak için yerel modeli bir kez hazırlayalım mı? Hesap veya abonelik gerekmez. Hazırlanınca bu analiz otomatik başlar. Hayır: konuşmacısız metin oluştur.',parent=self.root):
                     self.begin_speaker_setup(resume=True); return
                 self.speaker_setup_deferred=True
-            if tracks:
-                messagebox.showinfo('Ayrı sesler','Önce Konuşmacılar düğmesinden modeli hazırla; dosyaların kuyrukta kalıyor.',parent=self.root); return
+            if tracks or count:
+                messagebox.showinfo('Konuşmacılar','Önce Konuşmacılar düğmesinden modeli hazırla; dosyaların kuyrukta kalıyor.',parent=self.root); return
         self.active_paths = tuple(self.paths)
         self.save_workspace()
         self.spawn(command(self.active_paths, self.model.get(), self.language.get(), self.device.get(),
                            self.llm.get(), tracks, tracks, self.offline.get(), self.quality.get(),
-                           self.vocabulary.get(), adaptive_cleanup=self.cleanup.get(), auto_diarize=self.diarize.get()),
+                           self.vocabulary.get(), adaptive_cleanup=self.cleanup.get(), auto_diarize=self.diarize.get(),speakers=count),
                    cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
