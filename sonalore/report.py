@@ -1,4 +1,5 @@
 import html
+from collections import Counter
 from .core import write, save
 from .summary import FIELDS
 
@@ -32,7 +33,8 @@ def render(directory, title, rows, notes, mode, overview):
         suffix = ''
         if 'owner' in n:
             suffix = f" | Sorumlu: {md(n['owner'] or 'belirtilmedi')} | Tarih: {md(n['due'] or 'belirtilmedi')}"
-        return f"- **{md(n['title'])}:** {md(n['text'])}{suffix} ({md(refs)})"
+        speakers = ', '.join(dict.fromkeys(source[i]['speaker'] for i in n['refs'] if i in source))
+        return f"- **{md(n['title'])}:** {md(n['text'])}{suffix} | Konuşan: {md(speakers)} ({md(refs)})"
     warning = 'Otomatik alıntı / anahtar kelime adayları; doğrulanmış karar veya görev değildir.' if mode=='extractive' else 'AI notları hatalı olabilir; referansları transkript ile doğrulayın.'
     lines = [f'# {md(title)}', '', warning, '', '## Tek bakışta', '']
     for f in FIELDS[:-1]:
@@ -43,15 +45,25 @@ def render(directory, title, rows, notes, mode, overview):
         full.extend([f'## {LABELS[f]}', *[item(n) for n in notes[f]], *(['- Belirlenmedi.'] if not notes[f] else []), ''])
     write(directory/'summary.md', '\n'.join(full))
     save(directory/'notes.json', dict(mode=mode, sections=notes))
-    # Standalone safe offline HTML, no scripts or external content.
+    # Standalone safe offline HTML, no scripts, network requests or remote fonts.
     esc = html.escape
+    counts = Counter(r['speaker'] for r in rows)
+    palette = ['#2257a7','#08746a','#9b4b12','#8152a2','#9e3457','#4b6475']
+    colors = {name:palette[i%len(palette)] for i,name in enumerate(counts)}
+    def speaker_badges(names):
+        return ' '.join(f'<span class="speaker" style="--speaker:{colors[name]}">{esc(name)}</span>' for name in dict.fromkeys(names))
     sections = []
     for f in FIELDS:
         cards = []
         for n in notes[f]:
-            refs = ' '.join(f'<a href="#{esc(i,quote=True)}">{esc(i)} · {stamp(source[i]["start"])}</a>' for i in n['refs'] if i in source)
-            meta = f'<small>Sorumlu: {esc(n.get("owner") or "belirtilmedi")} · Tarih: {esc(n.get("due") or "belirtilmedi")}</small>' if f=='actions' else ''
-            cards.append(f'<article><b>{esc(n["title"])}</b><p>{esc(n["text"])}</p>{meta}<div>{refs}</div></article>')
-        sections.append(f'<details {"open" if f!="details" else ""}><summary>{LABELS[f]} · {len(cards)}</summary>{"".join(cards) or "<p>Belirlenmedi.</p>"}</details>')
-    transcript_rows = ''.join(f'<p id="{esc(r["id"],quote=True)}"><small>{esc(r["id"])} · {stamp(r["start"])} · {esc(r["speaker"])}</small><br>{esc(r["text"])}</p>' for r in rows)
-    write(directory/'report.html', f'''<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>{esc(title)}</title><style>body{{font:16px/1.6 system-ui;max-width:960px;margin:auto;padding:24px;background:#f5f6fa;color:#172033}}h1{{letter-spacing:-.04em}}details,article{{background:white;border:1px solid #e0e4ee;border-radius:12px;padding:16px;margin:12px 0}}summary{{font-weight:700;cursor:pointer}}small{{color:#52617a}}a{{color:#145da0;margin-right:10px}}:target{{background:#fff0ab}}</style><h1>{esc(title)}</h1><p>{esc(warning)}</p><nav><a href="overview.md">Tek bakışta</a><a href="summary.md">Tam özet</a><a href="transcript.txt">Transkript</a></nav>{''.join(sections)}<h2>Kaynak transkript</h2>{transcript_rows}</html>''')
+            refs = ' '.join(f'<a class="source" href="#{esc(i,quote=True)}">{esc(i)} · {stamp(source[i]["start"])[:8]}</a>' for i in n['refs'] if i in source)
+            meta = f'<div class="meta">Sorumlu: {esc(n.get("owner") or "Belirtilmedi")} · Tarih: {esc(n.get("due") or "Belirtilmedi")}</div>' if f=='actions' else ''
+            people = speaker_badges(source[i]['speaker'] for i in n['refs'] if i in source)
+            cards.append(f'<article><h3>{esc(n["title"])}</h3><p>{esc(n["text"])}</p>{meta}<div>{people}</div><footer>{refs}</footer></article>')
+        sections.append(f'<section id="section-{f}"><div class="sectionhead"><h2>{LABELS[f]}</h2><span>{len(cards)} not</span></div><div class="cards">{"".join(cards) or "<p class=empty>Belirlenmedi.</p>"}</div></section>')
+    transcript_rows = ''.join(f'<article class="utterance" id="{esc(r["id"],quote=True)}"><div class="meta">{esc(r["id"])} · {stamp(r["start"])} {speaker_badges([r["speaker"]])} {"<span class=review>Dinleyerek kontrol edin</span>" if isinstance(r.get("confidence"),(int,float)) and r["confidence"]<.65 else ""}</div><p>{esc(r["text"])}</p></article>' for r in rows)
+    duration = max((r['end'] for r in rows), default=0)
+    metrics = ''.join(f'<a class="metric" href="#section-{f}"><strong>{len(notes[f])}</strong><span>{LABELS[f]}</span></a>' for f in ('topics','projects','decisions','actions'))
+    nav = ''.join(f'<a href="#section-{f}">{LABELS[f]}</a>' for f in FIELDS)
+    css = """*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f4f6f9;color:#17212b;font:16px/1.65 system-ui,sans-serif}main{max-width:1140px;margin:auto;padding:36px 24px 80px}.hero{background:#fff;border:1px solid #dce3eb;border-top:5px solid #245db6;border-radius:12px;padding:28px}.brand{font-size:12px;letter-spacing:.14em;font-weight:750;color:#245db6}h1{font-size:clamp(26px,4vw,40px);line-height:1.2;letter-spacing:-.035em;margin:12px 0}h2{font-size:23px;letter-spacing:-.02em;margin:0}h3{font-size:16px;margin:0 0 6px}p{margin:6px 0 12px;overflow-wrap:anywhere;white-space:pre-wrap}.meta,.warning{color:#53616e;font-size:13px}.warning{border-left:3px solid #bc7920;padding-left:12px;margin-top:18px}.metrics,.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}.metrics{margin:18px 0}.metric,article{background:#fff;border:1px solid #dce3eb;border-radius:10px;padding:18px}.metric{text-decoration:none;color:inherit}.metric strong{font-size:30px;display:block;color:#245db6;line-height:1.1}.metric span{font-size:13px;font-weight:650}nav{display:flex;gap:10px 18px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #dce3eb}a{color:#2257a7;text-underline-offset:3px}nav a{font-size:13px}section{margin-top:30px;scroll-margin-top:12px}.sectionhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.sectionhead span{color:#53616e;font-size:13px}footer{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}.source{font-size:12px;background:#edf3fa;padding:3px 8px;border-radius:5px;text-decoration:none}.speaker{font-size:12px;font-weight:650;color:var(--speaker);border-left:3px solid var(--speaker);padding:2px 8px;display:inline-block;margin:3px 4px 3px 0;background:#f4f6f9}.utterance{margin:8px 0;border-radius:6px}.review{font-size:12px;color:#92520c}.empty{color:#53616e}:target{outline:2px solid #245db6;outline-offset:3px}#section-details .cards{grid-template-columns:1fr}@media print{body{background:white}main{padding:0}article{break-inside:avoid}nav{display:none}}"""
+    write(directory/'report.html', f'<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>{esc(title)}</title><style>{css}</style><main><header class="hero"><div class="brand">SONALORE / KAYIT RAPORU</div><h1>{esc(title)}</h1><div class="meta">{stamp(duration)[:8]} · {len(rows)} konuşma bölümü · {len(counts)} konuşmacı etiketi · {"Yerel AI" if mode=="ollama" else "Alıntı modu"}</div><div>{speaker_badges(counts)}</div><p class="warning">{esc(warning)}</p></header><div class="metrics">{metrics}</div><nav>{nav}<a href="#transcript">Transkript</a></nav>{"".join(sections)}<section id="transcript"><h2>Kaynak transkript</h2>{transcript_rows}</section></main></html>')

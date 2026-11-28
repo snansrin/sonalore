@@ -13,10 +13,11 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 import webbrowser
 
-from .core import MEDIA, package
+from .core import MEDIA, package, load, save
 from .report import stamp
 from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, configure, create_root
 from .privacy import private_home, local_model_name
+from .review import playback_command, evidence_search, task_id, task_states, set_task, recommended_model
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
 
@@ -29,8 +30,10 @@ def report_index(home):
     return sorted({p.parent for root in roots for p in root.glob('*/report.html')}, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
-def command(paths, model, language, device, llm='', diarize=False, tracks=False, offline=False):
+def command(paths, model, language, device, llm='', diarize=False, tracks=False, offline=False, quality='standard', vocabulary=''):
     args = [sys.executable, '-u', '-m', 'sonalore', 'run', *map(str, paths), '--model', model, '--language', language, '--device', device, '--compute-type', 'float16' if device == 'cuda' else 'int8']
+    args += ['--quality', quality]
+    if vocabulary.strip(): args += ['--vocabulary', vocabulary.strip()]
     if llm.strip(): args += ['--llm', llm.strip()]
     if diarize: args += ['--diarize']
     if tracks and diarize: args += ['--speaker-tracks']
@@ -43,6 +46,9 @@ class Studio:
         self.root, self.home = root, home
         self.paths, self.reports, self.events = [], [], queue.Queue()
         self.job = None
+        self.player = None
+        self.dark = False
+        self.quality = tk.StringVar(value="precision"); self.vocabulary = tk.StringVar()
         self.model = tk.StringVar(value='small'); self.language = tk.StringVar(value='tr'); self.device = tk.StringVar(value='cpu')
         self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
         self.status = tk.StringVar(value='Hazır · kayıt ekleyin'); self.filter = tk.StringVar(); self.find = tk.StringVar()
@@ -73,6 +79,7 @@ class Studio:
         tk.Label(side, text='Kayıt arşivi', bg=WHITE, fg=INK, font=(self.family, 12, 'bold')).pack(anchor='w', padx=20, pady=(0, 6))
         ttk.Entry(side, textvariable=self.filter).pack(fill='x', padx=20)
         tk.Label(side, text='YEREL DEPOLAMA', bg=WHITE, fg=MUTED, font=(self.family, 9, 'bold')).pack(side='bottom', anchor='w', padx=20, pady=(4, 14))
+        self.button(side, 'Tema değiştir', self.toggle_theme).pack(side='bottom', fill='x', padx=20, pady=4)
         self.button(side, 'Arşivi yenile', self.refresh).pack(side='bottom', fill='x', padx=20, pady=4)
         self.archive = tk.Listbox(side, bg=WHITE, fg=INK, selectbackground=SELECT, selectforeground=INK, relief='flat', highlightthickness=1, highlightbackground=LINE, highlightcolor=TEAL, exportselection=False)
         self.archive.pack(fill='both', expand=True, padx=20, pady=6)
@@ -96,7 +103,11 @@ class Studio:
         self.advanced_visible = False
         self.advanced_button = self.button(opts, 'Gelişmiş ayarlar +', self.toggle_advanced)
         self.advanced_button.grid(row=2, column=0, columnspan=3, sticky='w', pady=(0, 4))
-        self.button(advanced, 'Konuşmacı kurulumu', self.setup).grid(row=4, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        self.button(advanced, 'Konuşmacı kurulumu', self.setup).grid(row=4, column=0, sticky='w', pady=(4, 0))
+        self.button(advanced, 'Donanım önerisi', self.recommend).grid(row=4, column=1, sticky='w')
+        ttk.Combobox(advanced, textvariable=self.quality, values=('precision','standard'), state='readonly', width=12).grid(row=4,column=2,sticky='ew')
+        tk.Label(advanced, text='Özel kelimeler / proje adları (isteğe bağlı)', bg=PAPER, fg=MUTED).grid(row=5,column=0,columnspan=3,sticky='w')
+        ttk.Entry(advanced,textvariable=self.vocabulary).grid(row=6,column=0,columnspan=3,sticky='ew')
         controls = tk.Frame(body, bg=PAPER); controls.pack(fill='x', pady=8)
         self.start_button = self.button(controls, 'Analizi başlat', self.start, primary=True); self.start_button.pack(side='left')
         self.cancel_button = self.button(controls, 'İptal iste', self.cancel, light=True); self.cancel_button.pack(side='left', padx=8); self.cancel_button.configure(state='disabled')
@@ -105,6 +116,9 @@ class Studio:
         top = tk.Frame(body, bg=PAPER); top.pack(fill='x')
         self.title = tk.StringVar(value='Kayıt ayrıntıları'); tk.Label(top, textvariable=self.title, bg=PAPER, fg=INK, font=(self.family, 13, 'bold'), anchor='w').pack(side='left', fill='x', expand=True)
         self.button(top, 'HTML raporu', self.open_report, light=True).pack(side='right'); self.button(top, 'Klasör', self.open_folder, light=True).pack(side='right', padx=4)
+        review = tk.Frame(body,bg=PAPER); review.pack(fill='x',pady=(5,0))
+        for text, fn in [('Konuşmacılar',self.speaker_dialog),('Dinle / zaman çizelgesi',self.timeline),('Görevler',self.tasks),('Kayda sor',self.ask_recording)]:
+            self.button(review,text,fn).pack(side='left',padx=(0,4))
         search = tk.Frame(body, bg=PAPER); search.pack(fill='x', pady=(6, 8)); self.search_entry = ttk.Entry(search, textvariable=self.find); self.search_entry.pack(side='left', fill='x', expand=True); self.search_entry.bind('<Return>', lambda _: self.search_text()); self.button(search, 'Bul', self.search_text).pack(side='right', padx=(5,0)); self.button(search, 'Metni kopyala', self.copy_text).pack(side='right', padx=(5,0))
         self.tabs = ttk.Notebook(body); self.tabs.pack(fill='both', expand=True)
         self.views = {}
@@ -171,6 +185,7 @@ class Studio:
                     value = '\n'.join(f'[{stamp(r["start"])}] {r["speaker"]}: {r["text"]}' for r in json.loads(value)['rows'])
                 self.replace(name, value)
             except (OSError, ValueError, KeyError): self.replace(name, 'Bu raporda bu görünüm bulunmuyor.')
+        self.color_transcript()
         self.tabs.select(0)
     def open_report(self):
         if self.selected: webbrowser.open((self.selected/'report.html').resolve().as_uri())
@@ -185,6 +200,166 @@ class Studio:
         while (hit := w.search(query, pos, stopindex='end', nocase=True)):
             pos = f'{hit}+{len(query)}c'; w.tag_add('match',hit,pos); first = first or hit
         if first: w.see(first)
+    def selected_data(self):
+        if not self.selected:
+            messagebox.showinfo('Kayıt', 'Önce arşivden bir kayıt seçin.'); return None
+        try:
+            return load(self.selected/'transcript.json')
+        except (OSError, ValueError):
+            messagebox.showinfo('Kayıt', 'Bu işlem için toplu rapor yerine tek bir kayıt seçin.'); return None
+
+    def stop_player(self):
+        if self.player and self.player.poll() is None:
+            self.player.terminate()
+        self.player = None
+
+    def play(self, path, start=0, duration=None):
+        try:
+            self.stop_player()
+            self.player = subprocess.Popen(playback_command(path,start,duration), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        except (OSError, ValueError) as exc: messagebox.showerror('Ses oynatıcı',str(exc))
+
+    def speaker_dialog(self):
+        if self.job: return
+        data = self.selected_data()
+        if data is None: return
+        directory = self.selected
+        labels = sorted({r.get('speaker_id',r['speaker']) for r in data['rows']} - {'UNKNOWN'})
+        if not labels:
+            messagebox.showinfo('Konuşmacılar','Önce gelişmiş ayarlardan konuşmacı ayrımıyla analiz edin.'); return
+        try: index = load(directory/'samples'/'index.json')
+        except (OSError, ValueError): index = {}
+        window = tk.Toplevel(self.root); window.title('Konuşmacı kimlikleri'); window.geometry('760x520'); window.transient(self.root)
+        ttk.Label(window,text='Ses örneklerini dinle, isimleri kendin doğrula.',font=(self.family,15,'bold')).pack(anchor='w',padx=18,pady=12)
+        ttk.Label(window,text='İsimler bu kayıtla sınırlıdır; sesler otomatik kimlik olarak tanınmaz.').pack(anchor='w',padx=18)
+        frame = ttk.Frame(window); frame.pack(fill='both',expand=True,padx=18,pady=10)
+        canvas = tk.Canvas(frame,highlightthickness=0); scroll=ttk.Scrollbar(frame,orient='vertical',command=canvas.yview); canvas.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); canvas.pack(side='left',fill='both',expand=True)
+        inner = ttk.Frame(canvas); canvas.create_window((0,0),window=inner,anchor='nw'); inner.bind('<Configure>',lambda _:canvas.configure(scrollregion=canvas.bbox('all')))
+        names = {}; previous=data.get('speaker_names',{})
+        for i,label in enumerate(labels):
+            ttk.Label(inner,text=label).grid(row=i,column=0,padx=5,pady=6,sticky='w'); var=tk.StringVar(value=previous.get(label,'')); names[label]=var; ttk.Entry(inner,textvariable=var,width=24).grid(row=i,column=1,padx=5,pady=6)
+            for j,clip in enumerate(index.get(label,[])[:3]):
+                name=Path(clip['file']).name; path=directory/'samples'/name
+                ttk.Button(inner,text=f'Örnek {j+1}',command=lambda p=path:self.play(p)).grid(row=i,column=2+j,padx=2)
+            if not index.get(label):
+                spans=[r for r in data['rows'] if r.get('speaker_id',r['speaker'])==label]; source=data.get('source')
+                if spans and source:
+                    r=max(spans,key=lambda r:r['end']-r['start'])
+                    ttk.Button(inner,text='Kayıttan dinle',command=lambda r=r,p=source:self.play(p,r['start'],min(8,r['end']-r['start']))).grid(row=i,column=2)
+        bottom=ttk.Frame(window); bottom.pack(fill='x',padx=18,pady=12)
+        def apply():
+            if self.job: return
+            self.stop_player(); mapping={k:v.get().strip() for k,v in names.items()}; model=data.get('llm') or self.llm.get().strip()
+            # Old AI notes must not be silently replaced with extractive notes.
+            if not model:
+                try: old=load(directory/'notes.json')
+                except (OSError,ValueError): old={}
+                if old.get('mode')=='ollama': messagebox.showinfo('Yerel model','Önce raporun Ollama modelini gelişmiş ayarlarda belirtin.',parent=window); return
+            path=directory/'speaker-names.pending.json'; save(path,mapping)
+            args=[sys.executable,'-u','-m','sonalore','rename-speakers',str(directory),str(path),'--cache',str(self.home/'cache'),'--out',str(self.home/'reports'),'--report-language',data.get('report_language','Turkish')]
+            if model: args+=['--llm',model]
+            self.review_target=directory; window.destroy(); self.spawn(args,cwd=self.home,kind='review')
+        ttk.Button(bottom,text='Sesi durdur',command=self.stop_player).pack(side='left'); ttk.Button(bottom,text='İsimleri uygula ve raporu yenile',command=apply).pack(side='right')
+        window.protocol('WM_DELETE_WINDOW',lambda:(self.stop_player(),window.destroy()))
+
+    def color_transcript(self):
+        if not self.selected: return
+        try: rows=load(self.selected/'transcript.json')['rows']
+        except (OSError,ValueError,KeyError): return
+        w=self.views['Transkript']; w.configure(state='normal'); w.delete('1.0','end'); palette=['#a9caff','#8be1d4','#ffcb97','#dfb7ff','#ffa7c3'] if self.dark else ['#2158b4','#08746a','#9b4b12','#8152a2','#9e3457']; colors={}
+        for i,r in enumerate(rows):
+            label=r['speaker']; colors.setdefault(label,len(colors)%len(palette)); tag=f'speaker-color-{colors[label]}'
+            w.tag_configure(tag,foreground=palette[colors[label]],font=(self.family,11,'bold'))
+            w.insert('end',f'{stamp(r["start"])[:8]}  {label}\n',tag)
+            if isinstance(r.get('confidence'),(int,float)) and r['confidence']<.65: w.insert('end','[Dinleyerek kontrol edin] ')
+            w.insert('end',r['text']+'\n\n')
+        w.configure(state='disabled')
+
+    def timeline(self):
+        data=self.selected_data()
+        if data is None: return
+        source=data.get('source'); rows=data['rows']
+        if not source or not Path(source).is_file(): messagebox.showinfo('Ses oynatıcı','Orijinal kayıt taşınmış veya bulunamıyor.'); return
+        window=tk.Toplevel(self.root); window.title('Konuşma zaman çizelgesi'); window.geometry('860x580'); window.transient(self.root)
+        ttk.Label(window,text='Konuşma zaman çizelgesi',font=(self.family,16,'bold')).pack(anchor='w',padx=18,pady=12)
+        ttk.Label(window,text='Bir konuşmayı seçip oynatın; çift tıklama ilgili bölümü çalar.').pack(anchor='w',padx=18)
+        frame=ttk.Frame(window); frame.pack(fill='both',expand=True,padx=18,pady=12)
+        table=ttk.Treeview(frame,columns=('time','speaker','text'),show='headings',selectmode='browse'); scroll=ttk.Scrollbar(frame,command=table.yview); table.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); table.pack(fill='both',expand=True)
+        for col,label,width in [('time','Zaman',95),('speaker','Konuşmacı',140),('text','Konuşma',520)]: table.heading(col,text=label); table.column(col,width=width,stretch=col=='text')
+        for i,r in enumerate(rows): table.insert('', 'end',iid=str(i),values=(stamp(r['start'])[:8],r['speaker'],r['text']))
+        def segment(_=None):
+            sel=table.selection()
+            if sel:
+                r=rows[int(sel[0])]; self.play(source,r['start'],max(.1,r['end']-r['start']))
+        table.bind('<Double-1>',segment)
+        footer=ttk.Frame(window); footer.pack(fill='x',padx=18,pady=12)
+        ttk.Button(footer,text='Tüm kaydı oynat',command=lambda:self.play(source)).pack(side='left'); ttk.Button(footer,text='Seçili bölümü oynat',command=segment).pack(side='left',padx=6); ttk.Button(footer,text='Durdur',command=self.stop_player).pack(side='right')
+        window.protocol('WM_DELETE_WINDOW',lambda:(self.stop_player(),window.destroy()))
+
+    def tasks(self):
+        if not self.selected: return
+        directory=self.selected
+        try: notes=load(directory/'notes.json')['sections']
+        except (OSError,ValueError,KeyError): return
+        window=tk.Toplevel(self.root); window.title('Projeler ve görevler'); window.geometry('850x520'); window.transient(self.root)
+        ttk.Label(window,text='Projeler ve görevler',font=(self.family,16,'bold')).pack(anchor='w',padx=18,pady=12)
+        ttk.Label(window,text='AI adaylarını doğrulayın. Durum değişiklikleri yalnızca bu cihazda saklanır.').pack(anchor='w',padx=18)
+        frame=ttk.Frame(window); frame.pack(fill='both',expand=True,padx=18,pady=10)
+        table=ttk.Treeview(frame,columns=('title','owner','date','status'),show='headings'); scroll=ttk.Scrollbar(frame,command=table.yview); table.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); table.pack(fill='both',expand=True)
+        for col,title,width in [('title','Görev / proje',320),('owner','Sorumlu',130),('date','Tarih',100),('status','Durum',120)]: table.heading(col,text=title); table.column(col,width=width)
+        items=notes.get('actions',[])+notes.get('projects',[]); states=task_states(directory)
+        for i,n in enumerate(items): table.insert('', 'end',iid=str(i),values=(n['text'],n.get('owner') or 'Belirtilmedi',n.get('due') or 'Belirtilmedi',states.get(task_id(n),'Açık')))
+        def change(state):
+            for sel in table.selection():
+                n=items[int(sel)]; set_task(directory,n,state); table.set(sel,'status',state)
+        footer=ttk.Frame(window); footer.pack(fill='x',padx=18,pady=10)
+        for state in ('Açık','Devam ediyor','Tamamlandı'): ttk.Button(footer,text=state,command=lambda s=state:change(s)).pack(side='left',padx=4)
+
+    def ask_recording(self):
+        data=self.selected_data()
+        if data is None: return
+        from tkinter.simpledialog import askstring
+        question=askstring('Kayda sor','Soru veya aramak istediğin konu:',parent=self.root)
+        if not question: return
+        hits=evidence_search(data['rows'],question)
+        model=self.llm.get().strip() or data.get('llm')
+        if model and hits and not self.job:
+            temp=tempfile.TemporaryDirectory(prefix='sonalore-question-'); self.question_temp=temp
+            question_path=Path(temp.name)/'question.txt'; question_path.write_text(question,encoding='utf-8'); self.answer_path=Path(temp.name)/'answer.json'
+            self.spawn([sys.executable,'-u','-m','sonalore','ask-recording',str(self.selected/'transcript.json'),str(question_path),str(self.answer_path),'--llm',model,'--cache',str(self.home/'cache'),'--out',str(self.home/'reports')],cwd=self.home,kind='question'); return
+        self.show_answer(hits,[])
+
+    def show_answer(self,hits,answers):
+        window=tk.Toplevel(self.root); window.title('Kayıtta kanıt ara'); window.geometry('750x500'); window.transient(self.root)
+        ttk.Label(window,text='Kaynaklı AI yanıtı' if answers else 'İlgili kaynaklar · yerel kelime eşleşmesi',font=(self.family,14,'bold')).pack(anchor='w',padx=18,pady=12)
+        w=tk.Text(window,wrap='word',font=(self.family,12),padx=14,pady=10); w.pack(fill='both',expand=True,padx=18,pady=(0,18))
+        if answers: w.insert('end','\n\n'.join(n['text']+' · '+', '.join(n['refs']) for n in answers)+'\n\nKAYNAKLAR\n')
+        w.insert('end','\n\n'.join(f'{r["id"]} · {stamp(r["start"])[:8]} · {r["speaker"]}\n{r["text"]}' for r in hits) or 'Eşleşme bulunamadı. Başka bir kelime deneyin.'); w.configure(state='disabled')
+
+    def toggle_theme(self):
+        self.dark = not self.dark
+        light = {WHITE:'#17212b',PAPER:'#101820',INK:'#eaf0f6',MUTED:'#b8c5d2',LINE:'#455361',SELECT:'#294368'}
+        mapping = light if self.dark else {v:k for k,v in light.items()}
+        # Widget backgrounds, foregrounds and selection colors, no opacity effects.
+        def visit(w):
+            if not isinstance(w, ttk.Widget):
+                for attr in ('background','foreground','highlightbackground','selectbackground','selectforeground'):
+                    try:
+                        old=w.cget(attr)
+                        if old in mapping and not (attr=='foreground' and isinstance(w,tk.Button) and w.cget('background')==TEAL): w.configure(**{attr:mapping[old]})
+                    except tk.TclError: pass
+            for child in w.winfo_children(): visit(child)
+        visit(self.root)
+        style=ttk.Style(self.root); bg=light[PAPER] if self.dark else PAPER; fg=light[INK] if self.dark else INK; field=light[WHITE] if self.dark else WHITE
+        style.configure('.',background=bg,foreground=fg); style.configure('TNotebook',background=bg); style.configure('TNotebook.Tab',background=bg,foreground=fg); style.map('TNotebook.Tab',background=[('selected',field),('active',light[SELECT] if self.dark else SELECT)],foreground=[('selected','#9fc5ff' if self.dark else TEAL)])
+        style.configure('TEntry',fieldbackground=field,foreground=fg); style.configure('TCombobox',fieldbackground=field,foreground=fg); style.map('TCombobox',fieldbackground=[('readonly',field)],foreground=[('readonly',fg)]); style.configure('TCheckbutton',background=bg,foreground=fg)
+        for w in self.views.values():
+            for tag in ('heading','title'): w.tag_configure(tag,foreground=fg)
+        self.color_transcript()
+
+    def recommend(self):
+        model,device,note=recommended_model(); self.model.set(model); self.device.set(device); messagebox.showinfo('Donanım önerisi',note)
+
     def prepare_llm(self):
         if self.job: return
         exe = shutil.which('ollama')
@@ -216,7 +391,7 @@ class Studio:
         if self.diarize.get() and package('pyannote.audio') == 'not-installed': messagebox.showinfo('Konuşmacılar','Önce Konuşmacı kurulumu düğmesini kullanın.'); return
         if self.tracks.get() and not self.diarize.get(): messagebox.showinfo('Ayrı sesler','Önce Konuşmacılar seçeneğini etkinleştirin.'); return
         if self.offline.get() and self.diarize.get(): messagebox.showinfo('Çevrimdışı','Bu sürümde çevrimdışı konuşmacı modeli için CLI üzerinden yerel model yolu gerekir.'); return
-        self.spawn(command(self.paths,self.model.get(),self.language.get(),self.device.get(),self.llm.get(),self.diarize.get(),self.tracks.get(),self.offline.get()), cwd=self.home, kind='analysis')
+        self.spawn(command(self.paths,self.model.get(),self.language.get(),self.device.get(),self.llm.get(),self.diarize.get(),self.tracks.get(),self.offline.get(),self.quality.get(),self.vocabulary.get()), cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
         self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind=='analysis' else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
@@ -246,8 +421,15 @@ class Studio:
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
                 self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
-                if value==0 and self.kind=='analysis' and self.reports: self.archive.selection_set(0); self.show_report()
+                if value==0 and self.kind in ('analysis','review') and self.reports:
+                    i=self.reports.index(self.review_target) if self.kind=='review' and self.review_target in self.reports else 0
+                    self.archive.selection_set(i); self.show_report()
                 elif value!=0: self.tabs.select(len(self.views)-1)
+                if self.kind=='question':
+                    try:
+                        if value==0:
+                            result=load(self.answer_path); self.show_answer(result['rows'],result['answer'])
+                    finally: self.question_temp.cleanup()
         self.poll_id = self.root.after(100,self.poll)
     def stop_poll(self, event):
         if event.widget is self.root and self.poll_id:
@@ -255,6 +437,7 @@ class Studio:
             self.poll_id = None
     def close(self):
         if self.job: messagebox.showinfo('İşlem sürüyor','Analiz için iptal isteyin veya kurulumun tamamlanmasını bekleyin.'); return
+        self.stop_player()
         self.root.destroy()
 
 
