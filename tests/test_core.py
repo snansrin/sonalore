@@ -47,7 +47,11 @@ class Tests(unittest.TestCase):
             with patch('sonalore.core.Engine.transcribe',return_value=result) as model:
                 args=['run',str(p/'one.wav'),str(p/'two.wav'),'--out',str(p/'out'),'--cache',str(p/'cache')]
                 self.assertEqual(main(args),0); self.assertEqual(model.call_count,2)
+                path=next((p/'out').glob('one-*/transcript.json'))
+                self.assertFalse(json.loads(path.read_text(encoding='utf-8'))['analysis_metrics']['asr_cache_hit'])
                 self.assertEqual(main(args),0); self.assertEqual(model.call_count,2)
+                timing=json.loads(path.read_text(encoding='utf-8'))['analysis_metrics']
+                self.assertTrue(timing['asr_cache_hit']); self.assertGreaterEqual(timing['asr_seconds'],0)
             batch=next((p/'out').glob('batch-*'))
             data=json.loads((batch/'batch-transcript.json').read_text())
             self.assertEqual([r['id'] for r in data['rows']],['F001-S00001','F002-S00001'])
