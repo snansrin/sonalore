@@ -24,7 +24,8 @@ from .hardware import resolved_command
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
-from .interaction import hover_motion, system_motion_enabled
+from .interaction import system_motion_enabled
+from .motion_buttons import MotionButtons
 from .workspace import read_workspace, write_workspace, SETTING_NAMES
 from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task
 
@@ -70,6 +71,7 @@ class Studio:
         self.cleanup = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value='Hazır · kayıt ekleyin'); self.filter = tk.StringVar(); self.find = tk.StringVar()
         self.family = configure(root)
+        self.motion_buttons = MotionButtons(root,self.family,lambda:self.motion.get())
         root.title('SonaLore Studio')
         # Geometry uses device pixels; keep the window within the current display.
         scale = max(1.0, root.winfo_fpixels('1i') / 96)
@@ -97,7 +99,7 @@ class Studio:
         self.archive_heading = tk.StringVar(value='Kayıt arşivi')
         heading = tk.Frame(side, bg=WHITE); heading.pack(fill='x', padx=20, pady=(0, 6))
         tk.Label(heading, textvariable=self.archive_heading, bg=WHITE, fg=INK, font=(self.family, 12, 'bold')).pack(side='left')
-        ttk.Button(heading, text='Yenile', command=self.refresh).pack(side='right')
+        self.button(heading,'Yenile',self.refresh).pack(side='right')
         ttk.Entry(side, textvariable=self.filter).pack(fill='x', padx=20)
         footer = tk.Frame(side, bg=WHITE); footer.pack(side='bottom', fill='x', padx=20, pady=(4, 12))
         self.button(footer, 'Tema değiştir', self.toggle_theme).pack(side='left', fill='x', expand=True)
@@ -122,10 +124,13 @@ class Studio:
                  font=(self.family, 24, 'bold')).pack(anchor='w')
         tk.Label(header, text='Ses veya video ekle. SonaLore metni ve raporu hazırlasın.',
                  bg=PAPER, fg=MUTED, font=(self.family, 11)).pack(anchor='w', pady=(2,0))
-        hero = tk.Frame(body, bg=WHITE, highlightthickness=1, highlightbackground=LINE, padx=15, pady=12)
-        hero.pack(fill='x', pady=(0, 8))
+        hero_shell=tk.Frame(body,bg=TEAL,padx=3,pady=0)
+        hero_shell.pack(fill='x',pady=(0,10))
+        hero = tk.Frame(hero_shell, bg=WHITE, padx=16, pady=10)
+        hero.pack(fill='x',padx=(2,0))
+        tk.Label(hero,image=self.brand_logo,bg=WHITE).pack(side='left',padx=(0,12))
         left = tk.Frame(hero,bg=WHITE); left.pack(side='left',fill='both',expand=True)
-        tk.Label(left,text='YENİ ANALİZ',bg=WHITE,fg=MUTED,font=(self.family,9,'bold')).pack(anchor='w')
+        tk.Label(left,text='YENİ ANALİZ  ·  YEREL ÇALIŞMA',bg=WHITE,fg=TEAL,font=(self.family,9,'bold')).pack(anchor='w')
         tk.Label(left,textvariable=self.queue_hint,bg=WHITE,fg=INK,font=(self.family,15,'bold')).pack(anchor='w',pady=(4,0))
         self.start_button = self.button(hero,'Dosya seç',self.primary_action,primary=True)
         self.start_button.pack(side='right',padx=(8,0),ipady=4)
@@ -163,8 +168,12 @@ class Studio:
         ttk.Checkbutton(advanced, text='Akıllı ses temizleme', variable=self.cleanup).grid(row=4,column=2,sticky='w')
         tk.Label(advanced, text='Özel kelimeler / proje adları (isteğe bağlı)', bg=PAPER, fg=MUTED).grid(row=5,column=0,columnspan=3,sticky='w')
         ttk.Entry(advanced,textvariable=self.vocabulary).grid(row=6,column=0,columnspan=3,sticky='ew')
-        tk.Label(body, textvariable=self.status, bg=PAPER, fg=TEAL, anchor='w', wraplength=740).pack(fill='x')
-        self.bar = ttk.Progressbar(body, mode='determinate', maximum=100); self.bar.pack(fill='x', pady=(4, 12))
+        status_panel=tk.Frame(body,bg=WHITE,padx=10,pady=5,highlightbackground=LINE,highlightthickness=1)
+        status_panel.pack(fill='x',pady=(4,12))
+        status_row=tk.Frame(status_panel,bg=WHITE); status_row.pack(fill='x')
+        tk.Label(status_row,text='İŞLEM DURUMU',bg=WHITE,fg=MUTED,font=(self.family,9,'bold')).pack(side='left',padx=(0,10))
+        tk.Label(status_row,textvariable=self.status,bg=WHITE,fg=TEAL,anchor='w',wraplength=480).pack(side='left',fill='x',expand=True)
+        self.bar = ttk.Progressbar(status_panel, mode='determinate', maximum=100); self.bar.pack(fill='x', pady=(3,0))
         top = tk.Frame(body, bg=PAPER); top.pack(fill='x')
         top.columnconfigure(0, weight=1)
         self.title = tk.StringVar(value='Kayıt ayrıntıları')
@@ -249,10 +258,7 @@ class Studio:
         else: self.add_files()
 
     def button(self, parent, text, fn, primary=False, light=False):
-        button = tk.Button(parent, text=text, command=fn, bg=TEAL if primary else WHITE, fg=WHITE if primary else INK, activebackground='#17478f' if primary else SELECT, activeforeground=WHITE if primary else INK, disabledforeground=MUTED, relief='flat', highlightthickness=1, highlightbackground=TEAL if primary else LINE, highlightcolor=TEAL, padx=12, pady=6, cursor='hand2', font=(self.family, 10, 'bold'))
-        button._sonalore_primary = primary
-        if primary: hover_motion(button,TEAL,'#17478f',lambda:self.motion.get())
-        return button
+        return self.motion_buttons.button(parent,text,fn,primary)
 
     def toggle_advanced(self):
         self.advanced_visible = not self.advanced_visible
@@ -728,6 +734,7 @@ class Studio:
                     except tk.TclError: pass
             for child in w.winfo_children(): visit(child)
         visit(self.root)
+        self.motion_buttons.set_dark(self.dark)
         style=ttk.Style(self.root); bg=light[PAPER] if self.dark else PAPER; fg=light[INK] if self.dark else INK; field=light[WHITE] if self.dark else WHITE
         style.configure('.',background=bg,foreground=fg); style.configure('TNotebook',background=bg); style.configure('TNotebook.Tab',background=bg,foreground=fg); style.map('TNotebook.Tab',background=[('selected',field),('active',light[SELECT] if self.dark else SELECT)],foreground=[('selected','#9fc5ff' if self.dark else TEAL)])
         style.configure('TEntry',fieldbackground=field,foreground=fg); style.configure('TCombobox',fieldbackground=field,foreground=fg); style.map('TCombobox',fieldbackground=[('readonly',field)],foreground=[('readonly',fg)]); style.configure('TCheckbutton',background=bg,foreground=fg)
