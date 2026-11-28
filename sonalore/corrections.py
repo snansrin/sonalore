@@ -52,6 +52,8 @@ def preserve_corrections(directory, data):
 def revise(directory, changes, analyst):
     directory = Path(directory)
     previous = load(directory/'transcript.json')
+    if not analyst.a.llm and (directory/'notes.json').exists() and load(directory/'notes.json').get('mode') == 'ollama':
+        raise ValueError('Önceki AI raporu için yerel Ollama modeli seçilmelidir.')
     data = corrected(previous, changes)
     data['llm'] = analyst.a.llm
     data['report_language'] = analyst.a.report_language
