@@ -26,6 +26,8 @@ from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
 from .interaction import system_motion_enabled
 from .motion_buttons import MotionButtons
+from .memory_window import open_memory
+from .record_window import open_recorder
 from .workspace import read_workspace, write_workspace, SETTING_NAMES
 from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task
 
@@ -90,6 +92,8 @@ class Studio:
         tk.Label(brand, text='SonaLore', bg=WHITE, fg=INK, font=(self.family, 19, 'bold')).pack(side='left')
         self.button(side, '+ Dosya ekle', self.add_files, primary=True).pack(fill='x', padx=20, pady=3)
         self.button(side, '+ Klasör ekle', self.add_folder).pack(fill='x', padx=20, pady=3)
+        self.button(side, '● Toplantı kaydı', self.record_meeting).pack(fill='x',padx=20,pady=3)
+        self.button(side, 'Bilgi hafızası', self.show_memory).pack(fill='x',padx=20,pady=3)
         self.queue_label = tk.StringVar(value='İşlem kuyruğu · 0')
         tk.Label(side, textvariable=self.queue_label, bg=WHITE, fg=INK, font=(self.family, 10, 'bold')).pack(anchor='w', padx=20, pady=(17, 5))
         self.files = tk.Listbox(side, bg=WHITE, fg=INK, selectbackground=SELECT, selectforeground=INK, relief='flat', highlightbackground=LINE, highlightcolor=TEAL, highlightthickness=1, height=4, selectmode='extended', exportselection=False)
@@ -294,6 +298,12 @@ class Studio:
         w = list(self.views.values())[self.tabs.index('current')]
         self.root.clipboard_clear(); self.root.clipboard_append(w.get('1.0', 'end-1c'))
         self.status.set('Metin panoya kopyalandı.')
+
+    def record_meeting(self):
+        if not self.job: return open_recorder(self)
+
+    def show_memory(self):
+        if not self.job: return open_memory(self)
 
     def add(self, paths):
         for p in paths:
