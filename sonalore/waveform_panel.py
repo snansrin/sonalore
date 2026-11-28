@@ -5,11 +5,13 @@ import tkinter as tk
 from tkinter import ttk
 from .waveform import waveform
 from .report import stamp
+from .review import verify_playback_source
 
 
 class WaveformPanel:
-    def __init__(self,parent,app,source):
+    def __init__(self,parent,app,source,*,audio_index=0,signature=None):
         self.app,self.source=app,source
+        self.audio_index,self.signature=audio_index,signature
         self.frame=ttk.Frame(parent)
         self.frame.pack(fill='x',pady=(6,0))
         bar=ttk.Frame(self.frame); bar.pack(fill='x')
@@ -41,7 +43,11 @@ class WaveformPanel:
         self.label.set('Gerçek ses örnekleri okunuyor…')
         generation=self.generation; interval=self.interval; source=self.source
         def worker():
-            try: self.events.put((generation,waveform(source,*interval),None))
+            try:
+                verify_playback_source(source,self.signature)
+                value=waveform(source,*interval,audio_index=self.audio_index)
+                verify_playback_source(source,self.signature)
+                self.events.put((generation,value,None))
             except (OSError,ValueError,RuntimeError) as exc: self.events.put((generation,None,str(exc)))
             except __import__('subprocess').SubprocessError as exc: self.events.put((generation,None,str(exc)))
         threading.Thread(target=worker,daemon=True).start()
@@ -75,7 +81,10 @@ class WaveformPanel:
         if not self.data: return
         fraction=max(0,min(.999,event.x/max(1,self.canvas.winfo_width())))
         start=self.data['start']+fraction*(self.data['end']-self.data['start'])
-        self.app.play(self.source,start,max(.1,self.data['end']-start))
+        try: verify_playback_source(self.source,self.signature)
+        except (OSError,ValueError):
+            self.data=None; self.label.set('Kaynak değişti veya bulunamadı'); self.draw(); return
+        self.app.play(self.source,start,max(.1,self.data['end']-start),audio_index=self.audio_index)
 
     def close(self,event):
         if self.pending is not None:
