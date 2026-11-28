@@ -93,6 +93,28 @@ class LocalModelSetupTests(unittest.TestCase):
             whisper.assert_not_called()
             llm.assert_not_called()
 
+    def test_whisper_engine_loads_once_and_never_claims_download_on_cache_hit(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from sonalore.core import Engine
+        args = SimpleNamespace(model='small', device='cpu', compute_type='int8',
+                               offline=False, no_model_download=True, language='tr',
+                               vocabulary='', quality='standard')
+        whisper = Mock()
+        whisper.return_value.transcribe.return_value = ([], SimpleNamespace(language='tr', duration=1))
+        with patch.dict(sys.modules, {'faster_whisper': SimpleNamespace(WhisperModel=whisper)}), \
+                patch.object(setup, 'prepare_whisper', return_value=Path('local-model')) as prepare, \
+                patch('sonalore.core.pcm_input', return_value=[]), \
+                patch('sonalore.core.stage') as progress:
+            engine = Engine(args)
+            engine.transcribe('first.wav')
+            engine.transcribe('second.wav')
+            prepare.assert_called_once_with('small', offline=True)
+            whisper.assert_called_once_with('local-model', device='cpu', compute_type='int8', local_files_only=True)
+            self.assertEqual(whisper.return_value.transcribe.call_count, 2)
+            self.assertFalse(any('indiriliyor' in call.args[0] for call in progress.call_args_list))
+
     def test_cloud_models_rejected(self):
         with patch.object(setup, 'ensure_ollama') as ensure:
             with self.assertRaises(ValueError):
