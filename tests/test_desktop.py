@@ -20,6 +20,38 @@ class DesktopTests(unittest.TestCase):
                          '00:00:11 · 2 konuşma bölümü')
         self.assertEqual(report_metadata(dict(rows=rows,sources=[{},{}]), {'mode':'extractive'}, True),
                          '2 kayıt · 2 konuşma bölümü · Alıntı notları')
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_report_history_disables_incomplete_restore(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        from sonalore.report import write_bundle
+        from sonalore.summary import extract
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d).resolve()
+            p=home/'reports'/'history'
+            for text in ('Eski', 'Güncel'):
+                data=dict(rows=[dict(id='S1', start=0, end=1, speaker='A', text=text)])
+                notes=extract(data['rows'])
+                write_bundle(p,'history',data,notes,'extractive',notes)
+            bad=p/'.revisions'/'zz-incomplete'; bad.mkdir()
+            (bad/'report.html').write_text('incomplete',encoding='utf-8')
+            root=create_root()
+            try:
+                app=Studio(root,home); app.selected=p
+                window=app.show_report_history(); root.update()
+                frame,=window.winfo_children()
+                items=next(w for w in frame.winfo_children() if isinstance(w,tk.Listbox))
+                controls=next(w for w in frame.winfo_children() if isinstance(w,ttk.Frame))
+                restore=next(w for w in controls.winfo_children() if w.cget('text')=='Bu sürümü geri yükle')
+                self.assertTrue(restore.instate(['disabled']))
+                items.selection_clear(0,'end'); items.selection_set(1)
+                items.event_generate('<<ListboxSelect>>'); root.update()
+                self.assertFalse(restore.instate(['disabled']))
+            finally: root.destroy()
+
     def test_pcm_input(self):
         try:
             import numpy
