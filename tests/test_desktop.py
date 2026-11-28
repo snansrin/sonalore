@@ -134,6 +134,10 @@ class DesktopTests(unittest.TestCase):
                 app = Studio(root, home); root.update()
                 self.assertGreater(app.views['Tek bakışta'].winfo_width(), 100)
                 self.assertFalse(app.advanced.winfo_ismapped())
+                self.assertFalse(app.cancel_button.winfo_ismapped())
+                self.assertEqual(app.start_button.cget('text'),'Dosya seç')
+                with patch.object(app,'add_files') as choose:
+                    app.start_button.invoke(); choose.assert_called_once()
                 self.assertIn('Standart',app.setting_hint.get())
                 app.quality.set('Hassas'); self.assertIn('Hassas',app.setting_hint.get())
                 app.quality.set('Standart')
@@ -147,6 +151,9 @@ class DesktopTests(unittest.TestCase):
                 app.add([home/'kayıt #1 (1).m4a', home/'ikinci.wav']); app.add([home/'ikinci.wav'])
                 self.assertEqual(len(app.paths), 2)
                 self.assertEqual(app.queue_hint.get(),'2 öğe analize hazır')
+                self.assertEqual(app.start_button.cget('text'),'Analizi başlat')
+                with patch.object(app,'start') as start:
+                    app.start_button.invoke(); start.assert_called_once()
                 app.files.selection_set(1); app.remove(); self.assertEqual(len(app.paths), 1)
                 self.assertEqual(app.queue_hint.get(),'1 öğe analize hazır')
                 # Actual child process, synthetic transcript only. No model download or user data.
