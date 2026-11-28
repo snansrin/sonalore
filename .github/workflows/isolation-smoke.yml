@@ -1,0 +1,35 @@
+name: Isolation model smoke
+on:
+  pull_request:
+    paths:
+      - 'sonalore/isolation.py'
+      - 'tests/integration_isolation.py'
+      - '.github/workflows/isolation-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  real-model:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated CPU model
+        shell: bash
+        run: python -m sonalore.isolation prepare "$RUNNER_TEMP/sonalore-isolation"
+      - name: Verify two channels on the pinned public mixture
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            isolated="$RUNNER_TEMP/sonalore-isolation/separation-env/Scripts/python.exe"
+          else
+            isolated="$RUNNER_TEMP/sonalore-isolation/separation-env/bin/python"
+          fi
+          PYTHONPATH="$PWD" "$isolated" tests/integration_isolation.py "$RUNNER_TEMP/sonalore-isolation"
