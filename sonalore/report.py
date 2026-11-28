@@ -1,5 +1,6 @@
 import html
 import os
+import shutil
 from pathlib import Path
 from collections import Counter
 from .core import write, save, load, key
@@ -186,7 +187,29 @@ def write_bundle(directory, name, data, notes, mode, overview):
         transcript(target, data['rows'])
         render(target, name, data['rows'], notes, mode, overview)
         save(target/'transcript.json', data)
-        for filename in ('transcript.txt', 'transcript.srt', 'transcript.vtt',
-                         'overview.md', 'summary.md', 'notes.json', 'report.html',
-                         'transcript.json'):
-            os.replace(target/filename, directory/filename)
+        filenames = ('transcript.txt', 'transcript.srt', 'transcript.vtt',
+                     'overview.md', 'summary.md', 'notes.json', 'report.html',
+                     'transcript.json')
+        backup = Path(tempfile.mkdtemp(prefix='.report-backup-', dir=directory))
+        published = []
+        try:
+            for filename in filenames:
+                current = directory/filename
+                if current.exists():
+                    shutil.copy2(current, backup/filename)
+            for filename in filenames:
+                os.replace(target/filename, directory/filename)
+                published.append(filename)
+        except OSError:
+            try:
+                for filename in reversed(published):
+                    previous = backup/filename
+                    if previous.exists():
+                        os.replace(previous, directory/filename)
+                    else:
+                        (directory/filename).unlink(missing_ok=True)
+            except OSError as recovery_error:
+                raise OSError(f'Rapor geri yüklenemedi. Kurtarma dosyaları: {backup}') from recovery_error
+            shutil.rmtree(backup, ignore_errors=True)
+            raise
+        shutil.rmtree(backup, ignore_errors=True)

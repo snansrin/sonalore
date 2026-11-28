@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 import wave
@@ -10,6 +11,25 @@ from sonalore.cli import main
 from sonalore.report import write_bundle
 
 class Tests(unittest.TestCase):
+    def test_publish_failure_restores_old_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'transcript.txt').write_text('old', encoding='utf-8')
+            data = {'rows': [{'id': 'S1', 'start': 0, 'end': 1, 'speaker': 'A', 'text': 'new'}]}
+            replace = os.replace
+
+            def fail_publish(source, destination):
+                if destination == root/'transcript.vtt':
+                    raise PermissionError('locked output')
+                replace(source, destination)
+
+            with patch('sonalore.report.os.replace', side_effect=fail_publish):
+                with self.assertRaises(PermissionError):
+                    notes = extract(data['rows'])
+                    write_bundle(root, 'recording', data, notes, 'extractive', notes)
+            self.assertEqual((root/'transcript.txt').read_text(encoding='utf-8'), 'old')
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ['transcript.txt'])
+
     def test_failed_report_render_preserves_published_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
