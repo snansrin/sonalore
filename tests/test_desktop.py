@@ -27,7 +27,8 @@ class DesktopTests(unittest.TestCase):
         args = command([p], 'small', 'tr', 'cpu', 'qwen2.5:7b', True, True)
         self.assertIn(str(p), args)
         self.assertIn('--speaker-tracks', args)
-        self.assertIn('--adaptive-cleanup',command([p],'small','tr','cpu',cleanup=True))
+        self.assertIn('--adaptive-cleanup',command([p],'small','tr','cpu',adaptive_cleanup=True))
+        self.assertIn('--cleanup',command([p],'small','tr','cpu',cleanup=True))
         self.assertIn('qwen2.5:7b', args)
         self.assertNotIn('--speaker-tracks', command([p], 'small', 'tr', 'cpu', tracks=True))
     def test_display_language_codes(self):
