@@ -119,11 +119,10 @@ class Studio:
         left = tk.Frame(hero,bg=WHITE); left.pack(side='left',fill='both',expand=True)
         tk.Label(left,text='YENİ ANALİZ',bg=WHITE,fg=MUTED,font=(self.family,9,'bold')).pack(anchor='w')
         tk.Label(left,textvariable=self.queue_hint,bg=WHITE,fg=INK,font=(self.family,15,'bold')).pack(anchor='w',pady=(4,0))
-        self.start_button = self.button(hero,'Analizi başlat',self.start,primary=True)
+        self.start_button = self.button(hero,'Dosya seç',self.primary_action,primary=True)
         self.start_button.pack(side='right',padx=(8,0),ipady=4)
         self.cancel_button = self.button(hero,'İptal',self.cancel,light=True)
         self.cancel_button.configure(state='disabled')
-        self.cancel_button.pack(side='right',padx=(4,0))
         opts = tk.Frame(body, bg=PAPER); opts.pack(fill='x')
         opts.columnconfigure(0,weight=1)
         tk.Label(opts,textvariable=self.setting_hint,bg=PAPER,fg=MUTED,anchor='w',
@@ -166,7 +165,7 @@ class Studio:
         self.button(top,'Raporu aç',self.open_report).grid(row=0,column=1,padx=(4,0))
         self.more_button = ttk.Menubutton(top,text='Diğer işlemler')
         self.more_menu = tk.Menu(self.more_button,tearoff=False)
-        for label,action in [('Kalite ölçümü',self.show_quality),('Klasörü aç',self.open_folder),('Sesi durdur',self.stop_player),('Konuşmacılar',self.speaker_dialog),('Görevler',self.tasks)]:
+        for label,action in [('Kalite ölçümü',self.show_quality),('Klasörü aç',self.open_folder),('Sesi durdur',self.stop_player),('Görevler',self.tasks)]:
             self.more_menu.add_command(label=label,command=action)
         self.more_button.configure(menu=self.more_menu); self.more_button.grid(row=0,column=2,padx=(4,0))
         review = tk.Frame(body,bg=PAPER); review.pack(fill='x',pady=(5,0))
@@ -197,9 +196,17 @@ class Studio:
         count=len(self.paths)
         self.queue_label.set(f'İşlem kuyruğu · {count}')
         self.queue_hint.set(f'{count} öğe analize hazır' if count else 'Henüz kayıt eklenmedi')
+        if hasattr(self,'start_button'):
+            self.start_button.configure(text='Analizi başlat' if count else 'Dosya seç')
+
+    def primary_action(self):
+        if self.job: return
+        if self.paths: self.start()
+        else: self.add_files()
 
     def button(self, parent, text, fn, primary=False, light=False):
         button = tk.Button(parent, text=text, command=fn, bg=TEAL if primary else WHITE, fg=WHITE if primary else INK, activebackground='#17478f' if primary else SELECT, activeforeground=WHITE if primary else INK, disabledforeground=MUTED, relief='flat', highlightthickness=1, highlightbackground=TEAL if primary else LINE, highlightcolor=TEAL, padx=12, pady=6, cursor='hand2', font=(self.family, 10, 'bold'))
+        button._sonalore_primary = primary
         if primary: hover_motion(button,TEAL,'#17478f',lambda:self.motion.get())
         return button
 
@@ -622,7 +629,7 @@ class Studio:
                 for attr in ('background','foreground','highlightbackground','selectbackground','selectforeground'):
                     try:
                         old=w.cget(attr)
-                        if old in mapping and not (attr=='foreground' and isinstance(w,tk.Button) and w.cget('background')==TEAL): w.configure(**{attr:mapping[old]})
+                        if old in mapping and not (attr=='foreground' and isinstance(w,tk.Button) and getattr(w,'_sonalore_primary',False)): w.configure(**{attr:mapping[old]})
                     except tk.TclError: pass
             for child in w.winfo_children(): visit(child)
         visit(self.root)
@@ -681,6 +688,7 @@ class Studio:
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
         self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False
+        if kind=='analysis': self.cancel_button.pack(side='right',padx=(4,0))
         self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind=='analysis' else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
         if self.token.get(): env['HF_TOKEN'] = self.token.get()
@@ -710,7 +718,7 @@ class Studio:
                     if value.startswith('UYARI:'): self.speaker_warning = True
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
-                self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
+                self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.cancel_button.pack_forget(); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
                 if value==0 and self.kind in ('analysis','review'):
                     if self.in_trash:
                         self.toggle_trash()
