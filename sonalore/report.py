@@ -294,7 +294,13 @@ def report_revision_info(folder):
             for name in _CONTENT_FILES
         )
         manifest=folder/ARTIFACT_MANIFEST
-        if result['complete'] and (manifest.exists() or manifest.is_symlink()):
+        marker=folder/'pending.json'
+        requires_manifest=False
+        if marker.is_symlink(): return dict(result,complete=False)
+        if marker.is_file():
+            present=load(marker).get('present',[])
+            requires_manifest=ARTIFACT_MANIFEST in present
+        if result['complete'] and (requires_manifest or manifest.exists() or manifest.is_symlink()):
             verify_bundle_manifest(folder)
     except (OSError, ValueError, TypeError, AttributeError):
         result['complete']=False
