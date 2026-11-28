@@ -265,6 +265,13 @@ class Tests(unittest.TestCase):
             self.assertEqual(len(reports), 2)
             self.assertEqual({json.loads(p.read_text(encoding='utf-8'))['source'] for p in reports},
                              {str(source.resolve()) for source in sources})
+            identities={json.loads(p.read_text(encoding='utf-8'))['recording_id'] for p in reports}
+            self.assertEqual(len(identities),2)
+            with patch('sonalore.cli.normalize'), patch('sonalore.core.Engine.transcribe',return_value=result):
+                self.assertEqual(main(args+['--quality','fast']),0)
+            new_reports=list((root/'out').glob('meeting-*/transcript.json'))
+            self.assertEqual(len(new_reports),4)
+            self.assertEqual({json.loads(p.read_text(encoding='utf-8'))['recording_id'] for p in new_reports},identities)
 
     def test_batch_cached_pipeline(self):
         with tempfile.TemporaryDirectory() as d:

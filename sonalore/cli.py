@@ -10,6 +10,7 @@ import tempfile
 from time import perf_counter
 from pathlib import Path
 from .archive import TRASH, archive_title
+from .source_identity import register as register_recording
 from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, cached, cached_with_status,
                    digest, discover, ffmpeg_signature, group_words, key, load,
                    model_signature, normalize, package, save, speaker_at, tracks)
@@ -81,6 +82,9 @@ def report(a, directory, name, data, analyst):
     revision = report_revision(directory)
     rows = [dict(r, id=f'S{i:05d}') for i,r in enumerate(data['rows'], 1)]
     data = preserve_corrections(directory, dict(data, rows=rows))
+    if a.command == 'run' and data.get('source_signature') is not None:
+        data['recording_id'] = register_recording(a.out,data['source'],data['sha256'],
+            data.get('audio_index',0),signature=data['source_signature'])
     rows = data['rows']
     stage("Özet hazırlanıyor")
     notes, mode = analyst.summarize(rows)
