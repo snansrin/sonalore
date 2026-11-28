@@ -22,7 +22,7 @@ from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, co
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
-from .speaker_setup import MODEL as SPEAKER_MODEL, model_location
+from . import open_speakers
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
@@ -38,7 +38,7 @@ TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript':
 
 
 def command(paths, model, language, device, llm='', diarize=False, tracks=False, offline=False,
-            quality='standard', vocabulary='', *, cleanup=False, auto_diarize=False, adaptive_cleanup=False):
+            quality='standard', vocabulary='', *, cleanup=False, auto_diarize=False, adaptive_cleanup=False, speakers=None):
     language = LANGUAGES.get(language, language)
     quality = QUALITIES.get(quality, quality)
     args = [sys.executable, '-u', '-m', 'sonalore', 'run', *map(str, paths), '--model', model, '--language', language, '--device', device, '--compute-type', 'float16' if device == 'cuda' else 'int8']
@@ -48,6 +48,7 @@ def command(paths, model, language, device, llm='', diarize=False, tracks=False,
     if diarize: args += ['--diarize']
     elif auto_diarize: args += ['--auto-diarize']
     if tracks and diarize: args += ['--speaker-tracks']
+    if speakers is not None and (diarize or auto_diarize): args += ['--speakers',str(speakers)]
     if offline: args += ['--offline']
     if adaptive_cleanup: args += ['--adaptive-cleanup']
     elif cleanup: args += ['--cleanup']
@@ -60,6 +61,8 @@ class Studio:
         self.paths, self.reports, self.events = [], [], queue.Queue()
         self.job = None
         self.recording_session = None
+        self.speaker_setup_deferred=False
+        self.resume_speaker_analysis=False
         self.active_paths = ()
         self.player = None
         self.play_speed = tk.StringVar(master=root,value='1.0')
@@ -75,6 +78,7 @@ class Studio:
         self.model = tk.StringVar(value='auto'); self.language = tk.StringVar(value='TÜRKÇE (TR)'); self.device = tk.StringVar(value='cpu')
         self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(value=True); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
         self.cleanup = tk.BooleanVar(value=True)
+        self.speaker_count=tk.StringVar(value='Otomatik')
         self.status = tk.StringVar(value='Hazır · kayıt ekleyin'); self.filter = tk.StringVar(); self.find = tk.StringVar()
         self.family = configure(root)
         self.motion_buttons = MotionButtons(root,self.family,lambda:self.motion.get())
@@ -161,6 +165,8 @@ class Studio:
         tk.Label(advanced,text='Transkript profili',bg=PAPER,fg=MUTED).grid(row=9,column=0,sticky='w',pady=(8,0))
         ttk.Combobox(advanced,textvariable=self.quality,values=tuple(QUALITIES),state='readonly',width=12).grid(row=10,column=0,sticky='ew',padx=(0,6))
         ttk.Checkbutton(advanced,text='Hafif arayüz animasyonları',variable=self.motion).grid(row=10,column=1,columnspan=2,sticky='w')
+        tk.Label(advanced,text='Konuşmacı sayısı (isteğe bağlı)',bg=PAPER,fg=MUTED).grid(row=11,column=0,columnspan=2,sticky='w',pady=(5,0))
+        ttk.Combobox(advanced,textvariable=self.speaker_count,values=('Otomatik',*map(str,range(1,13))),state='readonly',width=10).grid(row=11,column=2,sticky='ew',pady=(5,0))
         tk.Label(advanced, text='Yerel Ollama modeli (boş = alıntı modu)', bg=PAPER, fg=MUTED).grid(row=0, column=0, columnspan=3, sticky='w')
         ttk.Entry(advanced, textvariable=self.llm).grid(row=1, column=0, columnspan=2, sticky='ew', padx=(0, 12), pady=(2, 8))
         self.button(advanced, 'Özet modeli hazırla', self.prepare_llm, light=True).grid(row=1, column=2, sticky='ew', pady=(2,8))
@@ -247,6 +253,7 @@ class Studio:
         completed = set(self.active_paths)
         self.paths[:] = [p for p in self.paths if p not in completed]
         self.active_paths = ()
+        self.speaker_count.set('Otomatik')
         self.files.delete(0,'end')
         for path in self.paths: self.files.insert('end',path.name)
         self.update_queue_hint()
@@ -872,44 +879,43 @@ class Studio:
 
     def setup(self):
         if self.job: return
-        if package('pyannote.audio') == 'not-installed':
-            if not messagebox.askyesno('Konuşmacı kurulumu','Otomatik konuşmacı ayrımı için PyTorch ve Pyannote kurulacak. İndirme ve disk alanı gerekebilir. Devam?',parent=self.root): return
-            root=Path(__file__).resolve().parents[1]
-            self.spawn([sys.executable,'-u','-c','from scripts.launch import sync; from pathlib import Path; sync(Path.cwd(), True)'],cwd=root,kind='speaker-setup')
-        else:
-            self.ask_speaker_token()
-
-    def ask_speaker_token(self):
-        if model_location(SPEAKER_MODEL) is not None:
-            self.diarize.set(True)
-            self.spawn([sys.executable,'-u','-m','sonalore.speaker_setup'],cwd=self.home,kind='speaker-model')
+        if open_speakers.ready(self.home):
+            self.diarize.set(True); self.save_workspace()
+            self.status.set('Yerel konuşmacı motoru hazır · hesap gerekmez')
+            messagebox.showinfo('Konuşmacılar','Yerel model hazır. Kayıtları yeniden analiz ederek konuşmacıları ayırabilirsin.',parent=self.root)
             return
-        if not self.token.get().strip():
-            if messagebox.askyesno('Konuşmacı modeli','İlk indirme için ücretsiz Community-1 modelinin erişim koşullarını kabul etmen ve Hugging Face okuma anahtarı oluşturman gerekiyor. Model sayfası açılsın mı?',parent=self.root):
-                webbrowser.open('https://huggingface.co/pyannote/speaker-diarization-community-1')
-                webbrowser.open('https://huggingface.co/settings/tokens')
-            token=simpledialog.askstring('Konuşmacı erişim anahtarı','Hugging Face okuma anahtarı (yalnız bu oturumda):',show='*',parent=self.root)
-            if not token or not token.strip(): return
-            self.token.set(token.strip())
-        self.diarize.set(True)
-        self.spawn([sys.executable,'-u','-m','sonalore.speaker_setup'],cwd=self.home,kind='speaker-model')
+        if not messagebox.askyesno('Yerel konuşmacı motoru','İlk kullanım için yaklaşık 47 MB model ve ONNX çalışma paketi indirilecek. Hesap, abonelik veya erişim anahtarı gerekmez. Devam?',parent=self.root): return
+        self.begin_speaker_setup()
+
+    def begin_speaker_setup(self, resume=False):
+        self.resume_speaker_analysis=resume
+        self.speaker_setup_deferred=False
+        self.spawn([sys.executable,'-u','-m','sonalore.open_speakers','prepare',str(self.home)],cwd=self.home,kind='speaker-model')
 
     def start(self):
         if self.job: return
         if not self.paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
         tracks = self.tracks.get()
-        if tracks and (not self.diarize.get() or package('pyannote.audio') == 'not-installed' or (self.offline.get() and model_location(SPEAKER_MODEL) is None)):
-            messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için konuşmacı kurulumu ve otomatik konuşmacı ayrımı açık olmalı; çevrimdışı kullanımda yerel model gerekli.')
+        count=int(self.speaker_count.get()) if self.diarize.get() and self.speaker_count.get().isdigit() else None
+        if tracks and not self.diarize.get():
+            messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için otomatik konuşmacı ayrımı açık olmalı.')
             return
         missing = [p.name for p in self.paths if not p.exists()]
         if missing:
             messagebox.showinfo('Kayıt bulunamadı','Kuyruktaki taşınmış veya silinmiş öğeleri kaldırıp tekrar deneyin:\n'+ '\n'.join(missing[:8]),parent=self.root)
             return
+        if self.diarize.get() and not open_speakers.ready(self.home):
+            if not self.speaker_setup_deferred or tracks or count:
+                if not self.offline.get() and messagebox.askyesno('Otomatik konuşmacı ayrımı','Konuşmacıları otomatik ayırmak için yerel modeli bir kez hazırlayalım mı? Hesap veya abonelik gerekmez. Hazırlanınca bu analiz otomatik başlar. Hayır: konuşmacısız metin oluştur.',parent=self.root):
+                    self.begin_speaker_setup(resume=True); return
+                self.speaker_setup_deferred=True
+            if tracks or count:
+                messagebox.showinfo('Konuşmacılar','Önce Konuşmacılar düğmesinden modeli hazırla; dosyaların kuyrukta kalıyor.',parent=self.root); return
         self.active_paths = tuple(self.paths)
         self.save_workspace()
         self.spawn(command(self.active_paths, self.model.get(), self.language.get(), self.device.get(),
                            self.llm.get(), tracks, tracks, self.offline.get(), self.quality.get(),
-                           self.vocabulary.get(), adaptive_cleanup=self.cleanup.get(), auto_diarize=self.diarize.get()),
+                           self.vocabulary.get(), adaptive_cleanup=self.cleanup.get(), auto_diarize=self.diarize.get(),speakers=count),
                    cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
@@ -917,7 +923,6 @@ class Studio:
         if kind in ('analysis','template','translation','isolation'): self.cancel_button.pack(side='right',padx=(4,0))
         self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template','translation','isolation') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
-        if self.token.get(): env['HF_TOKEN'] = self.token.get()
         def worker():
             try:
                 with subprocess.Popen(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as proc:
@@ -965,10 +970,11 @@ class Studio:
                 if value not in (0, 130): self.show_failure(value)
                 if value == 0 and self.speaker_warning:
                     self.status.set('Tamamlandı · konuşmacı ayrımı yok. Konuşmacılar düğmesinden kurulumu kontrol edin.')
-                if value == 0 and self.kind == 'speaker-setup':
-                    self.ask_speaker_token()
-                if value==0 and self.kind=='speaker-model':
-                    self.token.set(''); self.save_workspace(); self.status.set('Konuşmacı modeli hazır · sonraki analizlerde otomatik ayrım')
+                if self.kind=='speaker-model':
+                    resume=self.resume_speaker_analysis; self.resume_speaker_analysis=False
+                    if value==0:
+                        self.token.set(''); self.diarize.set(True); self.save_workspace(); self.status.set('Konuşmacı modeli hazır · sonraki analizlerde otomatik ayrım')
+                        if resume: self.start()
                 if value==0 and self.kind=='isolation': self.finish_isolation()
                 if value==0 and self.kind=='isolation-setup': self.status.set('Deneysel ses izolasyonu hazır · Diğer işlemler menüsünden aç')
                 if self.kind in ('template','translation'): self.finish_ai_template(value)

@@ -27,6 +27,9 @@ class DesktopTests(unittest.TestCase):
         args = command([p], 'small', 'tr', 'cpu', 'qwen2.5:7b', True, True)
         self.assertIn(str(p), args)
         self.assertIn('--speaker-tracks', args)
+        counted=command([p],'small','tr','cpu',auto_diarize=True,speakers=3)
+        self.assertEqual(counted[counted.index('--speakers')+1],'3')
+        self.assertIn('--auto-diarize',counted)
         self.assertIn('--adaptive-cleanup',command([p],'small','tr','cpu',adaptive_cleanup=True))
         self.assertIn('--cleanup',command([p],'small','tr','cpu',cleanup=True))
         self.assertIn('qwen2.5:7b', args)
@@ -236,8 +239,13 @@ class DesktopTests(unittest.TestCase):
                 self.assertTrue(app.dark)
                 self.assertEqual(app.token.get(),'')
                 self.assertEqual(app.start_button.cget('text'),'Analizi başlat')
-                with patch.object(app,'spawn') as spawn:
+                with patch.object(app,'spawn') as spawn, patch('sonalore.desktop.open_speakers.ready',return_value=False), patch('sonalore.desktop.messagebox.askyesno',return_value=True):
                     app.start(); spawn.assert_called_once()
+                    self.assertEqual(spawn.call_args.kwargs['kind'],'speaker-model')
+                    self.assertTrue(app.resume_speaker_analysis)
+                with patch.object(app,'spawn') as spawn, patch('sonalore.desktop.open_speakers.ready',return_value=True):
+                    app.start(); spawn.assert_called_once()
+                    self.assertEqual(spawn.call_args.kwargs['kind'],'analysis')
                 second=home/'yeni.wav'; second.touch(); app.add([second])
                 app.complete_queue()
                 self.assertEqual(app.paths,[second])
