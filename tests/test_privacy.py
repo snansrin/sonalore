@@ -10,7 +10,7 @@ from sonalore.privacy import configure, data_home, private_home, local_model_nam
 class PrivacyTests(unittest.TestCase):
     def test_user_storage(self):
         with patch('sonalore.privacy.sys.platform', 'win32'), patch.dict(os.environ, {'LOCALAPPDATA': 'C:/Users/Test/AppData/Local'}):
-            self.assertEqual(data_home(), Path('C:/Users/Test/AppData/Local/SonaLore'))
+            self.assertEqual(data_home(), Path('C:/Users/Test/AppData/Local/SonaLoreData'))
             args = parser().parse_args(['run', 'sample.wav'])
             self.assertEqual(args.out, data_home() / 'reports')
             self.assertEqual(args.cache, data_home() / 'cache')

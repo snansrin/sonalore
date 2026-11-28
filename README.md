@@ -1,8 +1,16 @@
 # SonaLore
 
-**Turn conversations into knowledge.** Yerel, çoklu medya transkripsiyonu ve toplantı analizi. CLI + çevrimdışı HTML raporu. Sürüm: 0.1.2 (MVP).
+**Turn conversations into knowledge.** Yerel, çoklu medya transkripsiyonu ve toplantı analizi. CLI + çevrimdışı HTML raporu. Sürüm: 0.2.0 (masaüstü MVP).
 
-## Tek kurulum ve otomatik güncelleme (v0.1.2)
+## SonaLore Studio — masaüstü uygulaması (v0.2.0)
+
+Windows: mevcut kurulum klasöründeki `SonaLore.vbs` veya `sonalore.cmd` dosyasına çift tıklayın. Mevcut sürümden ilk geçişte PowerShell ile `git pull --ff-only` ardından `.\sonalore.cmd desktop` çalıştırın. Linux/macOS: `python3 scripts/launch.py desktop` (Tk desteği gerekir; Debian/Ubuntu için `python3-tk`). Başlatıcı GitHub güncellemelerini alır, aynı `.venv` ve mevcut Whisper/Ollama model önbelleğini kullanır. CLI komutları geriye uyumludur.
+
+Studio içinde çoklu dosya/klasör seçimi, Whisper model/dil/CPU-CUDA seçimi, yerel Ollama model hazırlama, isteğe bağlı konuşmacı paketi kurulumu ve oturumluk HF token, aşama göstergesi, transkripsiyon zamanına dayalı yüzde, güvenli aşama sınırında iptal, rapor arşivi, metin araması, tam özet ve transkript sekmeleri bulunur. İptal model indirme veya tek bloklayan model çağrısını anında kesmez. Özet modelini boş bırakırsanız yalnızca alıntı adayları üretilir. HTML raporu yerel tarayıcıda açılır. Tkinter kullanıldığı için yeni bir GUI paketi veya web sunucusu yoktur. Gerçek Windows ekran görünümü ve gerçek model entegrasyonu kullanıcı testi gerektirir.
+
+**Windows gizlilik düzeltmesi:** Önceki `SonaLore` veri klasörü, `sonalore` repo klasörüyle Windows üzerinde aynı konuma denk gelebiliyordu. Yeni veri kökü `%LOCALAPPDATA%/SonaLoreData` ayrı bir klasördür. Eski `reports` ve `cache` klasörleri, hedef yoksa taşınır; taşınamayan eski raporlar arşivden okunur. Çakışan dosyalar üzerine yazılmaz; eski cache silinmez. Repo kökünde kalan eski `reports/` ve `cache/` Git tarafından yok sayılır. Hiçbir kullanıcı verisi push edilmez.
+
+## Tek kurulum ve otomatik güncelleme (v0.2.0)
 
 Git ve Python 3.10+ gereklidir (3.12 önerilir). İlk kez resmi repoyu klonlayın:
 
@@ -22,7 +30,7 @@ Başlatıcı her çalıştırmada resmi `main` dalına fast-forward güncellemes
 
 ## Gizlilik: kod ortak, kullanıcı verileri özel
 
-Varsayılan veri konumu Windows `%LOCALAPPDATA%/SonaLore`, Linux `$XDG_DATA_HOME/sonalore` (veya `~/.local/share/sonalore`), macOS `~/Library/Application Support/SonaLore`. Raporlar `reports/`, içerik önbelleği `cache/` altındadır; Git çalışma ağacının dışında kalır. POSIX üzerinde yeni veri kökü yalnızca hesap sahibine açıktır (0700); mevcut geniş izinli kök reddedilir. Windows'ta kullanıcı profilinin erişim izinleri kullanılır. Eski çıktı klasörleri otomatik taşınmaz veya silinmez; istenirse elle aktarılabilir. `--out` ve `--cache` ile başka konum seçilirse erişim izinleri ve senkronizasyon kullanıcının sorumluluğundadır.
+Varsayılan veri konumu Windows `%LOCALAPPDATA%/SonaLoreData`, Linux `$XDG_DATA_HOME/sonalore` (veya `~/.local/share/sonalore`), macOS `~/Library/Application Support/SonaLore`. Raporlar `reports/`, içerik önbelleği `cache/` altındadır; Git çalışma ağacının dışında kalır. POSIX üzerinde yeni veri kökü yalnızca hesap sahibine açıktır (0700); mevcut geniş izinli kök reddedilir. Windows'ta kullanıcı profilinin erişim izinleri kullanılır. Eski çıktı klasörleri otomatik taşınmaz veya silinmez; istenirse elle aktarılabilir. `--out` ve `--cache` ile başka konum seçilirse erişim izinleri ve senkronizasyon kullanıcının sorumluluğundadır.
 
 GitHub'a otomatik push, kayıt yükleme, ortak kullanıcı veritabanı, hesap zorunluluğu veya uygulama telemetrisi yoktur. Başlatıcı sadece kod güncellemesi alır; bağımlılıklar ve model ağırlıkları için indirme gerekebilir. Hugging Face ve pyannote telemetrisi süreç içinde kapatılır. Ollama sadece loopback üzerinden çağrılır; bulut model isimleri reddedilir ve metin gönderilmeden önce `/api/show` yerel model metadata kontrolü yapılır. Ollama sunucusunu güvenilir yerel süreç olarak çalıştırın ve sunucu ortamında `OLLAMA_NO_CLOUD=1` ayarlayın; bu kontrol kötü amaçlı veya yanlış yapılandırılmış yerel sunucuya karşı ağ izolasyonu garantisi değildir. Tam çevrimdışı kullanımda modelleri önceden indirin, `--no-update` ve `run --offline` kullanın; eksik bağımlılıkların kurulmasını önlemek için ortamı önceden hazırlayın. Mutlak ağ izolasyonu gerekiyorsa işletim sistemi güvenlik duvarı ile dış bağlantıları engelleyin.
 

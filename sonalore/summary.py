@@ -3,6 +3,7 @@ import json
 import re
 from urllib.request import Request, build_opener, ProxyHandler
 from .core import cached
+from .progress import stage
 from .privacy import local_model_name, check_model_info
 
 FIELDS = ('topics', 'projects', 'decisions', 'actions', 'risks', 'questions', 'details')
@@ -98,6 +99,7 @@ class Analyst:
         self.verified_model = False
 
     def call(self, data, allowed, instruction='Extract meeting knowledge.'):
+        stage("Yerel yapay zekâ notları hazırlanıyor")
         a = self.a
         config = [VERSION, a.llm, a.report_language, a.context, a.predict, SYSTEM, instruction, data]
         def request():

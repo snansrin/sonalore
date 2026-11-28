@@ -31,3 +31,6 @@ demo-output/
 *.srt
 *.vtt
 .env.*
+
+/reports/
+/cache/

@@ -8,6 +8,7 @@ import tempfile
 import wave
 from pathlib import Path
 from importlib.metadata import version, PackageNotFoundError
+from .progress import stage
 
 MEDIA = set('.wav .mp3 .m4a .aac .flac .ogg .opus .wma .aiff .mp4 .mkv .mov .webm .avi .mpeg .mpg .m4v .ts .3gp .mts .m2ts'.split())
 
@@ -108,6 +109,15 @@ def group_words(words, turns):
     return [dict(r, text=r['text'].strip()) for r in rows if r['text'].strip()]
 
 
+def pcm_input(wav):
+    """Use normalized PCM directly; bypass incompatible PyAV decoding APIs."""
+    import numpy as np
+    with wave.open(str(wav), "rb") as src:
+        if (src.getnchannels(), src.getsampwidth(), src.getframerate()) != (1, 2, 16000):
+            raise ValueError("Beklenen ses biçimi: 16 kHz mono PCM16.")
+        return np.frombuffer(src.readframes(src.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+
+
 class Engine:
     def __init__(self, args):
         self.args, self.model, self.diarizer = args, None, None
@@ -115,16 +125,20 @@ class Engine:
     def transcribe(self, wav):
         a = self.args
         if self.model is None:
+            stage("Whisper modeli hazırlanıyor / ilk kullanımda indiriliyor")
             from faster_whisper import WhisperModel
             self.model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, local_files_only=a.offline)
-        segments, info = self.model.transcribe(str(wav), language=None if a.language == 'auto' else a.language, beam_size=5, vad_filter=True, word_timestamps=True, initial_prompt=a.vocabulary or None, condition_on_previous_text=False)
+        stage("Ses metne dönüştürülüyor", 0)
+        segments, info = self.model.transcribe(pcm_input(wav), language=None if a.language == 'auto' else a.language, beam_size=5, vad_filter=True, word_timestamps=True, initial_prompt=a.vocabulary or None, condition_on_previous_text=False)
         rows, words = [], []
         for s in segments:
+            stage("Transkripsiyon (kayıt zamanına göre)", min(99, int(100*s.end/max(info.duration, 0.001))))
             if s.text.strip():
                 rows.append(dict(start=s.start, end=s.end, text=s.text.strip(), speaker='UNKNOWN', avg_logprob=s.avg_logprob))
             for w in s.words or []:
                 if w.start is not None and w.end is not None:
                     words.append(dict(start=w.start, end=w.end, text=w.word, probability=w.probability))
+        stage("Transkripsiyon tamamlandı", 100)
         return dict(language=info.language, duration=info.duration, rows=rows, words=words)
 
     def diarize(self, wav):

@@ -110,7 +110,7 @@ def main(argv=None):
             python = sync(ROOT, speakers)
             if update_only:
                 return 0
-            return subprocess.call([str(python), '-m', 'sonalore', *(args or ['--help'])], cwd=Path.cwd())
+            return subprocess.call([str(python), '-m', 'sonalore', *(args or ['desktop'])], cwd=Path.cwd())
     except (OSError, subprocess.SubprocessError) as exc:
         print(f'Başlatma başarısız: {exc}. Başka bir SonaLore işlemi açık olabilir; kurulum hatalarını kontrol edin.', file=sys.stderr)
         return 1

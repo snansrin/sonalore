@@ -7,7 +7,7 @@ from pathlib import Path
 def data_home():
     home = Path.home()
     if sys.platform == 'win32':
-        return Path(os.environ.get('LOCALAPPDATA') or home / 'AppData' / 'Local') / 'SonaLore'
+        return Path(os.environ.get('LOCALAPPDATA') or home / 'AppData' / 'Local') / 'SonaLoreData'
     if sys.platform == 'darwin':
         return home / 'Library' / 'Application Support' / 'SonaLore'
     return Path(os.environ.get('XDG_DATA_HOME') or home / '.local' / 'share') / 'sonalore'
@@ -23,6 +23,16 @@ def private_home():
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if os.name == 'posix' and root.stat().st_mode & 0o077:
         raise ValueError(f'Veri klasörü özel değil; yalnızca kendi hesabınıza izin verin: {root}')
+    if sys.platform == "win32":
+        legacy = root.with_name("SonaLore")
+        # The old Windows path could be the checkout. Move only known data folders.
+        for name in ("reports", "cache"):
+            old, new = legacy / name, root / name
+            if old.is_dir() and not old.is_symlink() and not new.exists():
+                try:
+                    old.rename(new)
+                except OSError:
+                    pass  # Preserve the original; the desktop can still read legacy reports.
     return root
 
 

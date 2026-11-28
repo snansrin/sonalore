@@ -9,6 +9,7 @@ from pathlib import Path
 from .core import Engine, cached, digest, discover, key, load, normalize, package, save, tracks, group_words
 from .summary import Analyst, merge
 from .report import render, transcript, stamp
+from .progress import stage
 from .privacy import configure, data_home, private_home, local_model_name
 
 
@@ -41,7 +42,9 @@ def report(a, directory, name, data, analyst):
     data = dict(data, rows=rows)
     save(directory/'transcript.json', data)
     transcript(directory, rows)
+    stage("Özet hazırlanıyor")
     notes, mode = analyst.summarize(rows)
+    stage("Rapor yazılıyor")
     render(directory, name, rows, notes, mode, analyst.overview(notes))
     print(f'OK: {directory / "report.html"}')
     return rows, notes, mode
@@ -59,6 +62,7 @@ def run(a, analyst):
     batch = []
     for source in discover(a.paths, a.manifest):
         try:
+            stage("Dosya ve önbellek kontrolü")
             filehash = digest(source)
             config = ['asr-v1', filehash, a.model, a.device, a.compute_type, a.language, a.vocabulary, package('faster-whisper')]
             dconfig = ['diar-v1', filehash, a.diar_model, a.device, a.speakers, package('pyannote.audio')]
@@ -67,10 +71,13 @@ def run(a, analyst):
             with tempfile.TemporaryDirectory(prefix='sonalore-') as tmp:
                 wav = Path(tmp)/'audio.wav'
                 def audio():
-                    if not wav.exists(): normalize(source, wav)
+                    if not wav.exists():
+                        stage("Ses hazırlanıyor")
+                        normalize(source, wav)
                     return wav
                 data = cached(a.cache, 'asr', config, lambda: engine.transcribe(audio()))
                 if a.diarize:
+                    stage("Konuşmacılar ayrılıyor")
                     turns = cached(a.cache, 'diarization', dconfig, lambda: engine.diarize(audio()))
                     if data['words']:
                         from .core import speaker_at
@@ -90,6 +97,7 @@ def run(a, analyst):
         except Exception as exc:
             errors += 1
             print(f'HATA {source}: {exc}', file=sys.stderr)
+    stage("İşlem tamamlanıyor")
     if len(batch) > 1:
         batch_report(a, batch, analyst)
     return int(bool(errors))
@@ -174,6 +182,9 @@ def main(argv=None):
             status = 0
         print(f'LLM çağrı: {analyst.calls} | giriş token: {analyst.input_tokens} | çıkış token: {analyst.output_tokens}')
         return status
+    except KeyboardInterrupt:
+        print("İşlem iptal edildi.", file=sys.stderr)
+        return 130
     except (ValueError, OSError, ImportError, RuntimeError) as exc:
         print(f'HATA: {exc}', file=sys.stderr)
         return 1
