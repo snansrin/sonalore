@@ -5,6 +5,7 @@ import re
 import shutil
 import sys
 import tempfile
+from time import perf_counter
 from pathlib import Path
 from .archive import TRASH
 from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, cached,
@@ -101,16 +102,25 @@ def run(a, analyst):
                         stage("Dip gürültüsü azaltılıyor" if cleanup else "Ses hazırlanıyor")
                         normalize(source, wav, cleanup)
                     return wav
+                asr_hit = (a.cache/'asr'/(key(config)+'.json')).is_file()
+                started = perf_counter()
                 data = cached(a.cache, 'asr', config, lambda: engine.transcribe(audio(a.cleanup)))
+                timing = dict(model=a.model, device=a.device, quality=a.quality, cleanup=a.cleanup,
+                              asr_cache_hit=asr_hit, asr_seconds=perf_counter()-started)
                 turns = None
                 if use_speakers:
                     stage("Konuşmacılar ayrılıyor")
+                    timing['diar_cache_hit'] = (a.cache/'diarization'/(key(dconfig)+'.json')).is_file()
+                    started = perf_counter()
                     try:
                         turns = cached(a.cache, 'diarization', dconfig, lambda: engine.diarize(audio()))
                     except Exception:
                         if a.diarize:
                             raise
                         print('UYARI: Otomatik konuşmacı ayrımı tamamlanamadı. Paket ve model erişimini kontrol edin. Transkript hazırlandı.', file=sys.stderr)
+                    finally:
+                        timing['diar_seconds'] = perf_counter()-started
+                data = dict(data, analysis_metrics=timing)
                 # Processing revisions get their own output so prior reviews and speaker names stay intact.
                 report_key = key([config, dconfig if turns is not None else None, a.llm, a.report_language])
                 directory = a.out / f'{slug}-{filehash[:12]}-{report_key[:8]}'
