@@ -41,7 +41,7 @@ def ready(home=None):
 
 def signature(home=None):
     p=folder(home)
-    return ['sherpa-v2-threshold065',PACKAGE,SEG_SHA,EMBED_SHA,
+    return ['sherpa-v3-threshold080',PACKAGE,SEG_SHA,EMBED_SHA,
             [(x.name,x.stat().st_mtime_ns) for x in (p/'segmentation.onnx',p/'embedding.onnx') if x.is_file()]]
 
 
@@ -65,7 +65,7 @@ def fetch(url,path,expected,max_size):
     if h.hexdigest()!=expected: raise ValueError(f'Model doğrulama toplamı uyuşmadı. SHA256={h.hexdigest()} · bytes={size}')
 
 
-def build(home=None,num_speakers=None,threshold=.65):
+def build(home=None,num_speakers=None,threshold=.8):
     import sherpa_onnx as so
     p=folder(home)
     cfg=so.OfflineSpeakerDiarizationConfig(
