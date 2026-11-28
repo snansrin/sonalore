@@ -92,7 +92,9 @@ class DesktopTests(unittest.TestCase):
             send = user.SendMessageW
             send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
             send.restype = ctypes.c_ssize_t
-            self.assertTrue(send(hwnd, 0x007F, 1, 0) or send(hwnd, 0x007F, 0, 0), 'Native window must expose an icon')
+            self.assertEqual(set(root._sonalore_native_icons), {0, 1})
+            for kind, (handle, _) in root._sonalore_native_icons.items():
+                self.assertEqual(send(hwnd, 0x007F, kind, 0), handle, 'Window must expose SonaLore ICO, not a generic icon')
         finally:
             root.destroy()
 
