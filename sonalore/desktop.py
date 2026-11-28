@@ -21,6 +21,7 @@ from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, co
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
+from .speaker_setup import MODEL as SPEAKER_MODEL, model_location
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
@@ -168,7 +169,8 @@ class Studio:
         self.advanced_button.grid(row=0, column=1, sticky='e', pady=(0, 4),padx=4)
         self.help_button = self.button(opts, 'Yardım (F1)', self.show_help)
         self.help_button.grid(row=0, column=2, sticky='e', pady=(0, 4))
-        self.button(advanced, 'Konuşmacı kurulumu', self.setup).grid(row=4, column=0, sticky='w', pady=(4, 0))
+        self.speaker_setup_button=self.button(advanced, 'Konuşmacı kurulumu', self.setup)
+        self.speaker_setup_button.grid(row=4, column=0, sticky='w', pady=(4, 0))
         self.button(advanced, 'Akıllı model seçimi', self.recommend).grid(row=4, column=1, sticky='w')
         ttk.Checkbutton(advanced, text='Akıllı ses temizleme', variable=self.cleanup).grid(row=4,column=2,sticky='w')
         tk.Label(advanced, text='Özel kelimeler / proje adları (isteğe bağlı)', bg=PAPER, fg=MUTED).grid(row=5,column=0,columnspan=3,sticky='w')
@@ -773,26 +775,33 @@ class Studio:
     def setup(self):
         if self.job: return
         if package('pyannote.audio') == 'not-installed':
-            if not messagebox.askyesno('Konuşmacı paketi', 'PyTorch ve konuşmacı paketi mevcut ortama kurulacak. Disk alanı gerekebilir. Devam?'): return
-            root = Path(__file__).resolve().parents[1]
-            self.spawn([sys.executable, '-u', '-c', 'from scripts.launch import sync; from pathlib import Path; sync(Path.cwd(), True)'], cwd=root, kind='speaker-setup')
+            if not messagebox.askyesno('Konuşmacı kurulumu','Otomatik konuşmacı ayrımı için PyTorch ve Pyannote kurulacak. İndirme ve disk alanı gerekebilir. Devam?',parent=self.root): return
+            root=Path(__file__).resolve().parents[1]
+            self.spawn([sys.executable,'-u','-c','from scripts.launch import sync; from pathlib import Path; sync(Path.cwd(), True)'],cwd=root,kind='speaker-setup')
         else:
-            messagebox.showinfo('Konuşmacı paketi', 'Paket mevcut. Hugging Face community-1 koşullarını kabul edin; erişim tokenını aşağıdaki pencerede yalnızca bu oturum için girin.')
             self.ask_speaker_token()
 
     def ask_speaker_token(self):
-        from tkinter.simpledialog import askstring
-        token = askstring('Hugging Face', 'Community-1 erişim anahtarı (bu oturum için). İlk konuşmacı analizinde model indirilebilir.', show='*', parent=self.root)
-        if token and token.strip():
-            self.token.set(token.strip())
+        if model_location(SPEAKER_MODEL) is not None:
             self.diarize.set(True)
+            self.spawn([sys.executable,'-u','-m','sonalore.speaker_setup'],cwd=self.home,kind='speaker-model')
+            return
+        if not self.token.get().strip():
+            if messagebox.askyesno('Konuşmacı modeli','İlk indirme için ücretsiz Community-1 modelinin erişim koşullarını kabul etmen ve Hugging Face okuma anahtarı oluşturman gerekiyor. Model sayfası açılsın mı?',parent=self.root):
+                webbrowser.open('https://huggingface.co/pyannote/speaker-diarization-community-1')
+                webbrowser.open('https://huggingface.co/settings/tokens')
+            token=simpledialog.askstring('Konuşmacı erişim anahtarı','Hugging Face okuma anahtarı (yalnız bu oturumda):',show='*',parent=self.root)
+            if not token or not token.strip(): return
+            self.token.set(token.strip())
+        self.diarize.set(True)
+        self.spawn([sys.executable,'-u','-m','sonalore.speaker_setup'],cwd=self.home,kind='speaker-model')
 
     def start(self):
         if self.job: return
         if not self.paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
         tracks = self.tracks.get()
-        if tracks and (not self.diarize.get() or self.offline.get() or package('pyannote.audio') == 'not-installed'):
-            messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için konuşmacı kurulumu ve otomatik konuşmacı ayrımı açık, Çevrimdışı ASR kapalı olmalı.')
+        if tracks and (not self.diarize.get() or package('pyannote.audio') == 'not-installed' or (self.offline.get() and model_location(SPEAKER_MODEL) is None)):
+            messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için konuşmacı kurulumu ve otomatik konuşmacı ayrımı açık olmalı; çevrimdışı kullanımda yerel model gerekli.')
             return
         missing = [p.name for p in self.paths if not p.exists()]
         if missing:
@@ -860,6 +869,8 @@ class Studio:
                     self.status.set('Tamamlandı · konuşmacı ayrımı atlandı. Ayrıntılar işlem günlüğünde.')
                 if value == 0 and self.kind == 'speaker-setup':
                     self.ask_speaker_token()
+                if value==0 and self.kind=='speaker-model':
+                    self.token.set(''); self.save_workspace(); self.status.set('Konuşmacı modeli hazır · sonraki analizlerde otomatik ayrım')
                 if self.kind=='template': self.finish_ai_template(value)
                 if self.kind=='question':
                     try:
