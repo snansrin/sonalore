@@ -6,13 +6,26 @@ import unittest
 import wave
 from unittest.mock import patch
 from pathlib import Path
-from sonalore.core import cached, cached_with_status, discover, group_words, normalize, tracks
+from sonalore.core import cached, cached_with_status, discover, group_words, key, normalize, save, tracks
 from sonalore.summary import valid_notes, extract, chunks
 from sonalore.cli import main
 from sonalore.report import write_bundle
 from sonalore.review import verify_playback_source
 
 class Tests(unittest.TestCase):
+    def test_stale_transcript_draft_does_not_publish(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = {'rows': [{'id': 'S1', 'start': 0, 'end': 1, 'speaker': 'A', 'text': 'Yeni metin'}]}
+            report = root/'transcript.json'
+            draft = root/'transcript-edits.pending.json'
+            save(report, data)
+            save(draft, {'version': 1, 'base_revision': key({}), 'changes': {'S1': 'Eski düzenleme'}})
+            self.assertEqual(main(['edit-transcript', str(root), str(draft),
+                                   '--out', str(root/'out'), '--cache', str(root/'cache')]), 1)
+            self.assertEqual(json.loads(report.read_text(encoding='utf-8')), data)
+            self.assertTrue(draft.is_file())
+
     def test_cancel_normalization_retains_previous_target(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

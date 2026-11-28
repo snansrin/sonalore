@@ -1,6 +1,6 @@
 """Local transcript corrections: keep evidence IDs, timecodes and raw ASR text."""
 from pathlib import Path
-from .core import load
+from .core import key, load
 from .report import write_bundle
 
 
@@ -50,6 +50,10 @@ def preserve_corrections(directory, data):
 def revise(directory, changes, analyst):
     directory = Path(directory)
     previous = load(directory/'transcript.json')
+    if isinstance(changes, dict) and changes.get('version') == 1:
+        if changes.get('base_revision') != key(previous):
+            raise ValueError('Rapor taslak açıldıktan sonra değişti. Taslak diskte korundu.')
+        changes = changes.get('changes')
     if not analyst.a.llm and (directory/'notes.json').exists() and load(directory/'notes.json').get('mode') == 'ollama':
         raise ValueError('Önceki AI raporu için yerel Ollama modeli seçilmelidir.')
     data = corrected(previous, changes)

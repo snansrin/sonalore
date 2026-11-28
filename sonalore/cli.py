@@ -357,7 +357,17 @@ def main(argv=None):
             if a.command == 'rename-speakers':
                 relabel(a.directory, load(a.names), analyst)
             else:
-                revise(a.directory, load(a.changes), analyst)
+                changes = load(a.changes)
+                revise(a.directory, changes, analyst)
+                managed = (a.changes.parent.resolve() == a.directory.resolve()
+                           and re.fullmatch(r'transcript-edits(?:-[0-9a-f]{12})?\.pending\.json',
+                                            a.changes.name))
+                if managed and isinstance(changes, dict) and changes.get('version') == 1:
+                    try:
+                        if load(a.changes) == changes:
+                            a.changes.unlink()
+                    except (OSError, ValueError):
+                        pass
             # Refresh existing batch reports built from this exact recording folder.
             for sources_path in a.directory.parent.glob('batch-*/sources.json'):
                 sources = load(sources_path)

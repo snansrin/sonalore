@@ -2,7 +2,7 @@
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, messagebox, simpledialog
-from .core import load, save
+from .core import key, load, save
 from .report import stamp
 from .corrections import validate_text
 from .review import bookmark_for, bookmarks, set_bookmark, verify_playback_source
@@ -17,8 +17,17 @@ class TranscriptEditor:
         self.uncertain = uncertain_words(data)
         self.pending = {}
         self.draft_path = self.directory/'transcript-edits.pending.json'
+        self.base_revision = key(data)
+        self.stale_draft = False
         try:
             saved = load(self.draft_path)
+            if isinstance(saved, dict) and saved.get('version') == 1:
+                self.stale_draft = saved.get('base_revision') != self.base_revision
+                if self.stale_draft:
+                    self.draft_path = self.draft_path.with_name(
+                        f'transcript-edits-{self.base_revision[:12]}.pending.json')
+                    saved = load(self.draft_path)
+                saved = saved.get('changes') if isinstance(saved, dict) and saved.get('base_revision') == self.base_revision else None
             if isinstance(saved, dict):
                 self.pending = {i:validate_text(v) for i,v in saved.items() if i in self.rows and v != self.rows[i]['text']}
         except (OSError, ValueError): pass
@@ -33,6 +42,8 @@ class TranscriptEditor:
         w.protocol('WM_DELETE_WINDOW', self.close)
         frame = ttk.Frame(w, padding=16); frame.pack(fill='both', expand=True)
         ttk.Label(frame, text='Transkript inceleme', font=(app.family,18,'bold')).pack(anchor='w')
+        if self.stale_draft:
+            ttk.Label(frame, text='Önceki taslak farklı bir rapor sürümüne ait. Taslak diskte korundu.').pack(anchor='w')
         filters = ttk.Frame(frame)
         filters.pack(fill='x', pady=(10, 0))
         self.low = tk.BooleanVar(master=w)
@@ -259,7 +270,8 @@ class TranscriptEditor:
         if old.get('mode')=='ollama' and not model:
             messagebox.showinfo('Yerel model','Önce önceki raporun Ollama modelini gelişmiş ayarlara yaz.',parent=self.window); return
         path=self.draft_path
-        try: save(path,self.pending)
+        try:
+            save(path, dict(version=1, base_revision=self.base_revision, changes=self.pending))
         except OSError as exc:
             messagebox.showerror('Metni düzelt',str(exc),parent=self.window); return
         import sys
