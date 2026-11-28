@@ -22,7 +22,7 @@ from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, co
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
-from .speaker_setup import MODEL as SPEAKER_MODEL, model_location
+from . import open_speakers
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
@@ -871,33 +871,19 @@ class Studio:
 
     def setup(self):
         if self.job: return
-        if package('pyannote.audio') == 'not-installed':
-            if not messagebox.askyesno('Konuşmacı kurulumu','Otomatik konuşmacı ayrımı için PyTorch ve Pyannote kurulacak. İndirme ve disk alanı gerekebilir. Devam?',parent=self.root): return
-            root=Path(__file__).resolve().parents[1]
-            self.spawn([sys.executable,'-u','-c','from scripts.launch import sync; from pathlib import Path; sync(Path.cwd(), True)'],cwd=root,kind='speaker-setup')
-        else:
-            self.ask_speaker_token()
-
-    def ask_speaker_token(self):
-        if model_location(SPEAKER_MODEL) is not None:
-            self.diarize.set(True)
-            self.spawn([sys.executable,'-u','-m','sonalore.speaker_setup'],cwd=self.home,kind='speaker-model')
+        if open_speakers.ready(self.home):
+            self.diarize.set(True); self.save_workspace()
+            self.status.set('Yerel konuşmacı motoru hazır · hesap gerekmez')
+            messagebox.showinfo('Konuşmacılar','Yerel model hazır. Kayıtları yeniden analiz ederek konuşmacıları ayırabilirsin.',parent=self.root)
             return
-        if not self.token.get().strip():
-            if messagebox.askyesno('Konuşmacı modeli','İlk indirme için ücretsiz Community-1 modelinin erişim koşullarını kabul etmen ve Hugging Face okuma anahtarı oluşturman gerekiyor. Model sayfası açılsın mı?',parent=self.root):
-                webbrowser.open('https://huggingface.co/pyannote/speaker-diarization-community-1')
-                webbrowser.open('https://huggingface.co/settings/tokens')
-            token=simpledialog.askstring('Konuşmacı erişim anahtarı','Hugging Face okuma anahtarı (yalnız bu oturumda):',show='*',parent=self.root)
-            if not token or not token.strip(): return
-            self.token.set(token.strip())
-        self.diarize.set(True)
-        self.spawn([sys.executable,'-u','-m','sonalore.speaker_setup'],cwd=self.home,kind='speaker-model')
+        if not messagebox.askyesno('Yerel konuşmacı motoru','İlk kullanım için yaklaşık 47 MB model ve ONNX çalışma paketi indirilecek. Hesap, abonelik veya erişim anahtarı gerekmez. Devam?',parent=self.root): return
+        self.spawn([sys.executable,'-u','-m','sonalore.open_speakers','prepare',str(self.home)],cwd=self.home,kind='speaker-model')
 
     def start(self):
         if self.job: return
         if not self.paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
         tracks = self.tracks.get()
-        if tracks and (not self.diarize.get() or package('pyannote.audio') == 'not-installed' or (self.offline.get() and model_location(SPEAKER_MODEL) is None)):
+        if tracks and (not self.diarize.get() or not open_speakers.ready(self.home)):
             messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için konuşmacı kurulumu ve otomatik konuşmacı ayrımı açık olmalı; çevrimdışı kullanımda yerel model gerekli.')
             return
         missing = [p.name for p in self.paths if not p.exists()]
@@ -916,7 +902,6 @@ class Studio:
         if kind in ('analysis','template','translation','isolation'): self.cancel_button.pack(side='right',padx=(4,0))
         self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template','translation','isolation') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
-        if self.token.get(): env['HF_TOKEN'] = self.token.get()
         def worker():
             try:
                 with subprocess.Popen(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as proc:
@@ -964,10 +949,8 @@ class Studio:
                 if value not in (0, 130): self.show_failure(value)
                 if value == 0 and self.speaker_warning:
                     self.status.set('Tamamlandı · konuşmacı ayrımı yok. Konuşmacılar düğmesinden kurulumu kontrol edin.')
-                if value == 0 and self.kind == 'speaker-setup':
-                    self.ask_speaker_token()
                 if value==0 and self.kind=='speaker-model':
-                    self.token.set(''); self.save_workspace(); self.status.set('Konuşmacı modeli hazır · sonraki analizlerde otomatik ayrım')
+                    self.token.set(''); self.diarize.set(True); self.save_workspace(); self.status.set('Konuşmacı modeli hazır · sonraki analizlerde otomatik ayrım')
                 if value==0 and self.kind=='isolation': self.finish_isolation()
                 if value==0 and self.kind=='isolation-setup': self.status.set('Deneysel ses izolasyonu hazır · Diğer işlemler menüsünden aç')
                 if self.kind in ('template','translation'): self.finish_ai_template(value)
