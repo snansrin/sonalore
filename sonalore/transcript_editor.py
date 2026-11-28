@@ -7,12 +7,14 @@ from .report import stamp
 from .corrections import validate_text
 from .review import bookmark_for, bookmarks, set_bookmark
 from .waveform_panel import WaveformPanel
+from .targeted_review import uncertain_words
 
 
 class TranscriptEditor:
     def __init__(self, app, data, *, focus_id=None):
         self.app, self.data, self.directory = app, data, app.selected
         self.rows = {r['id']:r for r in data['rows']}
+        self.uncertain = uncertain_words(data)
         self.pending = {}
         self.draft_path = self.directory/'transcript-edits.pending.json'
         try:
@@ -50,6 +52,8 @@ class TranscriptEditor:
         ttk.Label(frame,textvariable=self.detail).pack(anchor='w')
         self.text = tk.Text(frame,height=4,wrap='word',font=(app.family,12),undo=True,padx=8,pady=6)
         self.text.pack(fill='x',pady=6)
+        self.word_warning=tk.StringVar(master=w)
+        ttk.Label(frame,textvariable=self.word_warning,wraplength=680).pack(anchor='w')
         self.suggestion_text=tk.StringVar(master=w)
         suggestion=ttk.Frame(frame); suggestion.pack(fill='x')
         ttk.Label(suggestion,textvariable=self.suggestion_text,wraplength=530).pack(side='left',fill='x',expand=True)
@@ -95,6 +99,8 @@ class TranscriptEditor:
             text = 'Taslak'
         elif r.get('edited'):
             text = 'Düzeltilmiş'
+        elif r['id'] in self.uncertain:
+            text = 'Kelime kontrolü'
         elif isinstance(confidence, (int, float)):
             text = 'Kontrol önerilir' if confidence < .65 else 'Normal'
         else:
@@ -127,7 +133,7 @@ class TranscriptEditor:
         self.table.delete(*self.table.get_children())
         for ident,r in self.rows.items():
             confidence=r.get('confidence')
-            if self.low.get() and (not isinstance(confidence,(int,float)) or confidence >= .65 or (r.get('edited') and ident not in self.pending)): continue
+            if self.low.get() and (r.get('edited') or (ident not in self.uncertain and (not isinstance(confidence,(int,float)) or confidence >= .65))): continue
             if self.marked.get() and bookmark_for(self.bookmarks, r) is None:
                 continue
             self.table.insert('','end',iid=ident,values=(stamp(r['start'])[:8],r['speaker'],self.label(r),self.value(ident)))
@@ -165,6 +171,8 @@ class TranscriptEditor:
         else:
             self.suggestion_text.set('')
         self.suggestion_button.configure(state='normal' if text else 'disabled')
+        words=self.uncertain.get(row['id'],[]) if row else []
+        self.word_warning.set('Dinleyerek kontrol edin: '+', '.join(words) if words else '')
 
     def apply_suggestion(self):
         if self.current is None: return
