@@ -280,7 +280,10 @@ class RecorderPanel:
         if recording.usable():
             self.saved = recording.path
             self.app.add([recording.path])
-            self.status.set('Kaydedildi · analiz kuyruğuna eklendi')
+            if getattr(recording, 'low_disk', False):
+                self.status.set('Disk alanı azaldı · kayıt kaydedildi ve kuyruğa eklendi')
+            else:
+                self.status.set('Kaydedildi · analiz kuyruğuna eklendi')
             self.level.set('Son 6 saniye')
             self.play.pack(side='right', padx=(5, 0))
             if self.embedded:

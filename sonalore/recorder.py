@@ -48,6 +48,9 @@ def capture_command(exe,device,path,live=False,*,meter=False):
     return args
 
 
+RECORDING_DISK_RESERVE = 32 * 1024**2
+
+
 class Recording:
     def __init__(self,home,device,*,live=False,language='auto'):
         if sys.platform!='win32': raise ValueError('Mikrofon kaydı şimdilik Windows içindir.')
@@ -55,10 +58,14 @@ class Recording:
         if not exe: raise ValueError('FFmpeg bulunamadı.')
         parent=Path(home)/'recordings'
         parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        if shutil.disk_usage(parent).free < RECORDING_DISK_RESERVE:
+            raise ValueError('Kayıt için en az 32 MiB boş disk alanı gerekli.')
         folder=Path(tempfile.mkdtemp(prefix=datetime.now().strftime('%Y-%m-%d_%H-%M-%S-'),dir=parent))
         self.path=folder/'toplanti.flac'
         self.log=folder/'capture.log'
         self.started=time.monotonic(); self.stop_at=None
+        self.next_disk_check = self.started + 2
+        self.low_disk = False
         self.preview=None
         with self.log.open('wb') as errors:
             self.process=subprocess.Popen(capture_command(exe,device,self.path,live,meter=True),stdin=subprocess.PIPE,
@@ -79,6 +86,16 @@ class Recording:
 
     def poll(self):
         code=self.process.poll()
+        if code is None and self.stop_at is None:
+            now = time.monotonic()
+            if now >= self.next_disk_check:
+                self.next_disk_check = now + 2
+                try:
+                    self.low_disk = shutil.disk_usage(self.path.parent).free < RECORDING_DISK_RESERVE
+                except OSError:
+                    pass
+                if self.low_disk:
+                    self.stop()
         if code is None and self.stop_at is not None and time.monotonic()-self.stop_at>12:
             try: self.process.kill()
             except OSError: pass

@@ -4,11 +4,30 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from sonalore.live_preview import frame,read_frame,infer,RATE,SECONDS
 from sonalore.recorder import capture_command,Recording
 
 
 class LivePreviewTests(unittest.TestCase):
+    def test_low_disk_blocks_capture_and_stops_active_capture(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch('sonalore.recorder.sys.platform', 'win32'), \
+                patch('sonalore.recorder.shutil.which', return_value='ffmpeg'), \
+                patch('sonalore.recorder.shutil.disk_usage', return_value=SimpleNamespace(free=0)), \
+                patch('sonalore.recorder.subprocess.Popen') as spawn:
+            with self.assertRaisesRegex(ValueError, '32 MiB'):
+                Recording(directory, 'test')
+            spawn.assert_not_called()
+            recording = Recording.__new__(Recording)
+            recording.path = Path(directory)/'recording.flac'
+            recording.stop_at = None
+            recording.next_disk_check = 0
+            recording.process = SimpleNamespace(poll=lambda: None, stdin=io.BytesIO())
+            self.assertIsNone(recording.poll())
+            self.assertTrue(recording.low_disk)
+            self.assertEqual(recording.process.stdin.getvalue(), b'q\n')
+
     def test_capture_reader_queues_partial_final_frame(self):
         import queue
         import threading
