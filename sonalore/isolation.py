@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .core import load,save
 from .progress import stage
+from .media_clock import interval_pcm
 
 MODEL='speechbrain/sepformer-whamr16k'
 REVISION='21a5b500c6f52fddc387c5d9e5fb13ffd6f039c5'
@@ -109,18 +110,11 @@ def interval(start,end):
     return start,end
 
 
-def clip(source,start,end):
+def clip(source,start,end,*,audio_index=0):
     source=Path(source).resolve(strict=True)
     if not source.is_file(): raise ValueError('Orijinal kayıt bulunamadı.')
     start,end=interval(start,end)
-    exe=shutil.which('ffmpeg')
-    if not exe: raise ValueError('FFmpeg bulunamadı.')
-    args=[exe,'-nostdin','-v','error','-protocol_whitelist','file,pipe,crypto',
-          '-ss',str(start),'-i',str(source),'-t',str(end-start),'-map','0:a:0',
-          '-vn','-ac','1','-ar',str(RATE),'-f','s16le','-c:a','pcm_s16le','pipe:1']
-    result=subprocess.run(args,capture_output=True,check=True,timeout=30,
-                           creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    data=result.stdout
+    data=interval_pcm(source,start,end,audio_index=audio_index,rate=RATE,timeout=30)
     if not RATE*2<=len(data)<=MAX_SECONDS*RATE*2 or len(data)%2:
         raise ValueError('Seçilen kaynak ses aralığı geçersiz veya eksik.')
     return data
@@ -132,11 +126,11 @@ def validate_pair(pair,size):
     return pair
 
 
-def separate(source,start,end,output,home,runner=None):
+def separate(source,start,end,output,home,runner=None,*,audio_index=0):
     start,end=interval(start,end)
     if output.exists(): raise ValueError('İzolasyon çıktı klasörü zaten mevcut.')
     stage('Kısa kaynak bölümü hazırlanıyor')
-    pcm=clip(source,start,end)
+    pcm=clip(source,start,end,audio_index=audio_index)
     stage('İki ses birbirinden ayrılıyor')
     if runner is None:
         model=load_model(home)
@@ -150,7 +144,7 @@ def separate(source,start,end,output,home,runner=None):
             with wave.open(str(work/f'kanal-{i}.wav'),'wb') as wav:
                 wav.setparams((1,2,RATE,0,'NONE','not compressed')); wav.writeframes(data)
         save(work/'source.json',dict(model=MODEL,revision=REVISION,source=str(source),
-             start=start,end=start+len(pcm)/(2*RATE),requested_end=end,anonymous=True,experimental=True))
+             start=start,end=start+len(pcm)/(2*RATE),requested_end=end,audio_index=audio_index,anonymous=True,experimental=True))
         work.rename(output)
     return output
 
@@ -161,7 +155,7 @@ def main():
     for name in ('prepare','prepare-model'):
         p=sub.add_parser(name); p.add_argument('home',type=Path)
     p=sub.add_parser('run'); p.add_argument('home',type=Path); p.add_argument('source',type=Path)
-    p.add_argument('start',type=float); p.add_argument('end',type=float); p.add_argument('output',type=Path)
+    p.add_argument('start',type=float); p.add_argument('end',type=float); p.add_argument('output',type=Path); p.add_argument('--audio-index',type=int,default=0)
     args=parser.parse_args()
     try:
         if args.action=='prepare': prepare(args.home)
@@ -170,7 +164,7 @@ def main():
             os.environ['HF_HUB_OFFLINE']='1'
             os.environ['HF_HUB_DISABLE_TELEMETRY']='1'
             if not ready(args.home): raise ValueError('Önce deneysel izolasyon modelini hazırlayın.')
-            separate(args.source,args.start,args.end,args.output,args.home)
+            separate(args.source,args.start,args.end,args.output,args.home,audio_index=args.audio_index)
         return 0
     except KeyboardInterrupt: return 130
     except Exception as exc:
