@@ -257,6 +257,8 @@ class Studio:
         self.report_button.grid(row=0,column=1,padx=(4,0))
         self.more_button = ttk.Menubutton(top,text='Diğer işlemler')
         self.more_menu = tk.Menu(self.more_button,tearoff=False)
+        self.more_menu.add_command(label='Kaynak bölümleri', accelerator='Alt+K', command=self.show_citations)
+        root.bind('<Alt-k>', lambda _: self.show_citations())
         for label,action in [('Kalite ölçümü',self.show_quality),('Klasörü aç',self.open_folder),('Sesi durdur',self.stop_player),('Görevler',self.tasks)]:
             self.more_menu.add_command(label=label,command=action)
         self.template_menu = tk.Menu(self.more_menu,tearoff=False)
@@ -682,6 +684,54 @@ class Studio:
             if tag.startswith('source:'):
                 self.open_citation(tag.removeprefix('source:'))
                 return 'break'
+
+    def show_citations(self):
+        if self.job or not self.citations:
+            return None
+        window = tk.Toplevel(self.root)
+        window.title('Kaynak bölümleri')
+        window.transient(self.root)
+        window.geometry('620x390')
+        frame = ttk.Frame(window, padding=12)
+        frame.pack(fill='both', expand=True)
+        ttk.Label(frame, text='Zaman ve konuşmacıya göre kaynak seçin').pack(anchor='w')
+        body = ttk.Frame(frame)
+        body.pack(fill='both', expand=True, pady=8)
+        palette = DARK if self.dark else {}
+        items = tk.Listbox(body, exportselection=False, bg=palette.get(WHITE, WHITE),
+                           fg=palette.get(INK, INK), selectbackground=palette.get(SELECT, SELECT),
+                           selectforeground=palette.get(INK, INK))
+        scrollbar = ttk.Scrollbar(body, orient='vertical', command=items.yview)
+        items.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side='right', fill='y')
+        items.pack(side='left', fill='both', expand=True)
+        references = tuple(self.citations)
+        labels = []
+        for ident in references:
+            row, _ = self.citations[ident]
+            time = stamp(row['start'])[:8]
+            text = ' '.join(row.get('text', '').split())[:160]
+            labels.append(f"{time}  ·  {row.get('speaker', '')}  ·  {text}")
+        items.insert('end', *labels)
+
+        def open_selected(event=None):
+            selection = items.curselection()
+            if selection:
+                ident = references[selection[0]]
+                window.destroy()
+                self.open_citation(ident)
+            return 'break'
+
+        ttk.Button(frame, text='Kaynağı aç', command=open_selected).pack(anchor='e')
+        items.bind('<Return>', open_selected)
+        items.bind('<Double-Button-1>', open_selected)
+        window.bind('<Escape>', lambda _: window.destroy())
+        window.update_idletasks()
+        window.grab_set()
+        items.selection_set(0)
+        items.activate(0)
+        items.focus_set()
+        return window
 
     def open_citation(self, ident):
         if self.job or ident not in self.citations:

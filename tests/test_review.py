@@ -203,6 +203,16 @@ class ReviewTests(unittest.TestCase):
                 view = app.views['Tam özet']
                 refs = view.tag_ranges('source:S00002')
                 self.assertTrue(refs)
+                with patch.object(app, 'open_citation') as open_citation:
+                    picker = app.show_citations()
+                    frame = picker.winfo_children()[0]
+                    body = frame.winfo_children()[1]
+                    items = body.winfo_children()[0]
+                    self.assertIn('00:00:04', items.get(1))
+                    items.selection_clear(0, 'end')
+                    items.selection_set(1)
+                    frame.winfo_children()[2].invoke()
+                    open_citation.assert_called_once_with('S00002')
                 app.tabs.select(1)
                 view.see(refs[0])
                 root.update()
