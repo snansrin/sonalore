@@ -12,6 +12,12 @@ class TranscriptEditor:
         self.app, self.data, self.directory = app, data, app.selected
         self.rows = {r['id']:r for r in data['rows']}
         self.pending = {}
+        self.draft_path = self.directory/'transcript-edits.pending.json'
+        try:
+            saved = load(self.draft_path)
+            if isinstance(saved, dict):
+                self.pending = {i:validate_text(v) for i,v in saved.items() if i in self.rows and v != self.rows[i]['text']}
+        except (OSError, ValueError): pass
         self.current = None
         self.window = w = tk.Toplevel(app.root)
         w.title('Dinle ve düzelt'); w.transient(app.root)
@@ -39,7 +45,7 @@ class TranscriptEditor:
         ttk.Button(controls,text='Bölümü dinle',command=self.listen).pack(side='left',padx=4)
         ttk.Button(controls,text='Sesi durdur',command=app.stop_player).pack(side='left',padx=4)
         ttk.Button(controls,text='İlk metne dön',command=self.restore).pack(side='right')
-        self.state = tk.StringVar(master=w, value='0 değişiklik')
+        self.state = tk.StringVar(master=w, value=f'{len(self.pending)} değişiklik · henüz rapora yazılmadı')
         bottom=ttk.Frame(frame); bottom.pack(fill='x',pady=(12,0))
         ttk.Label(bottom,textvariable=self.state).pack(side='left')
         ttk.Button(bottom,text='Düzeltmeleri uygula ve raporu yenile',command=self.apply).pack(side='right')
@@ -109,6 +115,10 @@ class TranscriptEditor:
     def close(self):
         if not self.capture(): return
         if self.pending and not messagebox.askyesno('Metni düzelt','Kaydedilmemiş değişikliklerden vazgeçilsin mi?',parent=self.window): return
+        if self.pending:
+            try: self.draft_path.unlink(missing_ok=True)
+            except OSError as exc:
+                messagebox.showerror('Metni düzelt',str(exc),parent=self.window); return
         self.app.stop_player(); self.window.destroy()
 
     def apply(self):
@@ -121,7 +131,7 @@ class TranscriptEditor:
         except (OSError,ValueError): old={}
         if old.get('mode')=='ollama' and not model:
             messagebox.showinfo('Yerel model','Önce önceki raporun Ollama modelini gelişmiş ayarlara yaz.',parent=self.window); return
-        path=directory/'transcript-edits.pending.json'
+        path=self.draft_path
         try: save(path,self.pending)
         except OSError as exc:
             messagebox.showerror('Metni düzelt',str(exc),parent=self.window); return
