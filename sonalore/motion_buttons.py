@@ -60,13 +60,13 @@ class MotionButtons:
             name=self.name(dark,primary,step)
             element=name+'.rounded'
             self.style.element_create(element,'image',normal,('disabled',inactive),('pressed',press),('focus',focus),
-                                      border=self.radius,sticky='nsew')
+                                      border=self.radius,padding=(3,2,3,2),sticky='nsew')
             for paper in (False,True):
                 variant=self.name(dark,primary,step,paper)
                 surface=('#101820' if paper else '#17212b') if dark else ('#f5f6f8' if paper else '#ffffff')
                 self.style.layout(variant,[(element,{'sticky':'nsew','children':[
                     ('Button.padding',{'sticky':'nsew','children':[('Button.label',{'sticky':'nsew'})]})]})])
-                self.style.configure(variant,font=(self.family,10,'bold'),padding=(12,7),foreground=fg,
+                self.style.configure(variant,font=(self.family,10,'bold'),padding=(11,5),foreground=fg,
                                      background=surface,anchor='center')
                 self.style.map(variant,foreground=[('disabled',muted),('!disabled',fg)])
 
