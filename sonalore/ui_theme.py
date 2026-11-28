@@ -7,12 +7,16 @@ import tkinter as tk
 from tkinter import font, ttk
 
 INK = '#17212b'
-PAPER = '#f5f6f8'
+PAPER = '#f2f4f7'
 WHITE = '#ffffff'
-MUTED = '#53616e'
-ACCENT = '#2158b4'
-LINE = '#d6dce4'
-SELECT = '#e0eafb'
+SIDEBAR = '#e8edf4'
+MUTED = '#4c5b70'
+ACCENT = '#214f98'
+LINE = '#cbd5e1'
+SELECT = '#dce9fd'
+DARK = {WHITE:'#17212b', PAPER:'#101820', SIDEBAR:'#182735', INK:'#eaf0f6',
+        MUTED:'#b8c5d2', LINE:'#455361', SELECT:'#294368'}
+ACTIVE_LINK = '#aacbff'
 
 
 def enable_dpi_awareness():
@@ -37,7 +41,7 @@ def enable_dpi_awareness():
 
 
 APP_ID = 'SonaLore.Studio.Desktop'
-APP_ICON = Path(__file__).resolve().parents[1] / 'SonaLore-quill-v4.ico'
+APP_ICON = Path(__file__).resolve().parents[1] / 'SonaLore-quill-v5.ico'
 
 
 def refresh_windows_shortcut():
@@ -152,6 +156,31 @@ def create_root():
     return root
 
 
+def apply_theme(root, dark=False):
+    colors = DARK if dark else {}
+    paper, surface, ink, muted, line, selected = (
+        colors.get(color, color) for color in (PAPER, WHITE, INK, MUTED, LINE, SELECT)
+    )
+    accent = ACTIVE_LINK if dark else ACCENT
+    style = ttk.Style(root)
+    style.configure('.', foreground=ink, background=paper, bordercolor=line,
+                    lightcolor=paper, darkcolor=paper, focuscolor=accent)
+    style.configure('TNotebook', background=surface, borderwidth=0, tabmargins=0)
+    style.configure('TNotebook.Tab', padding=(12, 7), foreground=muted, background=paper, borderwidth=0)
+    style.map('TNotebook.Tab', background=[('selected', selected), ('active', surface)],
+              foreground=[('selected', accent), ('active', ink)])
+    style.configure('TProgressbar', background=ACCENT, troughcolor=line, borderwidth=0,
+                    lightcolor=ACCENT, darkcolor=ACCENT, thickness=5)
+    style.configure('TCombobox', padding=5, fieldbackground=surface, foreground=ink,
+                    bordercolor=line, arrowcolor=ink, arrowsize=14)
+    style.map('TCombobox', fieldbackground=[('readonly', surface)], foreground=[('readonly', ink)])
+    style.configure('TEntry', padding=5, fieldbackground=surface, bordercolor=line)
+    style.map('TEntry', bordercolor=[('focus', accent)])
+    style.configure('TCheckbutton', background=paper, foreground=ink)
+    style.configure('TMenubutton', padding=(9,5), background=surface, arrowcolor=ink)
+    style.configure('Vertical.TScrollbar', background=line, troughcolor=surface, arrowcolor=muted, arrowsize=11)
+
+
 def configure(root):
     families = set(font.families(root))
     family = 'Segoe UI' if 'Segoe UI' in families else 'DejaVu Sans' if 'DejaVu Sans' in families else font.nametofont('TkDefaultFont').actual('family')
@@ -160,13 +189,6 @@ def configure(root):
     root.option_add('*Font', (family, 11))
     style = ttk.Style(root)
     style.theme_use('clam')
-    style.configure('.', font=(family, 11), foreground=INK, background=PAPER)
-    style.configure('TNotebook', background=PAPER, borderwidth=0, tabmargins=0)
-    style.configure('TNotebook.Tab', padding=(13, 9), background=PAPER, foreground=MUTED, borderwidth=0)
-    style.map('TNotebook.Tab', background=[('selected', WHITE), ('active', SELECT)], foreground=[('selected', ACCENT)])
-    style.configure('TProgressbar', background=ACCENT, troughcolor=LINE, borderwidth=0, lightcolor=ACCENT, darkcolor=ACCENT, thickness=6)
-    style.configure('TCombobox', padding=5, fieldbackground=WHITE, foreground=INK, bordercolor=LINE, arrowsize=15)
-    style.map('TCombobox', fieldbackground=[('readonly', WHITE)], foreground=[('readonly', INK)])
-    style.configure('TEntry', padding=6, fieldbackground=WHITE, bordercolor=LINE)
-    style.configure('TCheckbutton', background=PAPER, foreground=INK)
+    style.configure('.', font=(family, 11))
+    apply_theme(root)
     return family

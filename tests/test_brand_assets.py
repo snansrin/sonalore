@@ -49,6 +49,22 @@ class BrandAssetTests(unittest.TestCase):
         for x,y in ((0,0),(0,31),(31,0),(31,31)):
             self.assertEqual(pixels[y*stride+1+x*4+3],0)
         r,g,b,a=pixels[4*stride+1+19*4:4*stride+1+20*4]
-        self.assertGreater(min(r,g,b),100)
+        self.assertLess(max(r,g,b),125)
         self.assertEqual(a,255)
         self.assertEqual(pixels[16*stride+1+16*4+3],255)
+        colors = [pixels[y*stride+1+x*4:y*stride+5+x*4] for y in range(32) for x in range(32)]
+        self.assertTrue(any(r > 230 and g > 180 and b < r and a == 255 for r,g,b,a in colors))
+
+    def test_recolor_keeps_the_existing_desktop_silhouette_and_gold_mask(self):
+        old = APP_ICON.with_name('SonaLore-quill-v4.ico').read_bytes()
+        new = APP_ICON.read_bytes()
+        for variant in range(5):
+            entries = []
+            for raw in (old, new):
+                size, _, _, _, _, _, _, offset = struct.unpack_from('<BBBBHHII',raw,6+16*variant)
+                entries.append([tuple(raw[i:i+4]) for i in range(offset+40,offset+40+size*size*4,4)])
+            self.assertEqual([p[3] for p in entries[0]], [p[3] for p in entries[1]])
+            # A fully covered gold source pixel remains gold at the same location.
+            for before, after in zip(*entries):
+                if before == (83,174,234,255):
+                    self.assertEqual(after, (193,238,255,255))

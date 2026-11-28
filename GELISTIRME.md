@@ -1,5 +1,7 @@
 # SonaLore geliştirme sırası
 
+Studio 0.3.8 çalışma alanı, renk sistemi ve görsel doğrulama için [tasarım planı ve akış diyagramı](TASARIM.md).
+
 ## Studio 0.3.5 — kayıt ve arayüz
 
 1. İlk kuş tüyü çizimini kaynak al. Altın tüy ve ses çizgisi aynı konumda kalsın. Açık lavanta arka planı ve şeffaf köşeleri Windows kısayolunda, görev çubuğunda ve Studio’da aynı görselle doğrula.
