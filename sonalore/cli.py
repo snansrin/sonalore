@@ -22,6 +22,7 @@ from .review import evidence_search
 from .privacy import configure, data_home, private_home, local_model_name
 from .hardware import choose, probe
 from .audio_quality import ADAPTIVE_VERSION, adaptive_audio
+from .targeted_review import VERSION as REVIEW_VERSION, candidates, suggest, attach
 
 
 def parser():
@@ -156,6 +157,20 @@ def run(a, analyst):
                         samples(audio(), turns, directory)
                     if a.speaker_tracks:
                         tracks(audio(), turns, directory/'speakers')
+                if a.quality == 'precision':
+                    rows = data['rows']
+                    duration = data.get('duration') or max((r['end'] for r in rows),default=0)
+                    if candidates(rows,duration):
+                        review_config = [REVIEW_VERSION,config,dconfig if turns is not None else None,rows]
+                        try:
+                            started = perf_counter()
+                            review = cached(a.cache,'targeted-review',review_config,lambda: suggest(rows,audio(),Path(tmp)/'retry.wav',engine,data.get('language') or a.language,duration))
+                            data['rows'] = attach(rows,review)
+                            data['review_metrics'] = dict(attempted=review['attempted'],suggestions=len(review['suggestions']),seconds=perf_counter()-started)
+                        except (OSError,ValueError,RuntimeError) as exc:
+                            print('İkinci analiz tamamlanamadı; ilk transkript korunuyor.',file=sys.stderr)
+                    else:
+                        data['review_metrics'] = dict(attempted=0,suggestions=0,seconds=0)
                 if (directory/'transcript.json').exists():
                     names = load(directory/'transcript.json').get('speaker_names', {})
                     if names: data = labeled(data, names)
