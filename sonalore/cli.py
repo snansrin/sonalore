@@ -1,8 +1,10 @@
 import argparse
 import json
+import math
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from time import perf_counter
@@ -19,7 +21,7 @@ from .progress import stage
 from .runtime import cuda_problem, CUDAUnavailable
 from .speakers import samples, relabel, labeled
 from .corrections import revise, preserve_corrections
-from .review import evidence_search
+from .review import evidence_search, verify_playback_source
 from .privacy import configure, data_home, private_home, local_model_name
 from .hardware import choose, probe
 from .audio_quality import ADAPTIVE_VERSION, adaptive_audio
@@ -50,6 +52,9 @@ def parser():
     rename.add_argument('directory', type=Path); rename.add_argument('names', type=Path)
     edit = sub.add_parser('edit-transcript', help='Kaynak kimliklerini koruyarak metni düzelt ve raporu yenile')
     edit.add_argument('directory', type=Path); edit.add_argument('changes', type=Path)
+    clip = sub.add_parser('export-clip', help='Transkriptteki kaynak bölümünü FLAC olarak aktar')
+    clip.add_argument('transcript', type=Path); clip.add_argument('segment')
+    clip.add_argument('destination', type=Path)
     ask = sub.add_parser('ask-recording', help='Yerel kanıtlarla kayıt hakkında soru sor')
     ask.add_argument('transcript', type=Path); ask.add_argument('question', type=Path); ask.add_argument('answer', type=Path)
     variant = sub.add_parser('template-ai', help='Yerel AI ile farklı rapor şablonu oluştur')
@@ -321,6 +326,26 @@ def main(argv=None):
             private_home()
         if a.command == 'doctor':
             return doctor(a)
+        if a.command == 'export-clip':
+            data = load(a.transcript)
+            row = next((item for item in data['rows'] if item['id'] == a.segment), None)
+            if row is None or not data.get('source'):
+                raise ValueError('Kaynak bölüm veya ses dosyası bulunamadı.')
+            source = Path(data['source']).resolve(strict=True)
+            destination = a.destination.resolve()
+            if destination.suffix.lower() != '.flac' or destination in (source, a.transcript.resolve()):
+                raise ValueError('Yeni klip için farklı bir FLAC dosyası seçin.')
+            start, end = float(row['start']), float(row['end'])
+            if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
+                raise ValueError('Kaynak zaman aralığı geçersiz.')
+            verify_playback_source(source, data.get('source_signature'))
+            stage('Kaynak klibi hazırlanıyor')
+            try:
+                normalize(source, destination, interval=(start, end))
+            except subprocess.CalledProcessError as error:
+                raise ValueError('FFmpeg kaynak klibini oluşturamadı.') from error
+            print('OK: FLAC kaynak klibi oluşturuldu.')
+            return 0
         if a.command == 'search':
             if not a.query.strip() or a.limit < 1:
                 raise ValueError('Arama metni ve pozitif limit gerekli.')

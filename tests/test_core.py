@@ -13,6 +13,21 @@ from sonalore.report import write_bundle
 from sonalore.review import verify_playback_source
 
 class Tests(unittest.TestCase):
+    def test_export_source_clip_uses_selected_time_window(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root/'recording.wav'
+            with wave.open(str(source), 'wb') as audio:
+                audio.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+                audio.writeframes(b'\0\0'*16000 + b'\0\x40'*16000)
+            metadata, destination = root/'transcript.json', root/'excerpt.flac'
+            save(metadata, dict(source=str(source), rows=[dict(id='S1', start=1, end=1.25)]))
+            self.assertEqual(main(['export-clip', str(metadata), 'S1', str(destination)]), 0)
+            clip = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(destination),
+                                            '-f', 's16le', '-'])
+            self.assertEqual(len(clip), 8000)
+            self.assertEqual(clip, b'\0\x40'*4000)
+
     def test_stale_transcript_draft_does_not_publish(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

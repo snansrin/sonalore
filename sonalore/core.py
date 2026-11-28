@@ -101,19 +101,26 @@ def discover(inputs, manifests=()):
     return sorted(found)
 
 
-def normalize(source, target, cleanup=False):
+def normalize(source, target, cleanup=False, *, interval=None):
     args = ['ffmpeg', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist',
             'file,pipe,crypto', '-i', str(source), '-map', '0:a:0', '-vn']
     # Preserve the source timeline when the first audio packet starts late.
     filters = 'aresample=16000:async=1:first_pts=0'
     if cleanup:
         filters += ',' + SPEECH_FILTER
+    if interval is not None:
+        start, end = interval
+        filters += f',atrim=start={start}:end={end},asetpts=PTS-STARTPTS'
     args += ['-af', filters]
     target = Path(target)
     check_cancel()
     with tempfile.TemporaryDirectory(prefix='.normalize-', dir=target.parent) as directory:
-        staged = Path(directory)/'audio.wav'
-        args += ['-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(staged)]
+        codec, filename = ('pcm_s16le', 'audio.wav') if interval is None else ('flac', 'audio.flac')
+        staged = Path(directory)/filename
+        args += ['-ac', '1', '-ar', '16000', '-c:a', codec]
+        if interval is not None:
+            args += ['-t', str(end-start)]
+        args.append(str(staged))
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.environ.get('SONALORE_WINDOWED') == '1' else 0
         with subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                               creationflags=flags) as process:

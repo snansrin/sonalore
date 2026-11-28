@@ -1,7 +1,8 @@
 """Native transcript review with a local draft and source playback."""
 import tkinter as tk
+import sys
 from pathlib import Path
-from tkinter import ttk, messagebox, simpledialog
+from tkinter import ttk, filedialog, messagebox, simpledialog
 from .core import key, load, save
 from .report import stamp
 from .corrections import validate_text
@@ -74,6 +75,7 @@ class TranscriptEditor:
         ttk.Button(controls,text='Tüm kaydı dinle',command=lambda:self.listen(full=True)).pack(side='left')
         ttk.Button(controls,text='Bölümü dinle',command=self.listen).pack(side='left',padx=4)
         ttk.Button(controls,text='Sesi durdur',command=app.stop_player).pack(side='left',padx=4)
+        ttk.Button(controls,text='Klip aktar',command=self.export_clip).pack(side='left',padx=4)
         ttk.Button(controls,text='İlk metne dön',command=self.restore).pack(side='right')
         audio=ttk.Frame(frame); audio.pack(fill='x',pady=(8,0))
         ttk.Button(audio,text='‹ Önceki',command=lambda:self.step(-1)).pack(side='left')
@@ -250,6 +252,17 @@ class TranscriptEditor:
         if full: self.app.play(source); return
         r=self.rows[self.current]; self.app.play(source,r['start'],max(.1,r['end']-r['start']))
 
+    def export_clip(self):
+        if self.app.job or self.current is None:
+            return
+        destination = filedialog.asksaveasfilename(
+            parent=self.window, title='Kaynak klibini kaydet', defaultextension='.flac',
+            filetypes=[('FLAC ses', '*.flac')], initialfile=f'{self.current}.flac')
+        if destination:
+            args = [sys.executable, '-u', '-m', 'sonalore', 'export-clip',
+                    str(self.directory/'transcript.json'), self.current, destination]
+            self.app.spawn(args, cwd=self.app.home, kind='clip')
+
     def close(self):
         if not self.capture(): return
         if self.pending and not messagebox.askyesno('Metni düzelt','Kaydedilmemiş değişikliklerden vazgeçilsin mi?',parent=self.window): return
@@ -274,7 +287,6 @@ class TranscriptEditor:
             save(path, dict(version=1, base_revision=self.base_revision, changes=self.pending))
         except OSError as exc:
             messagebox.showerror('Metni düzelt',str(exc),parent=self.window); return
-        import sys
         args=[sys.executable,'-u','-m','sonalore','edit-transcript',str(directory),str(path),'--cache',str(app.home/'cache'),'--out',str(app.home/'reports'),'--report-language',data.get('report_language','Turkish')]
         if model: args+=['--llm',model]
         app.stop_player(); app.review_target=directory; self.window.destroy(); app.spawn(args,cwd=app.home,kind='review')
