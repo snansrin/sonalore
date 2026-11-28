@@ -19,7 +19,7 @@ ARCHIVE='sherpa-onnx-pyannote-segmentation-3-0.tar.bz2'
 EMBED='3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx'
 ARCHIVE_SHA='24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488'
 SEG_SHA='220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079'
-EMBED_SHA='1a331345f04805badbb495c775a6ddffcdd1a732567d5ec8b3d5749e3c7a5e4b'
+EMBED_SHA='f1ee61be04000b50392a63442e5dd9feaea7e81dddd494d3647cf1c3d88a1498'
 
 
 def folder(home=None):
@@ -27,7 +27,7 @@ def folder(home=None):
 
 
 def package_ready():
-    try: return version('sherpa-onnx')==PACKAGE.split('==')[1]
+    try: return version('sherpa-onnx')==PACKAGE.split('==')[1] and bool(version('numpy'))
     except PackageNotFoundError: return False
 
 
@@ -35,7 +35,7 @@ def ready(home=None):
     p=folder(home)
     try:
         return (package_ready() and (p/'ready').read_text()=='v1' and
-                (p/'segmentation.onnx').stat().st_size==5992913 and (p/'embedding.onnx').stat().st_size==39593761)
+                (p/'segmentation.onnx').stat().st_size==5992913 and (p/'embedding.onnx').stat().st_size==39593762)
     except OSError: return False
 
 
@@ -85,7 +85,7 @@ def prepare(home=None):
     (p/'ready').unlink(missing_ok=True)
     if not package_ready():
         stage('Yerel konuşmacı motoru kuruluyor')
-        subprocess.run([sys.executable,'-m','pip','--disable-pip-version-check','install',PACKAGE],check=True,
+        subprocess.run([sys.executable,'-m','pip','--disable-pip-version-check','install',PACKAGE,'numpy>=1.26,<3'],check=True,
                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     with tempfile.TemporaryDirectory(dir=p) as d:
         tmp=Path(d)
