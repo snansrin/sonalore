@@ -58,9 +58,6 @@ class Studio:
         self.status = tk.StringVar(value='Hazır · kayıt ekleyin'); self.filter = tk.StringVar(); self.find = tk.StringVar()
         self.family = configure(root)
         root.title('SonaLore Studio')
-        if sys.platform == 'win32':
-            try: root.iconbitmap(str(Path(__file__).resolve().parents[1] / 'SonaLore.ico'))
-            except tk.TclError: pass
         # Geometry uses device pixels; keep the window within the current display.
         scale = max(1.0, root.winfo_fpixels('1i') / 96)
         width = min(round(1160 * scale), int(root.winfo_screenwidth() * .93))
