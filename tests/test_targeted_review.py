@@ -51,3 +51,12 @@ class TargetedTests(unittest.TestCase):
             self.assertEqual(data['rows'][0]['text'],'Atlaş hazır')
             self.assertEqual(data['rows'][0]['retry_suggestion']['text'],'Atlas hazır')
             self.assertEqual(data['review_metrics']['suggestions'],1)
+
+
+    def test_uncertain_words_are_not_asserted_as_errors(self):
+        from sonalore.targeted_review import uncertain_words
+        data=dict(rows=[dict(id='A',start=0,end=2,text='Atlas hazır'),dict(id='B',start=2,end=3,edited=True)],
+                  words=[dict(start=0,end=.5,text=' Atlas',probability=.3),dict(start=.5,end=1,text=' hazır',probability=.9),
+                         dict(start=2,end=3,text=' edited',probability=.1)])
+        self.assertEqual(uncertain_words(data),{'A':['Atlas']})
+        self.assertEqual(uncertain_words(dict(data,sources=[{}])),{})
