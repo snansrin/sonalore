@@ -1,0 +1,173 @@
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+from .core import Engine, cached, digest, discover, key, load, normalize, package, save, tracks, group_words
+from .summary import Analyst, merge
+from .report import render, transcript, stamp
+
+
+def parser():
+    p = argparse.ArgumentParser(prog='sonalore', description='Yerel ses/video analiz aracı')
+    sub = p.add_subparsers(dest='command', required=True)
+    run = sub.add_parser('run', help='Medya dosyalarını işle')
+    run.add_argument('paths', nargs='*'); run.add_argument('--manifest', action='append', default=[])
+    run.add_argument('--model', default='large-v3-turbo'); run.add_argument('--device', choices=['cpu','cuda'], default='cpu')
+    run.add_argument('--compute-type', default='int8'); run.add_argument('--language', default='auto'); run.add_argument('--vocabulary', default='')
+    run.add_argument('--diarize', action='store_true'); run.add_argument('--diar-model', default='pyannote/speaker-diarization-community-1')
+    run.add_argument('--speakers', type=int); run.add_argument('--speaker-tracks', action='store_true'); run.add_argument('--offline', action='store_true')
+    notes = sub.add_parser('notes', help='Mevcut transcript JSON dosyasını özetle')
+    notes.add_argument('transcript', type=Path)
+    for s in [run, notes]:
+        s.add_argument('--out', type=Path, default=Path('sonalore-output')); s.add_argument('--cache', type=Path, default=Path('.sonalore-cache'))
+        s.add_argument('--llm', help='Ollama model adı; verilmezse sıfır LLM token ile alıntı modu')
+        s.add_argument('--report-language', default='Turkish'); s.add_argument('--chunk-bytes', type=int, default=10000)
+        s.add_argument('--context', type=int, default=16384); s.add_argument('--predict', type=int, default=2048)
+    doctor = sub.add_parser('doctor', help='Kurulum ve yerel bağımlılıkları kontrol et')
+    doctor.add_argument('--diarize', action='store_true')
+    doctor.add_argument('--llm', help='Ollama modelinin hazır olduğunu kontrol et')
+    search = sub.add_parser('search', help='Transkriptlerde yerel kelime araması')
+    search.add_argument('query'); search.add_argument('--out', type=Path, default=Path('sonalore-output')); search.add_argument('--limit', type=int, default=20)
+    return p
+
+
+def report(a, directory, name, data, analyst):
+    rows = [dict(r, id=f'S{i:05d}') for i,r in enumerate(data['rows'], 1)]
+    data = dict(data, rows=rows)
+    save(directory/'transcript.json', data)
+    transcript(directory, rows)
+    notes, mode = analyst.summarize(rows)
+    render(directory, name, rows, notes, mode, analyst.overview(notes))
+    print(f'OK: {directory / "report.html"}')
+    return rows, notes, mode
+
+
+def run(a, analyst):
+    if a.speaker_tracks and not a.diarize:
+        raise ValueError('--speaker-tracks için --diarize gerekli.')
+    if a.speakers is not None and (a.speakers < 1 or not a.diarize):
+        raise ValueError('--speakers pozitif olmalı ve --diarize ile kullanılmalı.')
+    if a.offline:
+        os.environ['HF_HUB_OFFLINE'] = '1'
+    engine = Engine(a)
+    errors = 0
+    batch = []
+    for source in discover(a.paths, a.manifest):
+        try:
+            filehash = digest(source)
+            config = ['asr-v1', filehash, a.model, a.device, a.compute_type, a.language, a.vocabulary, package('faster-whisper')]
+            dconfig = ['diar-v1', filehash, a.diar_model, a.device, a.speakers, package('pyannote.audio')]
+            slug = re.sub(r'[^\w.-]+', '-', source.stem)[:60].strip('.-') or 'media'
+            directory = a.out / f'{slug}-{filehash[:12]}-{key([config,dconfig if a.diarize else None,a.llm,a.report_language])[:8]}'
+            with tempfile.TemporaryDirectory(prefix='sonalore-') as tmp:
+                wav = Path(tmp)/'audio.wav'
+                def audio():
+                    if not wav.exists(): normalize(source, wav)
+                    return wav
+                data = cached(a.cache, 'asr', config, lambda: engine.transcribe(audio()))
+                if a.diarize:
+                    turns = cached(a.cache, 'diarization', dconfig, lambda: engine.diarize(audio()))
+                    if data['words']:
+                        from .core import speaker_at
+                        # Use word grouping when all segments have word timestamps; otherwise preserve full segment text.
+                        if all(any(w['start'] < r['end'] and w['end'] > r['start'] for w in data['words']) for r in data['rows']):
+                            data['rows'] = group_words(data['words'], turns)
+                        else:
+                            data['rows'] = [dict(r, speaker=speaker_at(r['start'], r['end'], turns)) for r in data['rows']]
+                    else:
+                        from .core import speaker_at
+                        data['rows'] = [dict(r, speaker=speaker_at(r['start'], r['end'], turns)) for r in data['rows']]
+                    data['speaker_turns'] = turns
+                    if a.speaker_tracks:
+                        tracks(audio(), turns, directory/'speakers')
+                rows, notes, mode = report(a, directory, source.name, dict(data, source=str(source), sha256=filehash), analyst)
+                batch.append((source, directory, rows, notes, mode))
+        except Exception as exc:
+            errors += 1
+            print(f'HATA {source}: {exc}', file=sys.stderr)
+    if len(batch) > 1:
+        batch_report(a, batch, analyst)
+    return int(bool(errors))
+
+
+def batch_report(a, batch, analyst):
+    rows, parts, sources = [], [], []
+    for i, (source, directory, rr, notes, mode) in enumerate(batch, 1):
+        prefix = f'F{i:03d}-'
+        rows.extend(dict(r, id=prefix+r['id'], speaker=f'{source.name} / {r["speaker"]}') for r in rr)
+        parts.append({f:[dict(n, refs=[prefix+r for r in n['refs']]) for n in items] for f,items in notes.items()})
+        sources.append(dict(prefix=prefix, source=str(source), report=str(directory/'report.html')))
+    directory = a.out / ('batch-' + key(sources)[:12])
+    notes = merge(parts)
+    mode = batch[0][4]
+    save(directory/'sources.json', sources)
+    save(directory/'batch-transcript.json', dict(rows=rows, sources=sources))
+    render(directory, 'Toplu analiz — '+str(len(batch))+' kayıt', rows, notes, mode, analyst.overview(notes))
+    print(f'TOPLU: {directory / "report.html"}')
+
+
+def doctor(a):
+    """Check prerequisites without downloading models or sending media."""
+    from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+    checks = [('Python >= 3.10', sys.version_info >= (3, 10)),
+              ('FFmpeg', bool(shutil.which('ffmpeg'))),
+              ('faster-whisper', package('faster-whisper') != 'not-installed')]
+    if a.diarize:
+        checks.append(('pyannote.audio', package('pyannote.audio') != 'not-installed'))
+        print('BİLGİ: pyannote model erişimi ayrıca doğrulanmalı.')
+    if a.llm:
+        available = False
+        try:
+            opener = build_opener(ProxyHandler({}), NoRedirect())
+            with opener.open('http://127.0.0.1:11434/api/tags', timeout=3) as response:
+                models = json.load(response).get('models', [])
+            name = a.llm if ':' in a.llm else a.llm + ':latest'
+            available = any(m.get('name') == name for m in models)
+        except (OSError, ValueError):
+            pass
+        checks.append(('Ollama model: ' + a.llm, available))
+    for name, ok in checks:
+        print(f'{"OK" if ok else "EKSİK"}: {name}')
+    print('BİLGİ: Bu kontrol gerçek transkripsiyon/özet doğruluk testi değildir.')
+    return int(not all(ok for _, ok in checks))
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
+    try:
+        if a.command == 'doctor':
+            return doctor(a)
+        if a.command == 'search':
+            if not a.query.strip() or a.limit < 1:
+                raise ValueError('Arama metni ve pozitif limit gerekli.')
+            count = 0
+            for p in sorted(a.out.rglob('transcript.json')):
+                data = load(p)
+                for r in data['rows']:
+                    if a.query.casefold() in r['text'].casefold():
+                        print(f'{p.parent.name} {stamp(r["start"])} {r["speaker"]}: {r["text"]}')
+                        count += 1
+                        if count >= a.limit: return 0
+            return 0
+        if a.chunk_bytes < 500 or a.predict < 128 or a.context < 2048 or a.predict >= a.context:
+            raise ValueError('Geçersiz chunk/context/predict sınırı.')
+        analyst = Analyst(a, a.cache)
+        if a.command == 'run':
+            status = run(a, analyst)
+        else:
+            data = load(a.transcript)
+            directory = a.out / ('notes-' + digest(a.transcript)[:12] + '-' + key([a.llm,a.report_language])[:8])
+            report(a, directory, a.transcript.name, data, analyst)
+            status = 0
+        print(f'LLM çağrı: {analyst.calls} | giriş token: {analyst.input_tokens} | çıkış token: {analyst.output_tokens}')
+        return status
+    except (ValueError, OSError, ImportError, RuntimeError) as exc:
+        print(f'HATA: {exc}', file=sys.stderr)
+        return 1

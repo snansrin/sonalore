@@ -1,0 +1,73 @@
+import json
+import tempfile
+import unittest
+import wave
+from unittest.mock import patch
+from pathlib import Path
+from sonalore.core import cached, discover, group_words, normalize, tracks
+from sonalore.summary import valid_notes, extract, chunks
+from sonalore.cli import main
+
+class Tests(unittest.TestCase):
+    def test_discover(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d); (p/'a WAV.wav').touch(); (p/'b.mp4').touch(); (p/'list.txt').write_text('a WAV.wav\nb.mp4\n')
+            self.assertEqual(len(discover([str(p)], [p/'list.txt'])),2)
+            with self.assertRaises(ValueError): discover([str(p/'missing')])
+    def test_cache(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(cached(Path(d),'x',[1],lambda:3),3)
+            self.assertEqual(cached(Path(d),'x',[1],lambda:9),3)
+    def test_speakers(self):
+        w=[dict(start=0,end=1,text=' Merhaba'),dict(start=1,end=2,text=' Selam')]
+        t=[dict(start=0,end=1,speaker='A'),dict(start=1,end=2,speaker='B')]
+        self.assertEqual([r['speaker'] for r in group_words(w,t)],['A','B'])
+    def test_refs(self):
+        n=valid_notes({'actions':[{'title':'x','text':'y','refs':['wrong']},{'text':'z','refs':['S1','wrong']}]},{'S1'})
+        self.assertEqual(n['actions'][0]['refs'],['S1']); self.assertIsNone(n['actions'][0]['owner'])
+    def test_chunk(self):
+        self.assertEqual(len(list(chunks([{'text':'a'*400}]*3,500))),3)
+    def test_real_ffmpeg_and_tracks(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d); src=p/'src.wav'; dst=p/'norm.wav'
+            with wave.open(str(src),'wb') as f:
+                f.setparams((1,2,8000,0,'NONE','not compressed')); f.writeframes(b'\x01\x01'*8000)
+            normalize(src,dst)
+            with wave.open(str(dst),'rb') as f: self.assertEqual(f.getframerate(),16000)
+            tracks(dst,[dict(start=.2,end=.5,speaker='A')],p/'tracks')
+            with wave.open(str(p/'tracks/speaker-01.wav'),'rb') as f:
+                self.assertEqual(f.getnframes(),16000); self.assertEqual(f.readframes(100),b'\0'*200)
+    def test_batch_cached_pipeline(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)
+            for name, sample in [('one.wav', b'\x01\x01'), ('two.wav', b'\x02\x02')]:
+                with wave.open(str(p/name),'wb') as f:
+                    f.setparams((1,2,8000,0,'NONE','not compressed')); f.writeframes(sample*8000)
+            result={'language':'tr','duration':1,'words':[], 'rows':[dict(start=0,end=1,speaker='UNKNOWN',text='Proje yapılmalı')]}
+            with patch('sonalore.core.Engine.transcribe',return_value=result) as model:
+                args=['run',str(p/'one.wav'),str(p/'two.wav'),'--out',str(p/'out'),'--cache',str(p/'cache')]
+                self.assertEqual(main(args),0); self.assertEqual(model.call_count,2)
+                self.assertEqual(main(args),0); self.assertEqual(model.call_count,2)
+            batch=next((p/'out').glob('batch-*'))
+            data=json.loads((batch/'batch-transcript.json').read_text())
+            self.assertEqual([r['id'] for r in data['rows']],['F001-S00001','F002-S00001'])
+            self.assertIn('F002-S00001',(batch/'report.html').read_text())
+
+    def test_doctor(self):
+        with patch('sonalore.cli.shutil.which', return_value='/ffmpeg'), patch('sonalore.cli.package', return_value='1.2.0'):
+            self.assertEqual(main(['doctor']), 0)
+        with patch('sonalore.cli.shutil.which', return_value=None), patch('sonalore.cli.package', return_value='not-installed'):
+            self.assertEqual(main(['doctor']), 1)
+
+    def test_search_validation(self):
+        self.assertEqual(main(['search', '']), 1)
+        self.assertEqual(main(['search', 'x', '--limit', '0']), 1)
+
+    def test_notes_cli(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d); src=p/'transcript.json'; src.write_text(json.dumps({'rows':[{'start':0,'end':1,'speaker':'A','text':'Proje yapılmalı <script>alert(1)</script>'}]}))
+            self.assertEqual(main(['notes',str(src),'--out',str(p/'out')]),0)
+            report=next((p/'out').rglob('report.html')).read_text(); self.assertNotIn('<script>',report); self.assertIn('S00001',report)
+            self.assertEqual(main(['search','Proje','--out',str(p/'out')]),0)
+
+if __name__=='__main__': unittest.main()

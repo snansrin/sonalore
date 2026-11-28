@@ -1,3 +1,88 @@
 # SonaLore
 
-Local-first AI audio and video intelligence. Initial source import in progress.
+**Turn conversations into knowledge.** Yerel, çoklu medya transkripsiyonu ve toplantı analizi. CLI + çevrimdışı HTML raporu. Sürüm: 0.1.1 (MVP).
+
+## Hızlı başlangıç
+
+Python 3.10–3.12 önerilir (özellikle PyTorch/pyannote uyumu için). FFmpeg'i PATH'e ekleyin. Windows: `winget install Gyan.FFmpeg`; macOS: `brew install ffmpeg`; Debian/Ubuntu: `sudo apt install ffmpeg`.
+
+```sh
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# Linux/macOS: source .venv/bin/activate
+pip install -e '.[asr]'
+sonalore doctor
+sonalore run 'toplanti.mp4' 'ders.m4a' --language tr
+sonalore run 'kayitlar/**/*.mp4' --manifest paths.txt
+sonalore run 'kayitlar/' --model large-v3-turbo --device cpu --compute-type int8
+```
+
+İlk çalıştırma model ağırlıklarını indirir; ses içeriği yüklenmez. `--offline` yalnızca önceden indirilen ASR modelini kullanır; diarization için yerel model klasörü gerekir. Daha güçlü ama ağır ASR için `--model large-v3`; uygun NVIDIA/CUDA kurulumunda `--device cuda --compute-type float16`. Alan terimleri için `--vocabulary 'Atlas, PostgreSQL, SonaLore'`. `--language auto` kayıt başına dil algılar; kod değişimli konuşma ve gürültüde hatalar mümkündür. FFmpeg yalnızca ilk ses kanal akışını seçer ve mono 16kHz'e dönüştürür.
+
+Manifest: UTF-8, her satıra bir dosya/klasör/glob; göreli yollar manifest klasörüne göredir. Boş satırlar ve `#` yorumları atlanır. Klasörler özyinelemeli taranır. Komut satırına dosya sürükleyerek yol ekleyebilirsiniz. Hatalı dosyalar raporlanır; işlem diğer dosyalara devam eder ve sıfır olmayan çıkış kodu verir. Çözümlenemeyen giriş yolları baştan hata üretir.
+
+## Konuşmacı ayrımı
+
+```sh
+pip install -e '.[asr,speakers]'
+# https://huggingface.co/pyannote/speaker-diarization-community-1 koşullarını kabul edin.
+# Linux/macOS: export HF_TOKEN='...'
+# PowerShell: $env:HF_TOKEN='...'
+sonalore run meeting.mp4 --diarize --speaker-tracks --language tr
+# Sayı biliniyorsa --speakers 3 ekleyin.
+# Offline: --offline --diar-model /path/to/local/pyannote-model
+```
+
+Konuşmacılar anonim ve kayıt bazında etiketlenir; kimlik tespiti yapılmaz. `--speaker-tracks` konuşmacı zaman aralıklarını ayrı WAV dosyalarına taşır, kalan zamanları sessiz tutar. **Üst üste konuşan sesleri fiziksel olarak izole etmez**. Bu işlem gerçek kör kaynak ayırma değildir. Diarization kapalıysa etiket UNKNOWN'dır. Ses kalitesi, konuşmacı sayısı ve örtüşme doğruluğu etkiler.
+
+## Yapay zekâ özeti (yerel Ollama)
+
+Ollama'yı https://ollama.com üzerinden kurun, örneğin `ollama pull qwen2.5:7b`; sunucuyu başlatın (`ollama serve`, zaten çalışıyorsa gerekmez).
+
+```sh
+sonalore run meeting.mp4 --diarize --llm qwen2.5:7b --language tr
+sonalore notes sonalore-output/MEETING_DIR/transcript.json --llm qwen2.5:7b
+sonalore search 'Atlas' --out sonalore-output
+```
+
+LLM yalnızca `127.0.0.1:11434` adresinde, proxy ve yönlendirme kapalı şekilde çağrılır. Bulut model etiketleri kullanmayın; Ollama'nın kendisi farklı şekilde yapılandırılmışsa yerellik garantisi verilemez. Varsayılan **LLM yok**: kelime örüntüsüyle aday çıkarımı ve alıntılar; gerçek semantik özet değildir. LLM modunda başlıklar, projeler, kararlar, görevler, sorumlular, tarihler, riskler, sorular ve detaylar JSON olarak üretilir. Bilinmeyen kişi/tarih boş kalır. Her not kaynağa bağlanır; referansın mevcut olması içeriğin doğru olduğunu kanıtlamaz. AI çıktısını kontrol edin.
+
+## Dosyalar
+
+Her kayıt için `report.html` (tarayıcıda açılır, başlıklar katlanabilir, notlardan ilgili transkript satırına bağlantı), `overview.md`, `summary.md`, `notes.json`, `transcript.txt`, `transcript.json`, `transcript.srt`, `transcript.vtt`; isteğe bağlı `speakers/*.wav`. Birden çok başarılı kayıt için ayrıca `batch-*/report.html`, `batch-transcript.json`, `sources.json` (kaynak listesi). Toplu rapor dosya notlarını deterministik birleştirir, konuşmacı kimliklerini kayıtlar arasında eşleştirmez. `search` transkriptlerde sözcük arar; yapay zekâ ile soru-cevap bu MVP'de yoktur.
+
+## Token ekonomisi
+
+- ASR ve diarization yerel; metin LLM tokenı tüketmez. Yerel AI de token üretir fakat API faturası yoktur; donanım ve elektrik maliyeti vardır.
+- İçerik SHA-256 + model/ayar/sürüm tabanlı aşama cache; farklı özet modeline geçildiğinde ASR tekrar çalışmaz.
+- Özet modeline sadece metin, anonim konuşmacı ve kısa kaynak ID gönderilir. Parçalama UTF-8 byte sınırı kullanır; kesin tokenizer sayımı değildir.
+- `--chunk-bytes`, `--context`, `--predict` ayarlanabilir. Notlar deterministik birleştirilir, ayrı özetleme çağrısı yoktur. Çok uzun konuşmada bağlamlar arası anlam kaybı ve tekrar olabilir. Toplu özet ikinci LLM çağrısı harcamaz.
+- Ollama gerçek çağrı/giriş/çıkış sayaçları terminalde görünür (cache isabetleri yeni token olarak sayılmaz). Varsayılan modda 0 LLM token. Cache silerek yeniden üretilebilir. Model etiketi değişmeden ağırlık güncellenirse cache manuel silinmelidir.
+- Çıktı ve cache kişisel veri içerir; şifrelenmez. Güvenli yerel diskte saklayın, kayıtlarda gerekli izinleri alın. Şüpheli medya için izole ortam kullanın.
+
+## Agent skills
+
+Repo içinde Agent Skills formatında 3 özgün skill ve `AGENTS.md` hazır. Üçüncü taraf upstream kaynakları: [Superpowers](https://github.com/obra/superpowers) (MIT), [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT), [Graphify](https://github.com/Graphify-Labs/graphify) (Apache-2.0; PyPI adı `graphifyy`), [Agent Skills](https://github.com/agentskills/agentskills) (standart), [Token Saviour](https://github.com/vagkaratzas/token-saviour) (MIT). Bunlar bu teslimde indirilmedi/etkinleştirilmedi (GitHub DNS erişimi yok). Yerel repo içi özgün skill'ler hazır; kullandığınız agent'ın `.agents/skills` keşfini desteklemesi gerekir.
+
+```sh
+python scripts/stage_skills.py
+```
+
+Bu komut kaynakları `.skill-staging` içine indirir, commit SHA'larını kaydeder; hiçbir üçüncü taraf hook veya scripti çalıştırmaz. İlk indirilen HEAD, önceden denetlenmiş sabit commit değildir. Lisans ve dosyaları gözden geçirin, ardından agent'ınıza uygun resmi kurulum yönergelerini izleyin. Graphify için resmi CLI kurulum yolu `pipx install graphifyy` ve platforma göre `graphify install --platform ...` (README'ye bakın). Superpowers ve Ponytail için resmi plugin kurulumunu tercih edin. Her göreve tüm skill'leri yüklemeyin. Agent Skills ayrı bir AI model veya runtime değildir, bir skill standardıdır.
+
+## Kurulum kontrolü
+
+`sonalore doctor` Python, FFmpeg ve ASR paketini kontrol eder. `sonalore doctor --diarize --llm qwen2.5:7b` isteğe bağlı diarization paketini ve yerel Ollama modelini de kontrol eder. Eksik önkoşullarda çıkış kodu 1 döner; bu komut model indirmez ve medya göndermez. GitHub Actions Linux/Windows üzerinde model ağırlığı indirmeden testleri çalıştıracak şekilde yapılandırılmıştır.
+
+## Test ve demo
+
+```sh
+python -m unittest discover -s tests -v
+python -m sonalore notes examples/transcript.json --out demo-output
+```
+
+Bu teslimde Python 3.13 ve gerçek FFmpeg ile birim/smoke testleri geçti. Model ağırlıkları, faster-whisper ve Ollama sunucusu yoktu; gerçek ASR/diarization/LLM doğruluğu uçtan uca doğrulanmadı. Demo sentetik Türkçe metin kullanır, gerçek ses transkripsiyonu değildir. Gerçek kayıtla doğrulama için yukarıdaki komutları çalıştırın.
+
+## Plaud karşılaştırması ve yol haritası
+
+Kamuya açık https://www.plaud.ai/pages/plaud-notepin-s ve https://www.plaud.ai/products/plaud-notepin-s özellikleri incelendi; özel firmware, API, prompt veya kod incelenmedi/kopyalanmadı. Bağımsız uygulama. Donanım kayıt cihazı, mobil senkronizasyon, görsel bağlam, 10 bin şablon, gerçek örtüşen ses izolasyonu, gelişmiş semantik sorgu, GUI ve çapraz kayıt konuşmacı tanıma henüz yok. Plaud'dan genel olarak daha iyi olduğu ölçülmedi. Sonraki adım: gerçek Türkçe/çok konuşmacılı benchmark, ardından yerel masaüstü arayüzü ve kaynaklı soru-cevap. Model lisansları kendi upstream koşullarına tabidir.
