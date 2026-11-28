@@ -47,7 +47,7 @@ class DesktopTests(unittest.TestCase):
             try:
                 app = Studio(root, Path(d)); root.update()
                 self.assertEqual(app.language.get(), 'TÜRKÇE (TR)')
-                self.assertEqual(app.quality.get(), 'Hassas')
+                self.assertEqual(app.quality.get(), 'Standart')
                 self.assertEqual(app.brand_logo.width(), 32)
                 self.assertTrue(app.diarize.get())
                 self.assertFalse(app.cleanup.get())
@@ -133,11 +133,22 @@ class DesktopTests(unittest.TestCase):
             try:
                 app = Studio(root, home); root.update()
                 self.assertGreater(app.views['Tek bakışta'].winfo_width(), 100)
+                self.assertFalse(app.advanced.winfo_ismapped())
+                self.assertIn('Standart',app.setting_hint.get())
+                app.quality.set('Hassas'); self.assertIn('Hassas',app.setting_hint.get())
+                app.quality.set('Standart')
+                app.motion.set(False)
+                app.start_button.event_generate('<Enter>'); root.update()
+                self.assertEqual(app.start_button.cget('background'),'#17478f')
+                app.start_button.event_generate('<Leave>'); root.update()
+                self.assertEqual(app.start_button.cget('background'),'#2158b4')
                 app.toggle_advanced(); root.update(); self.assertTrue(app.advanced.winfo_ismapped())
                 app.toggle_advanced(); root.update(); self.assertFalse(app.advanced.winfo_ismapped())
                 app.add([home/'kayıt #1 (1).m4a', home/'ikinci.wav']); app.add([home/'ikinci.wav'])
                 self.assertEqual(len(app.paths), 2)
+                self.assertEqual(app.queue_hint.get(),'2 öğe analize hazır')
                 app.files.selection_set(1); app.remove(); self.assertEqual(len(app.paths), 1)
+                self.assertEqual(app.queue_hint.get(),'1 öğe analize hazır')
                 # Actual child process, synthetic transcript only. No model download or user data.
                 sample = Path(__file__).resolve().parents[1] / 'examples' / 'transcript.json'
                 app.spawn([sys.executable, '-u', '-m', 'sonalore', 'notes', str(sample), '--out', str(home/'reports'), '--cache', str(home/'cache')], cwd=sample.parent.parent, kind='analysis')
