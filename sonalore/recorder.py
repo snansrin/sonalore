@@ -68,13 +68,24 @@ class Recording:
             try:
                 self.process.stdin.write(b'q\n'); self.process.stdin.flush()
             except (OSError,ValueError):
-                self.process.terminate()
+                if self.process.poll() is None:
+                    try: self.process.terminate()
+                    except OSError: pass
 
     def poll(self):
         code=self.process.poll()
         if code is None and self.stop_at is not None and time.monotonic()-self.stop_at>12:
-            self.process.kill()
+            try: self.process.kill()
+            except OSError: pass
         return code
 
     def usable(self):
-        return self.process.poll()==0 and self.stop_at is not None and self.path.is_file() and self.path.stat().st_size>8192
+        if self.process.poll()!=0 or self.stop_at is None or not self.path.is_file(): return False
+        # FLAC STREAMINFO includes the actual encoded sample count after a clean close.
+        try:
+            with self.path.open('rb') as f: header=f.read(42)
+            if len(header)!=42 or header[:4]!=b'fLaC' or header[4]&127!=0 or int.from_bytes(header[5:8],'big')!=34:
+                return False
+            samples=int.from_bytes(header[18:26],'big') & ((1<<36)-1)
+            return samples>0
+        except OSError: return False
