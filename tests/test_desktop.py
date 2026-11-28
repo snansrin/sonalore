@@ -52,6 +52,45 @@ class DesktopTests(unittest.TestCase):
                 self.assertFalse(restore.instate(['disabled']))
             finally: root.destroy()
 
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_small_settings_scroll_and_full_title(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        with tempfile.TemporaryDirectory() as d:
+            root=create_root()
+            try:
+                app=Studio(root,Path(d))
+                root.geometry('820x580')
+                root.update()
+                app.toggle_advanced()
+                app.settings_window.geometry('380x210')
+                root.update()
+                canvas=app.settings_canvas
+                last=next(w for w in app.advanced.winfo_children()
+                          if isinstance(w,ttk.Combobox) and w.cget('textvariable')==str(app.speaker_count))
+                self.assertGreater(canvas.bbox('all')[3],canvas.winfo_height())
+                canvas.yview_moveto(0)
+                root.update()
+                last.event_generate('<FocusIn>')
+                root.update()
+                self.assertGreater(canvas.yview()[0],0)
+                app.toggle_advanced()
+                title='Çok uzun toplantı kaydı başlığı ' * 8
+                app.title.set(title)
+                root.update()
+                self.assertGreater(int(app.title_label.cget('wraplength')),20)
+                self.assertEqual(int(app.title_label.cget('height')),2)
+                self.assertEqual(str(app.title_label.cget('takefocus')),'1')
+                with patch('sonalore.desktop.messagebox.showinfo') as info:
+                    app.show_full_title()
+                    self.assertEqual(info.call_args.args[1],title)
+                self.assertTrue(app.report_button.winfo_ismapped())
+            finally:
+                root.destroy()
+
     def test_pcm_input(self):
         try:
             import numpy
