@@ -10,6 +10,7 @@ LANGUAGES = {
 QUALITIES = {'Hızlı': 'fast', 'Standart': 'standard', 'Hassas': 'precision'}
 
 GUIDE = (
+    ('Kaldığın yerden devam et', 'Kuyruk, dil, model, özet tercihi ve tema cihazında saklanır. Başarılı toplu analiz tamamlandığında işlenen öğeler kuyruktan çıkar. Hata veya iptalde kuyruk korunur; önceki analizler önbellekten kullanılabilir. Taşınmış dosyaları kaldırman gerekir. Hugging Face erişim anahtarı kaydedilmez.'),
     ('Sade çalışma alanı', 'Dosya ekle ve Analizi başlat ile varsayılan Türkçe / Standart profil çalışır. Ana ekrandaki satır seçili dil, profil ve özet türünü gösterir. Model, işlemci, gelişmiş ayarlar ve hareket efektleri Ayarlar altında; görevler, kalite ve klasör Diğer işlemler menüsündedir.'),
     ('Kalite ölçümü', 'Arşivden tek bir kayıt seç ve Diğer işlemler → Kalite ölçümü seç. Düşük güvenli bölümleri ve yeni analizlerde ölçülen süreyi gör. Doğruluk için bağımsız, elle doğrulanmış düz TXT metnini seç. WER kelime ve CER karakter hata oranıdır; güven puanı gerçek doğruluk değildir. Referans cihazdan çıkmaz.'),
     ('Kaynaklı notları inceleme', 'Tek bakışta veya Tam özet alanında Kaynağı dinle bağlantısına bas. Dinle / düzelt açıldığında ilgili bölüm seçilidir. İşaretle ile kısa bir not kaydet, İşaretli bölümler ile işaretlerini bul.'),
