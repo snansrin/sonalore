@@ -31,7 +31,7 @@ from .motion_buttons import MotionButtons
 from .isolation import environment as isolation_python,ready as isolation_ready,interval as isolation_interval
 from .memory_window import open_memory
 from .record_window import open_recorder
-from .workspace import read_workspace, write_workspace, SETTING_NAMES
+from .workspace import read_workspace, valid_paths, write_workspace, SETTING_NAMES
 from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
@@ -63,7 +63,11 @@ class Studio:
         self.recording_session = None
         self.speaker_setup_deferred=False
         self.resume_speaker_analysis=False
+        self.resume_speaker_paths = None
         self.active_paths = ()
+        self.failed_paths = set()
+        self.running_path = None
+        self.completed_count = 0
         self.player = None
         self.play_speed = tk.StringVar(master=root,value='1.0')
         self.play_volume = tk.IntVar(master=root,value=80)
@@ -106,7 +110,12 @@ class Studio:
         tk.Label(side, textvariable=self.queue_label, bg=WHITE, fg=INK, font=(self.family, 10, 'bold')).pack(anchor='w', padx=20, pady=(17, 5))
         self.files = tk.Listbox(side, bg=WHITE, fg=INK, selectbackground=SELECT, selectforeground=INK, relief='flat', highlightbackground=LINE, highlightcolor=TEAL, highlightthickness=1, height=4, selectmode='extended', exportselection=False)
         self.files.pack(fill='x', padx=20)
-        self.button(side, 'Seçiliyi kaldır', self.remove).pack(fill='x', padx=20, pady=4)
+        self.files.bind('<<ListboxSelect>>', lambda _: self.update_queue_hint())
+        actions = tk.Frame(side, bg=WHITE); actions.pack(fill='x', padx=20, pady=4)
+        self.queue_selected = self.button(actions, 'Seçileni işle', self.start_selected)
+        self.queue_selected.pack(side='left', fill='x', expand=True)
+        self.queue_remove = self.button(actions, 'Kaldır', self.remove)
+        self.queue_remove.pack(side='right', fill='x', expand=True, padx=(4, 0))
         tk.Frame(side, bg=LINE, height=1).pack(fill='x', padx=20, pady=12)
         self.archive_heading = tk.StringVar(value='Kayıt arşivi')
         heading = tk.Frame(side, bg=WHITE); heading.pack(fill='x', padx=20, pady=(0, 6))
@@ -230,29 +239,83 @@ class Studio:
         state = read_workspace(self.home)
         for name, value in state['settings'].items():
             getattr(self,name).set(value)
-        for path in state['paths']:
-            self.paths.append(path); self.files.insert('end',path.name)
-        self.update_queue_hint()
+        self.paths.extend(state['paths'])
+        self.failed_paths = state['failed']
+        self.refresh_queue()
         if state.get('dark'): self.toggle_theme()
 
     def save_workspace(self):
         try:
-            write_workspace(self.home,self.paths,{name:getattr(self,name).get() for name in SETTING_NAMES},self.dark)
+            write_workspace(self.home,self.paths,{name:getattr(self,name).get() for name in SETTING_NAMES},self.dark,
+                            failed=self.failed_paths)
             return True
         except (OSError,ValueError) as exc:
             self.status.set('Çalışma alanı kaydedilemedi: '+str(exc))
             return False
 
     def complete_queue(self):
-        if not self.active_paths: return
-        completed = set(self.active_paths)
-        self.paths[:] = [p for p in self.paths if p not in completed]
+        if not self.active_paths:
+            return
+        self.discard_queue_items(set(self.active_paths))
         self.active_paths = ()
         self.speaker_count.set('Otomatik')
-        self.files.delete(0,'end')
-        for path in self.paths: self.files.insert('end',path.name)
+
+    def selected_queue_paths(self):
+        return [self.paths[index] for index in self.files.curselection()]
+
+    def refresh_queue(self, selection=()):
+        self.files.configure(height=min(4, max(2, len(self.paths))))
+        self.files.delete(0, 'end')
+        for i, path in enumerate(self.paths):
+            prefix = 'İşleniyor · ' if path == self.running_path else 'Hata · ' if path in self.failed_paths else ''
+            self.files.insert('end', prefix + path.name)
+            if path in selection:
+                self.files.selection_set(i)
         self.update_queue_hint()
+
+    def discard_queue_items(self, paths):
+        selection = self.selected_queue_paths()
+        self.paths[:] = [path for path in self.paths if path not in paths]
+        self.failed_paths.difference_update(paths)
+        self.refresh_queue(selection)
         self.save_workspace()
+
+    def handle_queue_event(self, event):
+        if not self.active_paths or not isinstance(event, dict):
+            return
+        kind = event.get('event')
+        selection = self.selected_queue_paths()
+        if kind == 'plan':
+            previous = set(self.active_paths)
+            failed = set(valid_paths(event.get('failed'))) & previous
+            planned = valid_paths(event.get('files'))
+            self.active_paths = tuple(dict.fromkeys([*planned, *sorted(failed)]))
+            extras = [path for path in self.paths if path not in previous]
+            self.paths[:] = list(dict.fromkeys([*self.active_paths, *extras]))
+            self.failed_paths.difference_update(previous - set(planned))
+            self.failed_paths.update(failed)
+        else:
+            value = event.get('path')
+            if not isinstance(value, str):
+                return
+            path = Path(value)
+            if path not in self.active_paths or path not in self.paths:
+                return
+            if kind == 'done':
+                self.running_path = None
+                self.completed_count += 1
+                self.discard_queue_items({path})
+                return
+            if kind == 'running':
+                self.running_path = path
+            elif kind == 'failed':
+                self.running_path = None
+                self.failed_paths.add(path)
+            else:
+                return
+        self.refresh_queue(selection)
+        if kind != 'running':
+            self.save_workspace()
 
     def update_setting_hint(self):
         language=self.language.get().split(' (')[0]
@@ -262,7 +325,14 @@ class Studio:
     def update_queue_hint(self):
         count=len(self.paths)
         self.queue_label.set(f'İşlem kuyruğu · {count}')
-        self.queue_hint.set(f'{count} öğe analize hazır' if count else 'Henüz kayıt eklenmedi')
+        failed = len(self.failed_paths)
+        hint = f'{count} öğe analize hazır' if count else 'Henüz kayıt eklenmedi'
+        self.queue_hint.set(f'{count} öğe · {failed} hata' if failed else hint)
+        selected = self.selected_queue_paths()
+        available = selected and not self.job and self.recording_session is None
+        self.queue_selected.configure(state='normal' if available else 'disabled',
+                                      text='Yeniden dene' if selected and all(p in self.failed_paths for p in selected) else 'Seçileni işle')
+        self.queue_remove.configure(state='normal' if selected and not self.job else 'disabled')
         if hasattr(self,'start_button'):
             self.start_button.configure(text='Analizi başlat' if count else 'Dosya seç')
 
@@ -324,19 +394,25 @@ class Studio:
         if not self.job: return open_memory(self)
 
     def add(self, paths):
+        selection = self.selected_queue_paths()
         for p in paths:
             p = Path(p).resolve()
-            if p not in self.paths: self.paths.append(p); self.files.insert('end', p.name)
-        self.update_queue_hint()
+            if p not in self.paths:
+                self.paths.append(p)
+        self.refresh_queue(selection)
         self.save_workspace()
     def add_files(self): self.add(filedialog.askopenfilenames(filetypes=[('Ses ve video', ' '.join('*'+x for x in sorted(MEDIA))), ('Tüm dosyalar','*')]))
     def add_folder(self):
         p = filedialog.askdirectory()
         if p: self.add([p])
     def remove(self):
-        for i in reversed(self.files.curselection()): self.files.delete(i); self.paths.pop(i)
-        self.update_queue_hint()
-        self.save_workspace()
+        if not self.job:
+            self.discard_queue_items(set(self.selected_queue_paths()))
+
+    def start_selected(self):
+        selected = self.selected_queue_paths()
+        if selected:
+            self.start(selected)
     def archive_path(self):
         selected = self.archive.curselection()
         return self.reports[selected[0]] if selected else None
@@ -897,34 +973,35 @@ class Studio:
         self.speaker_setup_deferred=False
         self.spawn([sys.executable,'-u','-m','sonalore.open_speakers','prepare',str(self.home)],cwd=self.home,kind='speaker-model')
 
-    def start(self):
+    def start(self, paths=None):
         if self.job or self.recording_session is not None: return
-        if not self.paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
+        paths = tuple(self.paths if paths is None else (p for p in paths if p in self.paths))
+        if not paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
         tracks = self.tracks.get()
         count=int(self.speaker_count.get()) if self.diarize.get() and self.speaker_count.get().isdigit() else None
         if tracks and not self.diarize.get():
             messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için otomatik konuşmacı ayrımı açık olmalı.')
             return
-        missing = [p.name for p in self.paths if not p.exists()]
-        if missing:
-            messagebox.showinfo('Kayıt bulunamadı','Kuyruktaki taşınmış veya silinmiş öğeleri kaldırıp tekrar deneyin:\n'+ '\n'.join(missing[:8]),parent=self.root)
-            return
         if self.diarize.get() and not open_speakers.ready(self.home):
             if not self.speaker_setup_deferred or tracks or count:
                 if not self.offline.get() and messagebox.askyesno('Otomatik konuşmacı ayrımı','Konuşmacıları otomatik ayırmak için yerel modeli bir kez hazırlayalım mı? Hesap veya abonelik gerekmez. Hazırlanınca bu analiz otomatik başlar. Hayır: konuşmacısız metin oluştur.',parent=self.root):
+                    self.resume_speaker_paths = paths
                     self.begin_speaker_setup(resume=True); return
                 self.speaker_setup_deferred=True
             if tracks or count:
                 messagebox.showinfo('Konuşmacılar','Önce Konuşmacılar düğmesinden modeli hazırla; dosyaların kuyrukta kalıyor.',parent=self.root); return
-        self.active_paths = tuple(self.paths)
+        self.active_paths = paths
         self.save_workspace()
         self.spawn(command(self.active_paths, self.model.get(), self.language.get(), self.device.get(),
                            self.llm.get(), tracks, tracks, self.offline.get(), self.quality.get(),
-                           self.vocabulary.get(), adaptive_cleanup=self.cleanup.get(), auto_diarize=self.diarize.get(),speakers=count),
+                           self.vocabulary.get(), adaptive_cleanup=self.cleanup.get(), auto_diarize=self.diarize.get(),speakers=count)
+                   + ['--studio-queue'],
                    cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
         self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False
+        self.completed_count = 0
+        self.update_queue_hint()
         if kind in ('analysis','template','translation','isolation'): self.cancel_button.pack(side='right',padx=(4,0))
         self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template','translation','isolation') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
@@ -949,6 +1026,12 @@ class Studio:
             try: kind, value = self.events.get_nowait()
             except queue.Empty: break
             if kind=='line':
+                if value.startswith('@queue ') and self.kind == 'analysis' and '--studio-queue' in self.job_args:
+                    try:
+                        self.handle_queue_event(json.loads(value[7:]))
+                    except ValueError:
+                        pass
+                    continue
                 if value.startswith('@hardware '):
                     try: self.job_args=resolved_command(self.job_args,json.loads(value[10:]))
                     except (TypeError,ValueError): pass
@@ -964,22 +1047,37 @@ class Studio:
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
                 self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.cancel_button.pack_forget(); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
-                if value==0 and self.kind=='analysis': self.complete_queue()
-                if value==0 and self.kind in ('analysis','review'):
+                partial = self.kind == 'analysis' and value != 0 and self.completed_count > 0
+                if self.kind == 'analysis':
+                    pending = tuple(path for path in self.active_paths if path in self.paths)
+                    if self.running_path and value not in (0, 130):
+                        self.failed_paths.add(self.running_path)
+                    self.running_path = None
+                    if value == 0:
+                        self.complete_queue()
+                    self.active_paths = ()
+                    self.refresh_queue(self.selected_queue_paths())
+                    self.save_workspace()
+                    if partial:
+                        outcome = 'İptal edildi · ' if value == 130 else ''
+                        self.status.set(f'{outcome}{self.completed_count} kayıt arşive eklendi · {len(pending)} öğe kuyrukta kaldı')
+                if (value==0 and self.kind in ('analysis','review')) or partial:
                     if self.in_trash:
                         self.toggle_trash()
                     if self.reports:
                         i=self.reports.index(self.review_target) if self.kind=='review' and self.review_target in self.reports else 0
                         self.archive.selection_clear(0, 'end'); self.archive.selection_set(i); self.show_report()
                 elif value!=0: self.tabs.select(len(self.views)-1)
-                if value not in (0, 130): self.show_failure(value)
+                if value not in (0, 130) and (not partial or self.gpu_failed or native_crash(value)):
+                    self.show_failure(value, pending=pending if self.kind == 'analysis' else None)
                 if value == 0 and self.speaker_warning:
                     self.status.set('Tamamlandı · konuşmacı ayrımı yok. Konuşmacılar düğmesinden kurulumu kontrol edin.')
                 if self.kind=='speaker-model':
                     resume=self.resume_speaker_analysis; self.resume_speaker_analysis=False
+                    resume_paths=self.resume_speaker_paths; self.resume_speaker_paths=None
                     if value==0:
                         self.token.set(''); self.diarize.set(True); self.save_workspace(); self.status.set('Konuşmacı modeli hazır · sonraki analizlerde otomatik ayrım')
-                        if resume: self.start()
+                        if resume: self.start(resume_paths)
                 if value==0 and self.kind=='isolation': self.finish_isolation()
                 if value==0 and self.kind=='isolation-setup': self.status.set('Deneysel ses izolasyonu hazır · Diğer işlemler menüsünden aç')
                 if self.kind in ('template','translation'): self.finish_ai_template(value)
@@ -989,15 +1087,18 @@ class Studio:
                             result=load(self.answer_path); self.show_answer(result['rows'],result['answer'])
                     finally: self.question_temp.cleanup()
         self.poll_id = self.root.after(100,self.poll)
-    def show_failure(self, code):
+    def show_failure(self, code, *, pending=None):
         detail = failure_details(self.job_lines, code)
         retry = cpu_retry(self.job_args) if self.kind == 'analysis' else None
         self.status.set('Hata · ' + detail.splitlines()[0][:140])
-        if retry and (self.gpu_failed or native_crash(code)):
+        if retry and (self.gpu_failed or native_crash(code)) and (pending is None or pending):
             self.status.set('GPU işlemi başarısız · CPU ile tekrar denenebilir')
-            if messagebox.askyesno('GPU analizi tamamlanamadı', detail + '\n\nAynı dosyalar ve model ile CPU (int8) üzerinden tekrar denensin mi? CPU daha yavaş olabilir. Mevcut raporlar silinmez.', parent=self.root):
+            if messagebox.askyesno('GPU analizi tamamlanamadı', detail + '\n\nKalan dosyalar aynı modelle CPU (int8) üzerinden tekrar denensin mi?', parent=self.root):
                 self.device.set('cpu')
                 if self.model.get()=='auto': self.model.set(retry[retry.index('--model')+1]); self.save_workspace()
+                if pending is not None:
+                    retry[5:retry.index('--model')] = list(map(str, pending))
+                    self.active_paths = pending
                 self.spawn(retry, self.job_cwd, 'analysis')
         else:
             messagebox.showerror('İşlem tamamlanamadı', detail + ('\n\nCUDA seçili. GPU uyumsuzluğundan şüpheleniyorsanız CPU seçip yeniden deneyebilirsiniz.' if retry else '') + '\n\nAyrıntılar İşlem günlüğü sekmesinde.', parent=self.root)

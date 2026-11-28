@@ -19,4 +19,13 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(read_workspace(home)['settings'],{})
             self.assertEqual(read_workspace(home)['paths'],[path])
             (home/'workspace.json').write_text('{broken',encoding='utf-8')
-            self.assertEqual(read_workspace(home),dict(paths=[],settings={},dark=False))
+            self.assertEqual(read_workspace(home),dict(paths=[],settings={},dark=False,failed=set()))
+
+    def test_failed_marks_are_kept_only_for_queued_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            bad, good = home/'bad.wav', home/'good.wav'
+            write_workspace(home, [bad, good], {}, failed={bad, home/'gone.wav'})
+            self.assertEqual(read_workspace(home)['failed'], {bad})
+            save(home/'workspace.json', {'version': 1, 'paths': [str(good)]})
+            self.assertEqual(read_workspace(home)['failed'], set())

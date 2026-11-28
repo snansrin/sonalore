@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import time
@@ -250,4 +251,96 @@ class DesktopTests(unittest.TestCase):
                 app.complete_queue()
                 self.assertEqual(app.paths,[second])
                 self.assertEqual(load(home/'workspace.json')['paths'],[str(second)])
+            finally: root.destroy()
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_partial_queue_with_real_child_and_selected_retry(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        from sonalore.workspace import read_workspace
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d).resolve()
+            folder = home/'medya'; folder.mkdir()
+            good, bad, missing = folder/'iyi.wav', folder/'bozuk.wav', home/'kayip.wav'
+            with wave.open(str(good), 'wb') as out:
+                out.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+                out.writeframes(b'\0\0'*16000)
+            bad.write_text('broken', encoding='utf-8')
+            script = (
+                'import sys; from unittest.mock import patch; from sonalore.cli import main; '
+                'result=dict(rows=[dict(start=0,end=1,speaker="UNKNOWN",text="Atlas")],words=[]); '
+                'mock=patch("sonalore.core.Engine.transcribe",return_value=result); mock.start(); '
+                'sys.exit(main(sys.argv[1:]))'
+            )
+            root = create_root()
+            try:
+                app = Studio(root, home)
+                app.add([folder, missing])
+                app.model.set('small')
+                app.cleanup.set(False)
+                app.diarize.set(False)
+                spawn = app.spawn
+
+                def stub_model(args, cwd, kind):
+                    spawn([sys.executable, '-u', '-c', script, *args[4:],
+                           '--out', str(home/'reports'), '--cache', str(home/'cache')],
+                          cwd=Path(__file__).resolve().parents[1], kind=kind)
+
+                with patch.object(app, 'spawn', side_effect=stub_model):
+                    app.start()
+                    deadline = time.monotonic()+10
+                    while app.job and time.monotonic()<deadline:
+                        root.update(); time.sleep(.02)
+                    self.assertIsNone(app.job)
+                self.assertEqual(set(app.paths), {bad, missing})
+                self.assertEqual(read_workspace(home)['failed'], {bad, missing})
+                self.assertIn('1 kayıt arşive eklendi', app.status.get())
+                self.assertEqual(len(app.reports), 1)
+                self.assertIn('Hata · bozuk.wav', app.files.get(0, 'end'))
+                app.files.selection_set(app.paths.index(bad))
+                app.update_queue_hint()
+                self.assertEqual(app.queue_selected.cget('text'), 'Yeniden dene')
+                bad.write_bytes(good.read_bytes())
+                with patch.object(app, 'spawn', side_effect=stub_model) as run:
+                    app.queue_selected.invoke()
+                    args = run.call_args.args[0]
+                    self.assertIn(str(bad), args)
+                    self.assertNotIn(str(good), args)
+                    self.assertNotIn(str(missing), args)
+                    deadline = time.monotonic()+10
+                    while app.job and time.monotonic()<deadline:
+                        root.update(); time.sleep(.02)
+                    self.assertIsNone(app.job)
+                self.assertEqual(app.paths, [missing])
+                self.assertEqual(read_workspace(home)['failed'], {missing})
+                self.assertEqual(len(app.reports), 2)
+            finally:
+                root.destroy()
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_queue_keeps_unfinished_items_after_cancel(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        from sonalore.workspace import read_workspace
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d).resolve()
+            done, waiting = home/'done.wav', home/'waiting.wav'
+            root = create_root()
+            try:
+                app = Studio(root, home)
+                app.add([done, waiting])
+                app.active_paths = (done, waiting)
+                app.job = tempfile.TemporaryDirectory()
+                app.kind = 'analysis'
+                app.job_args = ['--studio-queue']
+                app.speaker_warning = False
+                app.events.put(('line', '@queue '+json.dumps(dict(event='done', path=str(done)))))
+                app.events.put(('done', 130))
+                deadline = time.monotonic()+4
+                while app.job and time.monotonic()<deadline:
+                    root.update(); time.sleep(.02)
+                self.assertIsNone(app.job)
+                self.assertEqual(app.paths, [waiting])
+                self.assertEqual(read_workspace(home)['paths'], [waiting])
+                self.assertIn('İptal edildi', app.status.get())
             finally: root.destroy()
