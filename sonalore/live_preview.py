@@ -47,8 +47,12 @@ def cached_whisper():
     raise ValueError('Canlı önizleme için önceden indirilmiş base, tiny veya small model gerekli.')
 
 
-def infer(stream,emit,language,model=None):
+def decode_pcm(data):
     import numpy as np
+    return np.frombuffer(data,dtype='<i2').astype(np.float32)/32768
+
+
+def infer(stream,emit,language,model=None,converter=decode_pcm):
     model=model or cached_whisper()
     emit(dict(kind='ready'))
     while True:
@@ -57,7 +61,7 @@ def infer(stream,emit,language,model=None):
         index,data=item
         # Skip very short trailing chunks; the complete FLAC is unchanged.
         if len(data)<RATE: continue
-        pcm=np.frombuffer(data,dtype='<i2').astype(np.float32)/32768
+        pcm=converter(data)
         segments,_=model.transcribe(pcm,language=None if language=='auto' else language,
                                    beam_size=1,vad_filter=True,condition_on_previous_text=False)
         text=' '.join(s.text.strip() for s in segments if s.text.strip())
