@@ -151,5 +151,24 @@ class DesktopTests(unittest.TestCase):
                 app.tabs.select(2); app.find.set('Atlas'); app.search_text(); root.update()
                 self.assertTrue(app.views['Transkript'].tag_ranges('match'))
                 app.copy_text(); self.assertIn('Atlas', root.clipboard_get())
+                original = app.selected
+                with patch('sonalore.desktop.simpledialog.askstring', return_value='Atlas ekip toplantısı'):
+                    app.rename_button.invoke()
+                self.assertEqual(app.title.get(), 'Atlas ekip toplantısı')
+                app.filter.set('EKİP')
+                self.assertEqual(app.reports, [original])
+                with patch('sonalore.desktop.messagebox.askyesno', side_effect=[False, True]):
+                    app.remove_button.invoke()
+                    self.assertEqual(app.selected, original)
+                    app.remove_button.invoke()
+                self.assertFalse(original.exists())
+                self.assertIsNone(app.selected)
+                app.trash_button.invoke()
+                self.assertEqual(app.archive.get(0), 'Atlas ekip toplantısı')
+                app.archive.selection_set(0); app.show_report()
+                app.remove_button.invoke()
+                self.assertEqual(app.selected, original)
+                self.assertEqual(app.title.get(), 'Atlas ekip toplantısı')
+                self.assertTrue((original/'report.html').exists())
             finally:
                 root.destroy()

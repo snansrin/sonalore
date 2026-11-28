@@ -2,7 +2,6 @@
 import os
 import json
 import queue
-import re
 import shutil
 import subprocess
 import sys
@@ -11,10 +10,11 @@ import threading
 import tkinter as tk
 from importlib.resources import files
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 import webbrowser
 
 from .core import MEDIA, package, load, save
+from .archive import archive_title, move_to_trash, report_index, restore, set_title
 from .report import stamp
 from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, configure, create_root
 from .privacy import private_home, local_model_name
@@ -24,14 +24,6 @@ from .transcript_editor import TranscriptEditor
 from .review import playback_command, evidence_search, task_id, task_states, set_task, recommended_model
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
-
-
-def report_index(home):
-    roots = [home / 'reports']
-    # Legacy Windows versions stored reports in the case-insensitive checkout.
-    if sys.platform == 'win32':
-        roots.append(home.with_name('SonaLore') / 'reports')
-    return sorted({p.parent for root in roots for p in root.glob('*/report.html')}, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
 def command(paths, model, language, device, llm='', diarize=False, tracks=False, offline=False,
@@ -57,6 +49,7 @@ class Studio:
         self.job = None
         self.player = None
         self.dark = False
+        self.in_trash = False
         self.quality = tk.StringVar(value="Hassas"); self.vocabulary = tk.StringVar()
         self.model = tk.StringVar(value='small'); self.language = tk.StringVar(value='TÜRKÇE (TR)'); self.device = tk.StringVar(value='cpu')
         self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(value=True); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
@@ -88,14 +81,26 @@ class Studio:
         self.files.pack(fill='x', padx=20)
         self.button(side, 'Seçiliyi kaldır', self.remove).pack(fill='x', padx=20, pady=4)
         tk.Frame(side, bg=LINE, height=1).pack(fill='x', padx=20, pady=12)
-        tk.Label(side, text='Kayıt arşivi', bg=WHITE, fg=INK, font=(self.family, 12, 'bold')).pack(anchor='w', padx=20, pady=(0, 6))
+        self.archive_heading = tk.StringVar(value='Kayıt arşivi')
+        heading = tk.Frame(side, bg=WHITE); heading.pack(fill='x', padx=20, pady=(0, 6))
+        tk.Label(heading, textvariable=self.archive_heading, bg=WHITE, fg=INK, font=(self.family, 12, 'bold')).pack(side='left')
+        ttk.Button(heading, text='Yenile', command=self.refresh).pack(side='right')
         ttk.Entry(side, textvariable=self.filter).pack(fill='x', padx=20)
-        tk.Label(side, text='YEREL DEPOLAMA', bg=WHITE, fg=MUTED, font=(self.family, 9, 'bold')).pack(side='bottom', anchor='w', padx=20, pady=(4, 14))
-        self.button(side, 'Tema değiştir', self.toggle_theme).pack(side='bottom', fill='x', padx=20, pady=4)
-        self.button(side, 'Arşivi yenile', self.refresh).pack(side='bottom', fill='x', padx=20, pady=4)
+        footer = tk.Frame(side, bg=WHITE); footer.pack(side='bottom', fill='x', padx=20, pady=(4, 12))
+        self.button(footer, 'Tema değiştir', self.toggle_theme).pack(side='left', fill='x', expand=True)
+        self.trash_button = self.button(footer, 'Çöp kutusu', self.toggle_trash)
+        self.trash_button.pack(side='right', fill='x', expand=True, padx=(4, 0))
+        actions = tk.Frame(side, bg=WHITE); actions.pack(side='bottom', fill='x', padx=20)
+        self.rename_button = self.button(actions, 'Başlığı değiştir', self.rename_report)
+        self.rename_button.pack(side='left', fill='x', expand=True)
+        self.remove_button = self.button(actions, 'Çöpe taşı', self.remove_report)
+        self.remove_button.pack(side='right', fill='x', expand=True, padx=(4, 0))
         self.archive = tk.Listbox(side, bg=WHITE, fg=INK, selectbackground=SELECT, selectforeground=INK, relief='flat', highlightthickness=1, highlightbackground=LINE, highlightcolor=TEAL, exportselection=False)
         self.archive.pack(fill='both', expand=True, padx=20, pady=6)
         self.archive.bind('<<ListboxSelect>>', self.show_report); self.filter.trace_add('write', lambda *_: self.refresh())
+        self.archive.bind('<F2>', lambda _: self.rename_report())
+        self.archive.bind('<Delete>', lambda _: self.remove_report())
+        self.archive.bind('<F5>', lambda _: self.refresh())
         body = tk.Frame(root, bg=PAPER, padx=22, pady=18); body.pack(side='left', fill='both', expand=True)
         tk.Label(body, text='Kayıtları analiz et', bg=PAPER, fg=INK, font=(self.family, 23, 'bold')).pack(anchor='w')
         tk.Label(body, text='Ses ve video · yerel transkript ve kaynaklı notlar', bg=PAPER, fg=MUTED).pack(anchor='w', pady=(0, 12))
@@ -197,9 +202,84 @@ class Studio:
     def remove(self):
         for i in reversed(self.files.curselection()): self.files.delete(i); self.paths.pop(i)
         self.queue_label.set(f'İşlem kuyruğu · {len(self.paths)}')
-    def refresh(self):
-        self.reports = [p for p in report_index(self.home) if self.filter.get().casefold() in p.name.casefold()]; self.archive.delete(0,'end')
-        for p in self.reports: self.archive.insert('end', re.sub(r'-[0-9a-f]{12}-[0-9a-f]{8}$', '', p.name))
+    def archive_path(self):
+        selected = self.archive.curselection()
+        return self.reports[selected[0]] if selected else None
+
+    def refresh(self, select=None):
+        previous = select or self.archive_path()
+        def searchable(text):
+            return text.casefold().replace('\u0307', '').replace('ı', 'i')
+        query = searchable(self.filter.get().strip())
+        self.reports = []
+        self.archive.delete(0, 'end')
+        for path in report_index(self.home, trashed=self.in_trash):
+            title = archive_title(path)
+            if query in searchable(title) or query in searchable(path.name):
+                self.reports.append(path)
+                self.archive.insert('end', title)
+        if previous in self.reports:
+            index = self.reports.index(previous)
+            self.archive.selection_set(index)
+            self.archive.see(index)
+        self.show_report()
+
+    def toggle_trash(self, select=None):
+        self.in_trash = not self.in_trash
+        self.archive_heading.set('Çöp kutusu' if self.in_trash else 'Kayıt arşivi')
+        self.trash_button.configure(text='Arşive dön' if self.in_trash else 'Çöp kutusu')
+        self.remove_button.configure(text='Geri yükle' if self.in_trash else 'Çöpe taşı')
+        self.archive.selection_clear(0, 'end')
+        if self.filter.get():
+            self.filter.set('')
+        self.refresh(select)
+        self.tabs.select(0)
+
+    def rename_report(self):
+        path = self.archive_path()
+        if not path or self.in_trash or self.job:
+            return
+        value = simpledialog.askstring('Başlığı değiştir', 'Arşivde görünecek başlık',
+                                       initialvalue=archive_title(path), parent=self.root)
+        if value is None:
+            return
+        try:
+            set_title(self.home, path, value)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('Başlığı değiştir', str(exc), parent=self.root)
+            return
+        if self.filter.get():
+            self.filter.set('')
+        self.refresh(path)
+        self.status.set('Arşiv başlığı güncellendi.')
+
+    def remove_report(self):
+        path = self.archive_path()
+        if not path or self.job:
+            return
+        if self.in_trash:
+            try:
+                restored = restore(self.home, path)
+            except (OSError, ValueError) as exc:
+                messagebox.showerror('Geri yükle', str(exc), parent=self.root)
+                return
+            self.toggle_trash(restored)
+            self.status.set('Rapor arşive geri yüklendi.')
+            return
+        confirmed = messagebox.askyesno('Çöpe taşı',
+                                       f'“{archive_title(path)}” raporu arşivden kaldırılsın mı? '
+                                       'Çöp kutusundan geri yükleyebilirsiniz. Kaynak ses ve video dosyaları yerinde kalır.',
+                                       parent=self.root)
+        if not confirmed:
+            return
+        self.stop_player()
+        try:
+            move_to_trash(self.home, path)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('Çöpe taşı', str(exc), parent=self.root)
+            return
+        self.refresh()
+        self.status.set('Rapor çöp kutusuna taşındı.')
     def replace(self, name, value):
         w = self.views[name]; w.configure(state='normal'); w.delete('1.0','end')
         for line in value.splitlines(keepends=True):
@@ -211,9 +291,18 @@ class Studio:
             else: w.insert('end', line)
         w.configure(state='disabled')
     def show_report(self, _=None):
-        selection = self.archive.curselection()
-        if not selection: return
-        self.selected = self.reports[selection[0]]; self.title.set(re.sub(r'-[0-9a-f]{12}-[0-9a-f]{8}$', '', self.selected.name))
+        path = self.archive_path()
+        self.selected = None if self.in_trash else path
+        self.remove_button.configure(state='normal' if path else 'disabled')
+        self.rename_button.configure(state='normal' if self.selected else 'disabled')
+        if not self.selected:
+            self.title.set('Kayıt ayrıntıları')
+            for name in TABS:
+                self.replace(name, '')
+            if self.in_trash:
+                self.replace('Tek bakışta', 'Çöp kutusu boş.' if not self.reports else 'Arşive almak istediğiniz raporu seçip Geri yükle’ye basın.')
+            return
+        self.title.set(archive_title(self.selected))
         for name, file in TABS.items():
             p = self.selected/file
             if name == 'Transkript' and not p.exists(): p = self.selected/'batch-transcript.json'
@@ -307,6 +396,7 @@ class Studio:
             self.review_target=directory; window.destroy(); self.spawn(args,cwd=self.home,kind='review')
         ttk.Button(bottom,text='Sesi durdur',command=self.stop_player).pack(side='left'); ttk.Button(bottom,text='İsimleri uygula ve raporu yenile',command=apply).pack(side='right')
         window.protocol('WM_DELETE_WINDOW',lambda:(self.stop_player(),window.destroy()))
+        window.grab_set()
 
     def color_transcript(self):
         if not self.selected: return
@@ -346,6 +436,7 @@ class Studio:
                 n=items[int(sel)]; set_task(directory,n,state); table.set(sel,'status',state)
         footer=ttk.Frame(window); footer.pack(fill='x',padx=18,pady=10)
         for state in ('Açık','Devam ediyor','Tamamlandı'): ttk.Button(footer,text=state,command=lambda s=state:change(s)).pack(side='left',padx=4)
+        window.grab_set()
 
     def ask_recording(self):
         data=self.selected_data()
@@ -466,9 +557,12 @@ class Studio:
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
                 self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
-                if value==0 and self.kind in ('analysis','review') and self.reports:
-                    i=self.reports.index(self.review_target) if self.kind=='review' and self.review_target in self.reports else 0
-                    self.archive.selection_set(i); self.show_report()
+                if value==0 and self.kind in ('analysis','review'):
+                    if self.in_trash:
+                        self.toggle_trash()
+                    if self.reports:
+                        i=self.reports.index(self.review_target) if self.kind=='review' and self.review_target in self.reports else 0
+                        self.archive.selection_clear(0, 'end'); self.archive.selection_set(i); self.show_report()
                 elif value!=0: self.tabs.select(len(self.views)-1)
                 if value not in (0, 130): self.show_failure(value)
                 if value == 0 and self.speaker_warning:
