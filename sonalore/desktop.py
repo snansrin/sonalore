@@ -32,7 +32,7 @@ TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript':
 
 
 def command(paths, model, language, device, llm='', diarize=False, tracks=False, offline=False,
-            quality='standard', vocabulary='', *, cleanup=False, auto_diarize=False):
+            quality='standard', vocabulary='', *, cleanup=False, auto_diarize=False, adaptive_cleanup=False):
     language = LANGUAGES.get(language, language)
     quality = QUALITIES.get(quality, quality)
     args = [sys.executable, '-u', '-m', 'sonalore', 'run', *map(str, paths), '--model', model, '--language', language, '--device', device, '--compute-type', 'float16' if device == 'cuda' else 'int8']
@@ -43,7 +43,8 @@ def command(paths, model, language, device, llm='', diarize=False, tracks=False,
     elif auto_diarize: args += ['--auto-diarize']
     if tracks and diarize: args += ['--speaker-tracks']
     if offline: args += ['--offline']
-    if cleanup: args += ['--adaptive-cleanup']
+    if adaptive_cleanup: args += ['--adaptive-cleanup']
+    elif cleanup: args += ['--cleanup']
     return args
 
 
@@ -738,7 +739,7 @@ class Studio:
         self.save_workspace()
         self.spawn(command(self.active_paths, self.model.get(), self.language.get(), self.device.get(),
                            self.llm.get(), tracks, tracks, self.offline.get(), self.quality.get(),
-                           self.vocabulary.get(), cleanup=self.cleanup.get(), auto_diarize=self.diarize.get()),
+                           self.vocabulary.get(), adaptive_cleanup=self.cleanup.get(), auto_diarize=self.diarize.get()),
                    cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
