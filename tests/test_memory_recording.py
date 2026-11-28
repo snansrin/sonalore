@@ -1,0 +1,30 @@
+import tempfile
+import unittest
+from pathlib import Path
+from sonalore.core import save
+from sonalore.memory import search_memory
+from sonalore.archive import move_to_trash
+from sonalore.recorder import parse_devices,capture_command
+
+
+class MemoryRecordingTests(unittest.TestCase):
+    def test_memory_current_source_and_trash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp); report=home/'reports'/'atlas'; report.mkdir(parents=True)
+            (report/'report.html').touch()
+            save(report/'transcript.json',{'rows':[dict(id='S1',start=10,text='IŞIK Atlas projesi',speaker='A')]})
+            hits=search_memory(home,'ışık Atlas')
+            self.assertEqual((hits[0]['ident'],hits[0]['time'],hits[0]['directory']),('S1','00:00:10',report))
+            save(report/'transcript.json',{'rows':[dict(id='S1',start=10,text='Yeni konu')]})
+            self.assertEqual(search_memory(home,'Atlas'),[])
+            self.assertTrue(search_memory(home,'yeni'))
+            move_to_trash(home,report)
+            self.assertEqual(search_memory(home,'yeni'),[])
+
+    def test_dshow_audio_only_and_exact_device_argument(self):
+        raw='[dshow @ 000] "USB Kamera" (video)\n[dshow @ 000] "Mikrofon #1" (audio)\n[dshow @ 000]   Alternative name "@device_test"\n[dshow @ 000] "Mikrofon #2" (audio)'
+        self.assertEqual(parse_devices(raw),[('Mikrofon #1','@device_test'),('Mikrofon #2','Mikrofon #2')])
+        cmd=capture_command('ffmpeg','Mikrofon #1',Path('kayıt 1.flac'))
+        self.assertEqual(cmd[cmd.index('-i')+1],'audio=Mikrofon #1')
+        self.assertIn('-n',cmd); self.assertIn('flac',cmd)
+        with self.assertRaises(ValueError): capture_command('ffmpeg','',Path('x.flac'))
