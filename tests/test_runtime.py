@@ -40,6 +40,40 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(console_python(p), p.with_name('python.exe'))
         self.assertEqual(launch_command(Path('repo path'), p), [str(p.with_name('python.exe')), '-u', str(Path('repo path/scripts/launch.py')), 'desktop'])
 
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_startup_exits_after_ready(self):
+        from scripts import windows_start
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d); release = home/'release'
+            code = 'import pathlib, sys, time; print("@desktop-ready", flush=True); p=pathlib.Path(sys.argv[1]); end=time.monotonic()+10\nwhile not p.exists() and time.monotonic()<end: time.sleep(.02)'
+            real_popen = subprocess.Popen
+            children = []
+            def start(*args, **kwargs):
+                proc = real_popen(*args, **kwargs); children.append(proc); return proc
+            try:
+                with patch('sonalore.privacy.private_home', return_value=home), patch.object(windows_start, 'launch_command', return_value=[sys.executable, '-u', '-c', code, str(release)]), patch.object(windows_start.subprocess, 'Popen', side_effect=start):
+                    self.assertEqual(windows_start.main(), 0)
+                self.assertEqual(len(children), 1)
+                self.assertIsNone(children[0].poll(), 'Splash must exit before desktop child')
+                self.assertIn('@desktop-ready', next((home/'logs').glob('startup-*.log')).read_text(encoding='utf-8'))
+            finally:
+                release.touch()
+                for proc in children:
+                    try: proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_player_shutdown(self):
+        from sonalore.desktop import Studio
+        proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'])
+        app = SimpleNamespace(player=proc)
+        try:
+            Studio.stop_player(app)
+            self.assertIsNone(app.player)
+            self.assertIsNotNone(proc.poll())
+        finally:
+            if proc.poll() is None: proc.kill(); proc.wait()
+
     @unittest.skipUnless(os.name == 'nt', 'Windows shortcut only')
     def test_windows_shortcut(self):
         root = Path(__file__).resolve().parents[1]

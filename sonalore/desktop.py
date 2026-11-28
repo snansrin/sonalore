@@ -241,8 +241,16 @@ class Studio:
             messagebox.showinfo('Kayıt', 'Bu işlem için toplu rapor yerine tek bir kayıt seçin.'); return None
 
     def stop_player(self):
-        if self.player and self.player.poll() is None:
-            self.player.terminate()
+        if self.player:
+            try:
+                if self.player.poll() is None:
+                    self.player.terminate()
+                try:
+                    self.player.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    self.player.kill(); self.player.wait(timeout=2)
+            except OSError:
+                pass
         self.player = None
 
     def play(self, path, start=0, duration=None):
