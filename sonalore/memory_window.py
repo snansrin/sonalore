@@ -2,6 +2,7 @@
 import queue
 import shutil
 from .semantic_memory import MODEL, search_semantic
+from .knowledge_graph import open_graph
 import threading
 import tkinter as tk
 from tkinter import ttk,messagebox
@@ -39,6 +40,7 @@ def open_memory(app):
         search.configure(state='normal'); prepare.configure(state='normal')
         if kind=='error': status.set('Arama tamamlanamadı.'); return
         results[:]=value[0]
+        graph.configure(state='normal' if results else 'disabled')
         for i,r in enumerate(results):
             table.insert('','end',iid=str(i),values=(r['title'],r['time'],r['text']))
         status.set(f'{len(results)} kaynak bölüm · '+value[1])
@@ -46,7 +48,7 @@ def open_memory(app):
         if search.instate(['disabled']): return
         text=query.get().strip()
         if not text: return
-        table.delete(*table.get_children()); results.clear()
+        table.delete(*table.get_children()); results.clear(); graph.configure(state='disabled')
         search.configure(state='disabled'); prepare.configure(state='disabled'); status.set('Yerel arşiv aranıyor…')
         use_semantic=semantic.get()
         def worker():
@@ -88,7 +90,12 @@ def open_memory(app):
         close(); app.spawn([exe,'pull',MODEL],cwd=app.home,kind='setup')
     prepare=ttk.Button(mode,text='Anlamsal modeli hazırla',command=install); prepare.pack(side='right')
     search=ttk.Button(top,text='Hafızada ara',command=run); search.pack(side='right',padx=(8,0))
-    ttk.Button(frame,text='Kaynağı aç ve dinle',command=jump).pack(anchor='e',pady=(8,0))
+    actions=ttk.Frame(frame); actions.pack(fill='x',pady=(8,0))
+    def select_result(index):
+        table.selection_set(str(index)); table.see(str(index))
+    graph=ttk.Button(actions,text='Görsel bilgi ağı',state='disabled',command=lambda:open_graph(w,results,query.get(),select_result,app.family,app.dark))
+    graph.pack(side='left')
+    ttk.Button(actions,text='Kaynağı aç ve dinle',command=jump).pack(side='right')
     entry.bind('<Return>',run); table.bind('<Double-1>',jump)
     w.protocol('WM_DELETE_WINDOW',close); w.bind('<Escape>',close); entry.focus_set()
     w.grab_set()
