@@ -2,7 +2,7 @@
 import math
 import wave
 from pathlib import Path
-from .core import load, save
+from .core import key, load, save
 
 
 def samples(wav, turns, directory):
@@ -45,6 +45,7 @@ def relabel(directory, names, analyst):
     from .report import write_bundle
     directory = Path(directory)
     data = load(directory/'transcript.json')
+    revision = key(data)
     labels = {r.get('speaker_id', r['speaker']) for r in data['rows']}
     if not isinstance(names, dict) or any(k not in labels or not isinstance(v, str) or len(v)>100 or '\n' in v or '\r' in v for k,v in names.items()):
         raise ValueError('Geçersiz konuşmacı adı veya etiketi.')
@@ -54,5 +55,5 @@ def relabel(directory, names, analyst):
     rows = data['rows']
     notes, mode = analyst.summarize(rows)
     name = Path(data.get('source') or directory.name).name
-    write_bundle(directory, name, data, notes, mode, analyst.overview(notes))
+    write_bundle(directory, name, data, notes, mode, analyst.overview(notes), expected_revision=revision)
     return data

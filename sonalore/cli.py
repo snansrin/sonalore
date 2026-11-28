@@ -14,7 +14,7 @@ from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, c
                    digest, discover, ffmpeg_signature, group_words, key, load,
                    model_signature, normalize, package, save, speaker_at, tracks)
 from .summary import Analyst, merge
-from .report import render, transcript, stamp, ai_template_report, write_bundle
+from .report import render, transcript, stamp, ai_template_report, write_bundle, report_revision
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, parse_glossary, translate_report
 from .progress import stage
@@ -75,13 +75,14 @@ def parser():
 
 
 def report(a, directory, name, data, analyst):
+    revision = report_revision(directory)
     rows = [dict(r, id=f'S{i:05d}') for i,r in enumerate(data['rows'], 1)]
     data = preserve_corrections(directory, dict(data, rows=rows))
     rows = data['rows']
     stage("Özet hazırlanıyor")
     notes, mode = analyst.summarize(rows)
     stage("Rapor yazılıyor")
-    write_bundle(directory, name, data, notes, mode, analyst.overview(notes))
+    write_bundle(directory, name, data, notes, mode, analyst.overview(notes), expected_revision=revision)
     print(f'OK: {directory / "report.html"}')
     return rows, notes, mode
 

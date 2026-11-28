@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from sonalore.core import cached, cached_with_status, discover, group_words, key, normalize, save, tracks
 from sonalore.summary import Analyst, valid_notes, extract, chunks
 from sonalore.cli import main
-from sonalore.report import write_bundle
+from sonalore.report import report_publish_lock, write_bundle
 from sonalore.review import verify_playback_source
 
 class Tests(unittest.TestCase):
@@ -116,7 +116,22 @@ class Tests(unittest.TestCase):
                     notes = extract(data['rows'])
                     write_bundle(root, 'recording', data, notes, 'extractive', notes)
             self.assertEqual((root/'transcript.txt').read_text(encoding='utf-8'), 'old')
-            self.assertEqual(sorted(p.name for p in root.iterdir()), ['transcript.txt'])
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ['.publish.lock', 'transcript.txt'])
+
+    def test_report_publish_rejects_busy_lock_and_stale_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            previous = dict(rows=[dict(id='S1', start=0, end=1, speaker='A', text='Güncel')])
+            data = dict(rows=[dict(previous['rows'][0], text='Eski taslak')])
+            save(root/'transcript.json', previous)
+            notes = extract(data['rows'])
+            with report_publish_lock(root):
+                with self.assertRaisesRegex(ValueError, 'başka bir işlem'):
+                    write_bundle(root, 'recording', data, notes, 'extractive', notes)
+            with self.assertRaisesRegex(ValueError, 'işlem sırasında değişti'):
+                write_bundle(root, 'recording', data, notes, 'extractive', notes,
+                             expected_revision=key({}))
+            self.assertEqual(json.loads((root/'transcript.json').read_text(encoding='utf-8')), previous)
 
     def test_failed_report_render_preserves_published_files(self):
         with tempfile.TemporaryDirectory() as directory:

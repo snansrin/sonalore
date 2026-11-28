@@ -3,6 +3,7 @@ import os
 import shutil
 from pathlib import Path
 from collections import Counter
+from contextlib import contextmanager
 from .core import write, save, load, key
 from .report_profiles import PROFILES
 import tempfile
@@ -178,7 +179,33 @@ def ai_template_report(directory, title, profile, analyst):
     return target
 
 
-def write_bundle(directory, name, data, notes, mode, overview):
+def report_revision(directory):
+    try:
+        return key(load(Path(directory)/'transcript.json'))
+    except FileNotFoundError:
+        return None
+
+
+@contextmanager
+def report_publish_lock(directory):
+    with (directory/'.publish.lock').open('a+b') as lock:
+        lock.seek(0)
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise ValueError('Bu rapor başka bir işlem tarafından kaydediliyor.') from error
+        yield
+
+
+_NO_REVISION_CHECK = object()
+
+
+def write_bundle(directory, name, data, notes, mode, overview, *, expected_revision=_NO_REVISION_CHECK):
     """Render the full bundle before publishing any of its files."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
@@ -187,29 +214,36 @@ def write_bundle(directory, name, data, notes, mode, overview):
         transcript(target, data['rows'])
         render(target, name, data['rows'], notes, mode, overview)
         save(target/'transcript.json', data)
-        filenames = ('transcript.txt', 'transcript.srt', 'transcript.vtt',
-                     'overview.md', 'summary.md', 'notes.json', 'report.html',
-                     'transcript.json')
-        backup = Path(tempfile.mkdtemp(prefix='.report-backup-', dir=directory))
-        published = []
+        with report_publish_lock(directory):
+            if expected_revision is not _NO_REVISION_CHECK and report_revision(directory) != expected_revision:
+                raise ValueError('Rapor işlem sırasında değişti. Güncel raporu açıp yeniden deneyin.')
+            publish_bundle(target, directory)
+
+
+def publish_bundle(target, directory):
+    filenames = ('transcript.txt', 'transcript.srt', 'transcript.vtt',
+                 'overview.md', 'summary.md', 'notes.json', 'report.html',
+                 'transcript.json')
+    backup = Path(tempfile.mkdtemp(prefix='.report-backup-', dir=directory))
+    published = []
+    try:
+        for filename in filenames:
+            current = directory/filename
+            if current.exists():
+                shutil.copy2(current, backup/filename)
+        for filename in filenames:
+            os.replace(target/filename, directory/filename)
+            published.append(filename)
+    except OSError:
         try:
-            for filename in filenames:
-                current = directory/filename
-                if current.exists():
-                    shutil.copy2(current, backup/filename)
-            for filename in filenames:
-                os.replace(target/filename, directory/filename)
-                published.append(filename)
-        except OSError:
-            try:
-                for filename in reversed(published):
-                    previous = backup/filename
-                    if previous.exists():
-                        os.replace(previous, directory/filename)
-                    else:
-                        (directory/filename).unlink(missing_ok=True)
-            except OSError as recovery_error:
-                raise OSError(f'Rapor geri yüklenemedi. Kurtarma dosyaları: {backup}') from recovery_error
-            shutil.rmtree(backup, ignore_errors=True)
-            raise
+            for filename in reversed(published):
+                previous = backup/filename
+                if previous.exists():
+                    os.replace(previous, directory/filename)
+                else:
+                    (directory/filename).unlink(missing_ok=True)
+        except OSError as recovery_error:
+            raise OSError(f'Rapor geri yüklenemedi. Kurtarma dosyaları: {backup}') from recovery_error
         shutil.rmtree(backup, ignore_errors=True)
+        raise
+    shutil.rmtree(backup, ignore_errors=True)
