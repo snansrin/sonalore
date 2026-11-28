@@ -60,7 +60,51 @@ def set_window_icon(root):
         root.iconbitmap(default=str(APP_ICON))
         root.iconbitmap(str(APP_ICON))
     except tk.TclError:
-        # An unavailable icon must not prevent the app from opening.
+        # Tk builds differ in support for PNG-compressed ICO entries.
+        pass
+
+    # Load the same ICO using Windows itself, independent of Tk's decoder.
+    import ctypes
+    from ctypes import wintypes
+    try:
+        user = ctypes.windll.user32
+        ancestor = user.GetAncestor
+        ancestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        ancestor.restype = wintypes.HWND
+        hwnd = ancestor(root.winfo_id(), 2)
+        if not hwnd:
+            return
+        load = user.LoadImageW
+        load.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        load.restype = wintypes.HANDLE
+        send = user.SendMessageW
+        send.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        send.restype = ctypes.c_ssize_t
+        destroy = user.DestroyIcon
+        destroy.argtypes = [wintypes.HICON]
+        destroy.restype = wintypes.BOOL
+        metrics = user.GetSystemMetrics
+        metrics.argtypes = [ctypes.c_int]
+        metrics.restype = ctypes.c_int
+        icons = {}
+        for kind, x, y in ((0, 49, 50), (1, 11, 12)):
+            handle = load(None, str(APP_ICON), 1, metrics(x), metrics(y), 0x0010)
+            if handle:
+                previous = send(hwnd, 0x0080, kind, handle)
+                icons[kind] = (handle, previous)
+        root._sonalore_native_icons = icons
+
+        def release(event):
+            if event.widget is root:
+                # Detach our handles before destroying them; Tk owns the old ones.
+                for kind, (handle, previous) in icons.items():
+                    if send(hwnd, 0x007F, kind, 0) == handle:
+                        send(hwnd, 0x0080, kind, previous)
+                    destroy(handle)
+                icons.clear()
+        root.bind('<Destroy>', release, add='+')
+    except (AttributeError, OSError, tk.TclError):
+        # The window is still usable with its Tk icon.
         pass
 
 
