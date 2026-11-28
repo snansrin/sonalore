@@ -60,6 +60,8 @@ class Studio:
         self.paths, self.reports, self.events = [], [], queue.Queue()
         self.job = None
         self.recording_session = None
+        self.speaker_setup_deferred=False
+        self.resume_speaker_analysis=False
         self.active_paths = ()
         self.player = None
         self.play_speed = tk.StringVar(master=root,value='1.0')
@@ -877,19 +879,31 @@ class Studio:
             messagebox.showinfo('Konuşmacılar','Yerel model hazır. Kayıtları yeniden analiz ederek konuşmacıları ayırabilirsin.',parent=self.root)
             return
         if not messagebox.askyesno('Yerel konuşmacı motoru','İlk kullanım için yaklaşık 47 MB model ve ONNX çalışma paketi indirilecek. Hesap, abonelik veya erişim anahtarı gerekmez. Devam?',parent=self.root): return
+        self.begin_speaker_setup()
+
+    def begin_speaker_setup(self, resume=False):
+        self.resume_speaker_analysis=resume
+        self.speaker_setup_deferred=False
         self.spawn([sys.executable,'-u','-m','sonalore.open_speakers','prepare',str(self.home)],cwd=self.home,kind='speaker-model')
 
     def start(self):
         if self.job: return
         if not self.paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
         tracks = self.tracks.get()
-        if tracks and (not self.diarize.get() or not open_speakers.ready(self.home)):
-            messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için konuşmacı kurulumu ve otomatik konuşmacı ayrımı açık olmalı; çevrimdışı kullanımda yerel model gerekli.')
+        if tracks and not self.diarize.get():
+            messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için otomatik konuşmacı ayrımı açık olmalı.')
             return
         missing = [p.name for p in self.paths if not p.exists()]
         if missing:
             messagebox.showinfo('Kayıt bulunamadı','Kuyruktaki taşınmış veya silinmiş öğeleri kaldırıp tekrar deneyin:\n'+ '\n'.join(missing[:8]),parent=self.root)
             return
+        if self.diarize.get() and not open_speakers.ready(self.home):
+            if not self.speaker_setup_deferred or tracks:
+                if not self.offline.get() and messagebox.askyesno('Otomatik konuşmacı ayrımı','Konuşmacıları otomatik ayırmak için yerel modeli bir kez hazırlayalım mı? Hesap veya abonelik gerekmez. Hazırlanınca bu analiz otomatik başlar. Hayır: konuşmacısız metin oluştur.',parent=self.root):
+                    self.begin_speaker_setup(resume=True); return
+                self.speaker_setup_deferred=True
+            if tracks:
+                messagebox.showinfo('Ayrı sesler','Önce Konuşmacılar düğmesinden modeli hazırla; dosyaların kuyrukta kalıyor.',parent=self.root); return
         self.active_paths = tuple(self.paths)
         self.save_workspace()
         self.spawn(command(self.active_paths, self.model.get(), self.language.get(), self.device.get(),
@@ -949,8 +963,11 @@ class Studio:
                 if value not in (0, 130): self.show_failure(value)
                 if value == 0 and self.speaker_warning:
                     self.status.set('Tamamlandı · konuşmacı ayrımı yok. Konuşmacılar düğmesinden kurulumu kontrol edin.')
-                if value==0 and self.kind=='speaker-model':
-                    self.token.set(''); self.diarize.set(True); self.save_workspace(); self.status.set('Konuşmacı modeli hazır · sonraki analizlerde otomatik ayrım')
+                if self.kind=='speaker-model':
+                    resume=self.resume_speaker_analysis; self.resume_speaker_analysis=False
+                    if value==0:
+                        self.token.set(''); self.diarize.set(True); self.save_workspace(); self.status.set('Konuşmacı modeli hazır · sonraki analizlerde otomatik ayrım')
+                        if resume: self.start()
                 if value==0 and self.kind=='isolation': self.finish_isolation()
                 if value==0 and self.kind=='isolation-setup': self.status.set('Deneysel ses izolasyonu hazır · Diğer işlemler menüsünden aç')
                 if self.kind in ('template','translation'): self.finish_ai_template(value)
