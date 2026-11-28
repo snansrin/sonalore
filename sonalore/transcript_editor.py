@@ -35,7 +35,8 @@ class TranscriptEditor:
         self.text = tk.Text(frame,height=4,wrap='word',font=(app.family,12),undo=True,padx=8,pady=6)
         self.text.pack(fill='x',pady=6)
         controls=ttk.Frame(frame); controls.pack(fill='x')
-        ttk.Button(controls,text='Bölümü dinle',command=self.listen).pack(side='left')
+        ttk.Button(controls,text='Tüm kaydı dinle',command=lambda:self.listen(full=True)).pack(side='left')
+        ttk.Button(controls,text='Bölümü dinle',command=self.listen).pack(side='left',padx=4)
         ttk.Button(controls,text='Sesi durdur',command=app.stop_player).pack(side='left',padx=4)
         ttk.Button(controls,text='İlk metne dön',command=self.restore).pack(side='right')
         self.state = tk.StringVar(master=w, value='0 değişiklik')
@@ -59,7 +60,9 @@ class TranscriptEditor:
 
     def capture(self):
         if self.current is None: return True
-        try: value=validate_text(' '.join(self.text.get('1.0','end-1c').split()))
+        raw = self.text.get('1.0','end-1c')
+        if raw == self.value(self.current): return True
+        try: value=validate_text(' '.join(raw.split()))
         except ValueError as exc:
             messagebox.showwarning('Metni düzelt',str(exc),parent=self.window); return False
         ident=self.current
@@ -95,11 +98,12 @@ class TranscriptEditor:
         r=self.rows[self.current]; self.text.delete('1.0','end'); self.text.insert('1.0',r.get('original_text',r['text']))
         self.capture()
 
-    def listen(self):
-        if self.current is None: return
+    def listen(self, full=False):
+        if not full and self.current is None: return
         source=self.data.get('source')
         if not source or not Path(source).is_file():
             messagebox.showinfo('Ses oynatıcı','Orijinal ses dosyası bulunamıyor; metni yine düzenleyebilirsin.',parent=self.window); return
+        if full: self.app.play(source); return
         r=self.rows[self.current]; self.app.play(source,r['start'],max(.1,r['end']-r['start']))
 
     def close(self):
