@@ -190,3 +190,37 @@ class DesktopTests(unittest.TestCase):
                 self.assertTrue((original/'report.html').exists())
             finally:
                 root.destroy()
+
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_workspace_reopens_queue_and_preferences(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        from sonalore.core import load
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d); path=home/'kayıt.wav'; path.touch()
+            root=create_root()
+            try:
+                app=Studio(root,home); root.update()
+                app.add([path]); app.language.set('İNGİLİZCE (EN)')
+                app.quality.set('Hassas'); app.token.set('never-save-this')
+                app.toggle_theme(); self.assertTrue(app.save_workspace())
+                state=load(home/'workspace.json')
+                self.assertNotIn('never-save-this',str(state))
+            finally: root.destroy()
+            root=create_root()
+            try:
+                app=Studio(root,home); root.update()
+                self.assertEqual(app.paths,[path])
+                self.assertEqual(app.language.get(),'İNGİLİZCE (EN)')
+                self.assertEqual(app.quality.get(),'Hassas')
+                self.assertTrue(app.dark)
+                self.assertEqual(app.token.get(),'')
+                self.assertEqual(app.start_button.cget('text'),'Analizi başlat')
+                with patch.object(app,'spawn') as spawn:
+                    app.start(); spawn.assert_called_once()
+                second=home/'yeni.wav'; second.touch(); app.add([second])
+                app.complete_queue()
+                self.assertEqual(app.paths,[second])
+                self.assertEqual(load(home/'workspace.json')['paths'],[str(second)])
+            finally: root.destroy()
