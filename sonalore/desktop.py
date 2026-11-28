@@ -15,7 +15,8 @@ import webbrowser
 
 from .core import MEDIA, package, load, save
 from .archive import archive_title, move_to_trash, report_index, restore, set_title
-from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, stamp
+from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, stamp, template_report
+from .report_profiles import PROFILES
 from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, configure, create_root
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
@@ -169,6 +170,10 @@ class Studio:
         self.more_menu = tk.Menu(self.more_button,tearoff=False)
         for label,action in [('Kalite ölçümü',self.show_quality),('Klasörü aç',self.open_folder),('Sesi durdur',self.stop_player),('Görevler',self.tasks)]:
             self.more_menu.add_command(label=label,command=action)
+        self.template_menu = tk.Menu(self.more_menu,tearoff=False)
+        for profile,settings in PROFILES.items():
+            self.template_menu.add_command(label=settings['label'],command=lambda p=profile:self.open_template(p))
+        self.more_menu.add_cascade(label='Rapor şablonları',menu=self.template_menu)
         self.more_button.configure(menu=self.more_menu); self.more_button.grid(row=0,column=2,padx=(4,0))
         review = tk.Frame(body,bg=PAPER); review.pack(fill='x',pady=(5,0))
         for text, fn in [('Dinle / düzelt',self.timeline),('Konuşmacılar',self.speaker_dialog),('Kayda sor',self.ask_recording)]:
@@ -488,6 +493,17 @@ class Studio:
         data = self.selected_data()
         if data is not None:
             return quality_dialog(self, data)
+
+    def open_template(self, profile):
+        if self.job: return
+        if not self.selected:
+            messagebox.showinfo('Rapor şablonları','Önce arşivden bir rapor seçin.',parent=self.root); return
+        try:
+            path = template_report(self.selected,archive_title(self.selected),profile)
+            webbrowser.open(path.resolve().as_uri())
+            return path
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            messagebox.showerror('Rapor şablonları',str(exc),parent=self.root)
 
     def open_report(self):
         if self.selected: webbrowser.open((self.selected/'report.html').resolve().as_uri())
