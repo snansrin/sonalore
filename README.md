@@ -2,6 +2,12 @@
 
 Yerel ses ve video transkripsiyonu, masaüstünde kayıt inceleme ve çevrimdışı HTML raporları.
 
+## Studio 0.3.3
+
+- Arşivden bir rapor seçip **Başlığı değiştir** ile listede görünen adını düzenleyin. Özel başlıkla arama yapılabilir. Transkript düzeltmeleri için **Dinle / düzelt**, konuşmacı adları için **Konuşmacılar** ekranını kullanın.
+- **Çöpe taşı**, seçilen raporu ve ona bağlı düzeltmeleri yerel çöp kutusuna alır. Kaynak ses ve video dosyaları ile işlem önbelleği yerinde kalır. **Çöp kutusu → Geri yükle** ile raporu arşive döndürün.
+- Aynı raporu yeniden analiz ettiyseniz yeni arşiv kopyası korunur. Çöpteki kopyayı geri yüklemek için önce yeni kopyayı ayrıca çöp kutusuna taşıyabilirsiniz.
+
 ## Studio 0.3.2
 
 - Windows'ta mevcut **SonaLore Studio** masaüstü kısayolundan yeniden açın. Başlatıcı resmi `main` dalındaki güncellemeyi kontrol eder. Kayıtlar, önceki raporlar ve yapılan düzeltmeler yerel arşivde kalır.
