@@ -78,8 +78,8 @@ def uncertain_words(data, threshold=.55):
     Do not pretend a low probability means a proven spelling error. Do not
     align original ASR words with manually edited text.
     """
-    if data.get('sources'): return {}
-    rows=sorted((r for r in data.get('rows',[]) if not r.get('edited')),
+    if data.get('sources') or not data.get('words'): return {}
+    rows=sorted((r for r in data.get('rows',[]) if not r.get('edited') and 'start' in r and 'end' in r),
                 key=lambda r:r['start'])
     result={}
     cursor=0
