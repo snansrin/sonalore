@@ -3,6 +3,7 @@ import json
 import re
 from urllib.request import Request, build_opener, ProxyHandler
 from .core import cached
+from .privacy import local_model_name, check_model_info
 
 FIELDS = ('topics', 'projects', 'decisions', 'actions', 'risks', 'questions', 'details')
 VERSION = 1
@@ -94,6 +95,7 @@ def merge(parts):
 class Analyst:
     def __init__(self, args, cache):
         self.a, self.cache, self.calls, self.input_tokens, self.output_tokens = args, cache, 0, 0, 0
+        self.verified_model = False
 
     def call(self, data, allowed, instruction='Extract meeting knowledge.'):
         a = self.a
@@ -106,6 +108,12 @@ class Analyst:
                 def redirect_request(self, *args, **kwargs):
                     return None
             opener = build_opener(ProxyHandler({}), NoRedirect())
+            if not self.verified_model:
+                local_model_name(a.llm)
+                probe = Request('http://127.0.0.1:11434/api/show', json.dumps({'model': a.llm}).encode(), {'Content-Type':'application/json'})
+                with opener.open(probe, timeout=15) as response:
+                    check_model_info(json.load(response))
+                self.verified_model = True
             req = Request('http://127.0.0.1:11434/api/chat', json.dumps(body).encode(), {'Content-Type':'application/json'})
             with opener.open(req, timeout=600) as response:
                 result = json.load(response)

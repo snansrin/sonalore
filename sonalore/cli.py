@@ -9,6 +9,7 @@ from pathlib import Path
 from .core import Engine, cached, digest, discover, key, load, normalize, package, save, tracks, group_words
 from .summary import Analyst, merge
 from .report import render, transcript, stamp
+from .privacy import configure, data_home, private_home, local_model_name
 
 
 def parser():
@@ -23,7 +24,7 @@ def parser():
     notes = sub.add_parser('notes', help='Mevcut transcript JSON dosyasını özetle')
     notes.add_argument('transcript', type=Path)
     for s in [run, notes]:
-        s.add_argument('--out', type=Path, default=Path('sonalore-output')); s.add_argument('--cache', type=Path, default=Path('.sonalore-cache'))
+        s.add_argument('--out', type=Path, default=data_home() / 'reports'); s.add_argument('--cache', type=Path, default=data_home() / 'cache')
         s.add_argument('--llm', help='Ollama model adı; verilmezse sıfır LLM token ile alıntı modu')
         s.add_argument('--report-language', default='Turkish'); s.add_argument('--chunk-bytes', type=int, default=10000)
         s.add_argument('--context', type=int, default=16384); s.add_argument('--predict', type=int, default=2048)
@@ -31,7 +32,7 @@ def parser():
     doctor.add_argument('--diarize', action='store_true')
     doctor.add_argument('--llm', help='Ollama modelinin hazır olduğunu kontrol et')
     search = sub.add_parser('search', help='Transkriptlerde yerel kelime araması')
-    search.add_argument('query'); search.add_argument('--out', type=Path, default=Path('sonalore-output')); search.add_argument('--limit', type=int, default=20)
+    search.add_argument('query'); search.add_argument('--out', type=Path, default=data_home() / 'reports'); search.add_argument('--limit', type=int, default=20)
     return p
 
 
@@ -140,8 +141,13 @@ def doctor(a):
 
 
 def main(argv=None):
+    configure()
     a = parser().parse_args(argv)
     try:
+        if getattr(a, 'llm', None):
+            local_model_name(a.llm)
+        if a.command in ('run', 'notes') and (a.out == data_home() / 'reports' or a.cache == data_home() / 'cache'):
+            private_home()
         if a.command == 'doctor':
             return doctor(a)
         if a.command == 'search':

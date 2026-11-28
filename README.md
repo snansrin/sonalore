@@ -1,6 +1,32 @@
 # SonaLore
 
-**Turn conversations into knowledge.** Yerel, çoklu medya transkripsiyonu ve toplantı analizi. CLI + çevrimdışı HTML raporu. Sürüm: 0.1.1 (MVP).
+**Turn conversations into knowledge.** Yerel, çoklu medya transkripsiyonu ve toplantı analizi. CLI + çevrimdışı HTML raporu. Sürüm: 0.1.2 (MVP).
+
+## Tek kurulum ve otomatik güncelleme (v0.1.2)
+
+Git ve Python 3.10+ gereklidir (3.12 önerilir). İlk kez resmi repoyu klonlayın:
+
+```powershell
+git clone https://github.com/snansrin/sonalore.git
+cd sonalore
+.\sonalore.cmd --update-only
+.\sonalore.cmd doctor
+.\sonalore.cmd run "D:\Kayitlar" --language tr
+```
+
+Linux/macOS: `python3 scripts/launch.py --update-only`, ardından `python3 scripts/launch.py run kayitlar/ --language tr`. FFmpeg ayrıca bir kez kurulur. Ollama ve model ağırlıkları kendi mevcut kurulum/önbelleklerini kullanır. Konuşmacı paketi için başlatıcıya bir kez `--with-speakers --update-only` verin; sonraki açılışlarda seçim korunur.
+
+Başlatıcı her çalıştırmada resmi `main` dalına fast-forward güncellemesi kontrol eder. Ağ yoksa, checkout kirliyse veya yerel geçmiş ayrışmışsa mevcut kaynakla devam eder. `git reset`, stash veya force-push kullanmaz; çakışan yok sayılmış dosyaları ezmez. Başlatıcılar birbirini kilitler; doğrudan `git` veya `sonalore` komutları bu kilide uymaz. Paketleme dosyaları değişmedikçe pip tekrar çalışmaz; değişirse mevcut `.venv` üzerinde bağımlılıkları senkronize eder. Kurulum başarısız olursa yeni uygulamayı başlatmaz; sonraki açılışta tekrar denenir. Model dosyaları, raporlar ve cache otomatik silinmez. İlk kurulum, yeni bağımlılık veya henüz indirilmemiş model internet gerektirebilir.
+
+`--no-update` o çalıştırmada GitHub kontrolünü kapatır; kalıcı olarak `SONALORE_AUTO_UPDATE=0` ortam değişkenini kullanın. Bu seçenek eksik Python bağımlılıklarının veya model ağırlıklarının indirilmesini engellemez. `--update-only` yalnızca güncelleme/kurulum yapar. Doğrudan `sonalore` CLI otomatik güncelleme yapmaz. Açık uygulamalara anlık güncelleme gönderilmez; kullanıcı başlatıcıyı tekrar açınca yeni `main` commitini alır. Main otomatik olarak dağıtıldığı için yalnızca test edilmiş ve güvenilen değişiklikleri birleştirin; GitHub Actions sonucu doğrulanmadan yayın yapmak risklidir. Bu sürümde imzalı güncelleme veya otomatik rollback yoktur.
+
+## Gizlilik: kod ortak, kullanıcı verileri özel
+
+Varsayılan veri konumu Windows `%LOCALAPPDATA%/SonaLore`, Linux `$XDG_DATA_HOME/sonalore` (veya `~/.local/share/sonalore`), macOS `~/Library/Application Support/SonaLore`. Raporlar `reports/`, içerik önbelleği `cache/` altındadır; Git çalışma ağacının dışında kalır. POSIX üzerinde yeni veri kökü yalnızca hesap sahibine açıktır (0700); mevcut geniş izinli kök reddedilir. Windows'ta kullanıcı profilinin erişim izinleri kullanılır. Eski çıktı klasörleri otomatik taşınmaz veya silinmez; istenirse elle aktarılabilir. `--out` ve `--cache` ile başka konum seçilirse erişim izinleri ve senkronizasyon kullanıcının sorumluluğundadır.
+
+GitHub'a otomatik push, kayıt yükleme, ortak kullanıcı veritabanı, hesap zorunluluğu veya uygulama telemetrisi yoktur. Başlatıcı sadece kod güncellemesi alır; bağımlılıklar ve model ağırlıkları için indirme gerekebilir. Hugging Face ve pyannote telemetrisi süreç içinde kapatılır. Ollama sadece loopback üzerinden çağrılır; bulut model isimleri reddedilir ve metin gönderilmeden önce `/api/show` yerel model metadata kontrolü yapılır. Ollama sunucusunu güvenilir yerel süreç olarak çalıştırın ve sunucu ortamında `OLLAMA_NO_CLOUD=1` ayarlayın; bu kontrol kötü amaçlı veya yanlış yapılandırılmış yerel sunucuya karşı ağ izolasyonu garantisi değildir. Tam çevrimdışı kullanımda modelleri önceden indirin, `--no-update` ve `run --offline` kullanın; eksik bağımlılıkların kurulmasını önlemek için ortamı önceden hazırlayın. Mutlak ağ izolasyonu gerekiyorsa işletim sistemi güvenlik duvarı ile dış bağlantıları engelleyin.
+
+Veriler disk üzerinde uygulama tarafından şifrelenmez. Aynı işletim sistemi hesabına, yönetici erişimine, kötü amaçlı yazılıma veya harici yedekleme/senkronizasyona karşı tam koruma sağlanmaz; ayrı işletim sistemi hesapları, disk şifrelemesi ve güvenli yerel klasörler kullanın. Kamuya açık repodaki güncellemeler çalıştırılabilir kod olduğundan yalnız güvenilir/test edilmiş commitleri yayınlayın; kullanıcılar `--no-update` ile güncellemeyi devre dışı bırakabilir.
 
 ## Hızlı başlangıç
 
@@ -41,15 +67,15 @@ Ollama'yı https://ollama.com üzerinden kurun, örneğin `ollama pull qwen2.5:7
 
 ```sh
 sonalore run meeting.mp4 --diarize --llm qwen2.5:7b --language tr
-sonalore notes sonalore-output/MEETING_DIR/transcript.json --llm qwen2.5:7b
-sonalore search 'Atlas' --out sonalore-output
+sonalore notes /path/to/reports/MEETING_DIR/transcript.json --llm qwen2.5:7b
+sonalore search 'Atlas'
 ```
 
 LLM yalnızca `127.0.0.1:11434` adresinde, proxy ve yönlendirme kapalı şekilde çağrılır. Bulut model etiketleri kullanmayın; Ollama'nın kendisi farklı şekilde yapılandırılmışsa yerellik garantisi verilemez. Varsayılan **LLM yok**: kelime örüntüsüyle aday çıkarımı ve alıntılar; gerçek semantik özet değildir. LLM modunda başlıklar, projeler, kararlar, görevler, sorumlular, tarihler, riskler, sorular ve detaylar JSON olarak üretilir. Bilinmeyen kişi/tarih boş kalır. Her not kaynağa bağlanır; referansın mevcut olması içeriğin doğru olduğunu kanıtlamaz. AI çıktısını kontrol edin.
 
 ## Dosyalar
 
-Her kayıt için `report.html` (tarayıcıda açılır, başlıklar katlanabilir, notlardan ilgili transkript satırına bağlantı), `overview.md`, `summary.md`, `notes.json`, `transcript.txt`, `transcript.json`, `transcript.srt`, `transcript.vtt`; isteğe bağlı `speakers/*.wav`. Birden çok başarılı kayıt için ayrıca `batch-*/report.html`, `batch-transcript.json`, `sources.json` (kaynak listesi). Toplu rapor dosya notlarını deterministik birleştirir, konuşmacı kimliklerini kayıtlar arasında eşleştirmez. `search` transkriptlerde sözcük arar; yapay zekâ ile soru-cevap bu MVP'de yoktur.
+Varsayılan kullanıcıya özel `reports/` dizinindeki her kayıt için `report.html` (tarayıcıda açılır, başlıklar katlanabilir, notlardan ilgili transkript satırına bağlantı), `overview.md`, `summary.md`, `notes.json`, `transcript.txt`, `transcript.json`, `transcript.srt`, `transcript.vtt`; isteğe bağlı `speakers/*.wav`. Birden çok başarılı kayıt için ayrıca `batch-*/report.html`, `batch-transcript.json`, `sources.json` (kaynak listesi). Toplu rapor dosya notlarını deterministik birleştirir, konuşmacı kimliklerini kayıtlar arasında eşleştirmez. `search` transkriptlerde sözcük arar; yapay zekâ ile soru-cevap bu MVP'de yoktur.
 
 ## Token ekonomisi
 
