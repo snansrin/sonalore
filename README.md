@@ -118,6 +118,12 @@ sonalore run meeting.mp4 --diarize --speaker-tracks --language tr
 
 Konuşmacılar anonim ve kayıt bazında etiketlenir; kimlik tespiti yapılmaz. `--speaker-tracks` konuşmacı zaman aralıklarını ayrı WAV dosyalarına taşır, kalan zamanları sessiz tutar. **Üst üste konuşan sesleri fiziksel olarak izole etmez**. Bu işlem gerçek kör kaynak ayırma değildir. Diarization kapalıysa etiket UNKNOWN'dır. Ses kalitesi, konuşmacı sayısı ve örtüşme doğruluğu etkiler.
 
+## Windows: yerel modellerin ilk kurulumu
+
+Studio ilk açılışta Whisper ve yerel yapay zekâ kurulumu için tek onay ister. RAM'e göre Qwen2.5 7B (yaklaşık 4,7 GB), 3B (1,9 GB) veya düşük bellekli cihazlar için 1,5B (1 GB) önerir. Bu boyutlar yalnızca model ağırlığı tahminidir; gerçek disk ve RAM kullanımı farklı olabilir. Türkçe özet kalitesi gerçek kayıtlarla ayrıca ölçülmelidir. Mevcut Whisper ağırlıkları Hugging Face önbelleğinden yeniden indirilmeden kullanılır. Her analiz alt sürecinde ilk ASR çağrısı modeli belleğe yükler; aynı işte sonraki dosyalar bu örneği paylaşır. Transkript önbellek isabetlerinde ASR hiç çalışmaz.
+
+Onay verilirse Windows'ta eksik FFmpeg/FFprobe/FFplay ve Ollama, WinGet üzerinden hazırlanır; yerel ağırlıklar eksikse indirilir. Kurulum yerel model bilgisi ve kısa Ollama çıkarımı ile doğrulanır; ancak gerçek sesle ASR testi yerine geçmez. Ollama'da mevcut bir sunucu güvenilir ve yerel olmalıdır. Onay reddedilirse veya kurulum başarısız olursa Ayarlar → Yerel modelleri hazırla üzerinden yeniden deneyebilirsiniz. Studio analiz sırasında izinsiz Whisper indirmez. WinGet olmayan Windows sürümlerinde Microsoft App Installer gerekir. Bu akış mevcut Python tabanlı başlatıcıyı kullanır; bağımsız imzalı Windows EXE/MSI paketi değildir.
+
 ## Yapay zekâ özeti (yerel Ollama)
 
 Ollama'yı https://ollama.com üzerinden kurun, örneğin `ollama pull qwen2.5:7b`; sunucuyu başlatın (`ollama serve`, zaten çalışıyorsa gerekmez).
