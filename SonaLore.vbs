@@ -18,7 +18,7 @@ If Len(desktop) > 0 Then
     shortcut.Arguments = Chr(34) & root & "\SonaLore.vbs" & Chr(34)
     shortcut.WorkingDirectory = root
     shortcut.Description = "SonaLore Studio"
-    shortcut.IconLocation = root & "\SonaLore-quill.ico,0"
+    shortcut.IconLocation = root & "\SonaLore-quill-v2.ico,0"
     shortcut.Save
 End If
 Err.Clear
