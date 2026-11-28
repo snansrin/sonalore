@@ -27,7 +27,7 @@ from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
 from . import open_speakers
-from .media_clock import track_index, audio_selector
+from .media_clock import track_index, audio_selector, probe_media
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
@@ -93,6 +93,7 @@ class Studio:
         self.resume_speaker_paths = None
         self.active_paths = ()
         self.failed_paths = set()
+        self.audio_tracks = {}
         self.running_path = None
         self.completed_count = 0
         self.player = None
@@ -283,6 +284,8 @@ class Studio:
         ttk.Entry(advanced,textvariable=self.vocabulary).grid(row=6,column=0,columnspan=2,sticky='ew',padx=(0,6))
         self.vocabulary_button = self.button(advanced, 'Terim profilleri', self.open_vocabulary_profiles)
         self.vocabulary_button.grid(row=6,column=2,sticky='ew')
+        tk.Label(advanced,text='Ses izi · varsayılan ilk iz',bg=PAPER,fg=MUTED).grid(row=12,column=0,columnspan=2,sticky='w',pady=(8,0))
+        self.button(advanced,'Ses izini seç',self.choose_audio_track).grid(row=12,column=2,sticky='ew',pady=(8,0))
         status_panel=tk.Frame(analysis_card,bg=WHITE,padx=12,pady=5)
         status_panel.pack(fill='x')
         status_row=tk.Frame(status_panel,bg=WHITE); status_row.pack(fill='x')
@@ -369,13 +372,14 @@ class Studio:
             getattr(self,name).set(value)
         self.paths.extend(state['paths'])
         self.failed_paths = state['failed']
+        self.audio_tracks = state['audio_tracks']
         self.refresh_queue()
         if state.get('dark'): self.toggle_theme()
 
     def save_workspace(self):
         try:
             write_workspace(self.home,self.paths,{name:getattr(self,name).get() for name in SETTING_NAMES},self.dark,
-                            failed=self.failed_paths)
+                            failed=self.failed_paths,audio_tracks=self.audio_tracks)
             return True
         except (OSError,ValueError) as exc:
             self.status.set('Çalışma alanı kaydedilemedi: '+str(exc))
@@ -396,7 +400,8 @@ class Studio:
         self.files.delete(0, 'end')
         for i, path in enumerate(self.paths):
             prefix = 'İşleniyor · ' if path == self.running_path else 'Hata · ' if path in self.failed_paths else ''
-            self.files.insert('end', prefix + path.name)
+            ordinal=self.audio_tracks.get(path,{}).get('index',0)
+            self.files.insert('end', prefix + path.name + (f' · İz {ordinal+1}' if ordinal else ''))
             if path in selection:
                 self.files.selection_set(i)
         self.update_queue_hint()
@@ -405,6 +410,7 @@ class Studio:
         selection = self.selected_queue_paths()
         self.paths[:] = [path for path in self.paths if path not in paths]
         self.failed_paths.difference_update(paths)
+        for path in paths: self.audio_tracks.pop(path,None)
         self.refresh_queue(selection)
         self.save_workspace()
 
@@ -1443,10 +1449,77 @@ class Studio:
         self.speaker_setup_deferred=False
         self.spawn([sys.executable,'-u','-m','sonalore.open_speakers','prepare',str(self.home)],cwd=self.home,kind='speaker-model')
 
+    def choose_audio_track(self):
+        if self.job or self.recording_session is not None: return None
+        selected=self.selected_queue_paths() or (self.paths if len(self.paths)==1 else [])
+        if len(selected)!=1 or not selected[0].is_file():
+            messagebox.showinfo('Ses izi','Kuyruktan tek bir ses veya video dosyası seç.',parent=self.root)
+            return None
+        path=selected[0]
+        win=tk.Toplevel(self.root); win.title('SonaLore · Ses izi'); win.transient(self.root)
+        frame=ttk.Frame(win,padding=18); frame.pack(fill='both',expand=True)
+        ttk.Label(frame,text='Kaynak ses izini seç',font=(self.family,18,'bold')).pack(anchor='w')
+        ttk.Label(frame,text=path.name,wraplength=470).pack(anchor='w',pady=(3,8))
+        state=tk.StringVar(master=win,value='Medya izleri okunuyor…')
+        ttk.Label(frame,textvariable=state,wraplength=470).pack(anchor='w')
+        choices=ttk.Combobox(frame,state='disabled',width=48); choices.pack(fill='x',pady=(8,10))
+        events=queue.Queue(); loaded=[None]; timer=[None]
+        def signature():
+            st=path.stat(); return [st.st_size,st.st_mtime_ns,st.st_ino]
+        def worker():
+            try:
+                before=signature(); clock=probe_media(path)
+                if signature()!=before: raise ValueError('Kaynak dosya değişti.')
+                events.put((clock,before,None))
+            except (OSError,ValueError) as error: events.put((None,None,str(error)))
+        def close():
+            if timer[0] is not None: win.after_cancel(timer[0]); timer[0]=None
+            win.destroy()
+        def apply():
+            if self.job or path not in self.paths or loaded[0] is None: return
+            index=choices.current()
+            if index<0: return
+            try:
+                if signature()!=loaded[0]: raise ValueError('Kaynak değişti; izleri yeniden aç.')
+            except (OSError,ValueError) as error:
+                state.set(str(error)); return
+            if index: self.audio_tracks[path]=dict(index=index,signature=loaded[0])
+            else: self.audio_tracks.pop(path,None)
+            self.refresh_queue([path]); self.save_workspace(); close()
+        controls=ttk.Frame(frame); controls.pack(fill='x')
+        ttk.Button(controls,text='Vazgeç',command=close).pack(side='left')
+        confirm=ttk.Button(controls,text='Bu izi kullan',command=apply,state='disabled'); confirm.pack(side='right')
+        def poll():
+            timer[0]=None
+            try: clock,before,error=events.get_nowait()
+            except queue.Empty: timer[0]=win.after(100,poll); return
+            if error:
+                state.set(error); return
+            tracks=clock['tracks']; loaded[0]=before
+            choices.configure(values=[f'{x["ordinal"]+1}. iz · {x.get("language") or "Dil bilinmiyor"} · {x.get("codec") or "?"} · {x.get("channels") or "?"} kanal'+(' · Varsayılan' if x["default"] else '') for x in tracks],state='readonly')
+            index=self.audio_tracks.get(path,{}).get('index',0)
+            choices.current(index if index<len(tracks) else 0)
+            state.set('Seçim yalnızca bu dosya için geçerli. İlk iz eski kayıtlarla uyumludur.')
+            confirm.configure(state='normal'); choices.focus_set()
+        win.protocol('WM_DELETE_WINDOW',close); win.bind('<Escape>',lambda _:close())
+        threading.Thread(target=worker,daemon=True).start()
+        timer[0]=win.after(100,poll); win.grab_set()
+        return win
+
     def start(self, paths=None):
         if self.job or self.recording_session is not None: return
         paths = tuple(self.paths if paths is None else (p for p in paths if p in self.paths))
         if not paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
+        ordinals={self.audio_tracks.get(p,{}).get('index',0) for p in paths}
+        if len(ordinals)>1:
+            messagebox.showinfo('Ses izleri','Farklı ses izi seçilen kayıtları Seçileni işle ile ayrı çalıştır.',parent=self.root); return
+        ordinal=next(iter(ordinals))
+        for p in paths:
+            if p in self.audio_tracks:
+                try:
+                    verify_playback_source(p,self.audio_tracks[p]['signature'])
+                except (OSError,ValueError):
+                    messagebox.showinfo('Ses izi','Kaynak değişti veya taşındı. Ses izini yeniden seç.',parent=self.root); return
         tracks = self.tracks.get()
         count=int(self.speaker_count.get()) if self.diarize.get() and self.speaker_count.get().isdigit() else None
         if tracks and not self.diarize.get():
@@ -1464,7 +1537,7 @@ class Studio:
         self.save_workspace()
         self.spawn(command(self.active_paths, self.model.get(), self.language.get(), self.device.get(),
                            self.llm.get(), tracks, tracks, self.offline.get(), self.quality.get(),
-                           self.vocabulary.get(), adaptive_cleanup=self.cleanup.get(), auto_diarize=self.diarize.get(),speakers=count)
+                           self.vocabulary.get(), adaptive_cleanup=self.cleanup.get(), auto_diarize=self.diarize.get(),speakers=count,audio_index=ordinal)
                    + ['--studio-queue'],
                    cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):

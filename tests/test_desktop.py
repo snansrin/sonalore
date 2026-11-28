@@ -91,6 +91,46 @@ class DesktopTests(unittest.TestCase):
             finally:
                 root.destroy()
 
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_audio_track_picker_and_queue_profile(self):
+        import time
+        from tkinter import ttk
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        from sonalore.workspace import read_workspace
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d); source=home/'source.wav'; source.write_bytes(b'fixture')
+            root=create_root()
+            try:
+                app=Studio(root,home); app.add([source]); app.diarize.set(False)
+                clock=dict(tracks=[dict(ordinal=0,default=False,language='tur',codec='pcm',channels=1),
+                                   dict(ordinal=1,default=True,language='eng',codec='pcm',channels=2)])
+                with patch('sonalore.desktop.probe_media',return_value=clock):
+                    win=app.choose_audio_track()
+                    root.update()
+                    frame,=win.winfo_children()
+                    choice=next(w for w in frame.winfo_children() if isinstance(w,ttk.Combobox))
+                    end=time.monotonic()+3
+                    while choice.instate(['disabled']) and time.monotonic()<end:
+                        root.update(); time.sleep(.02)
+                    self.assertFalse(choice.instate(['disabled']))
+                    choice.current(1)
+                    controls=next(w for w in frame.winfo_children() if isinstance(w,ttk.Frame))
+                    confirm=next(w for w in controls.winfo_children() if w.cget('text')=='Bu izi kullan')
+                    confirm.invoke(); root.update()
+                self.assertEqual(app.audio_tracks[source.resolve()]['index'],1)
+                self.assertEqual(read_workspace(home)['audio_tracks'][source.resolve()]['index'],1)
+                with patch.object(app,'spawn') as spawn:
+                    app.start()
+                    args=spawn.call_args.args[0]
+                    self.assertEqual(args[args.index('--audio-index')+1],'1')
+                source.write_bytes(b'changed')
+                with patch.object(app,'spawn') as spawn, patch('sonalore.desktop.messagebox.showinfo'):
+                    app.start(); spawn.assert_not_called()
+            finally:
+                root.destroy()
+
     def test_pcm_input(self):
         try:
             import numpy
@@ -110,6 +150,8 @@ class DesktopTests(unittest.TestCase):
         counted=command([p],'small','tr','cpu',auto_diarize=True,speakers=3)
         self.assertEqual(counted[counted.index('--speakers')+1],'3')
         self.assertIn('--auto-diarize',counted)
+        selected=command([p],'small','tr','cpu',audio_index=1)
+        self.assertEqual(selected[selected.index('--audio-index')+1],'1')
         self.assertIn('--adaptive-cleanup',command([p],'small','tr','cpu',adaptive_cleanup=True))
         self.assertIn('--cleanup',command([p],'small','tr','cpu',cleanup=True))
         self.assertIn('qwen2.5:7b', args)

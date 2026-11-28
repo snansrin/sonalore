@@ -44,7 +44,7 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(read_workspace(home)['settings'],{})
             self.assertEqual(read_workspace(home)['paths'],[path])
             (home/'workspace.json').write_text('{broken',encoding='utf-8')
-            self.assertEqual(read_workspace(home),dict(paths=[],settings={},dark=False,failed=set()))
+            self.assertEqual(read_workspace(home),dict(paths=[],settings={},dark=False,failed=set(),audio_tracks={}))
 
     def test_failed_marks_are_kept_only_for_queued_files(self):
         with tempfile.TemporaryDirectory() as d:
@@ -54,3 +54,13 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(read_workspace(home)['failed'], {bad})
             save(home/'workspace.json', {'version': 1, 'paths': [str(good)]})
             self.assertEqual(read_workspace(home)['failed'], set())
+
+
+    def test_audio_track_choice_is_scoped_to_queued_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d); a=home/'a.wav'; b=home/'b.wav'
+            choice=dict(index=1,signature=[12,100,2])
+            write_workspace(home,[a],{},audio_tracks={a:choice,b:choice})
+            self.assertEqual(read_workspace(home)['audio_tracks'],{a:choice})
+            write_workspace(home,[a],{},audio_tracks={a:dict(index=True,signature=[1,2,3])})
+            self.assertEqual(read_workspace(home)['audio_tracks'],{})
