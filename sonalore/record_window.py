@@ -5,6 +5,7 @@ import time
 import tkinter as tk
 from tkinter import ttk,messagebox
 from .recorder import microphones,Recording
+from .help_guide import LANGUAGES
 
 
 def open_recorder(app):
@@ -18,6 +19,17 @@ def open_recorder(app):
     ttk.Label(frame,textvariable=elapsed,font=(app.family,29,'bold')).pack(pady=8)
     ttk.Label(frame,textvariable=status,wraplength=460).pack(anchor='w',pady=6)
     choice=ttk.Combobox(frame,state='disabled',width=42); choice.pack(fill='x',pady=8)
+    live=tk.BooleanVar(master=w,value=False)
+    preview_status=tk.StringVar(master=w,value='Geçici metin · kayıt bittikten sonra tam analiz yapılır.')
+    preview_box=ttk.Frame(frame)
+    ttk.Label(preview_box,textvariable=preview_status,wraplength=460).pack(anchor='w')
+    preview_text=tk.Text(preview_box,width=50,height=7,wrap='word',state='disabled')
+    preview_text.pack(fill='both',expand=True,pady=(4,0))
+    def show_preview():
+        if live.get(): preview_box.pack(fill='both',expand=True,pady=6)
+        else: preview_box.pack_forget()
+    live_button=ttk.Checkbutton(frame,text='Canlı metin önizlemesi (isteğe bağlı)',variable=live,command=show_preview)
+    live_button.pack(anchor='w')
     devices=[]; events=queue.Queue(); timer=[None]; session=[None]
     def device_worker():
         try: events.put(('ok',microphones()))
@@ -34,15 +46,29 @@ def open_recorder(app):
         timer[0]=None
         r=session[0]
         if r is None: return
+        if r.preview is not None:
+            for _ in range(30):
+                try: event=r.preview.events.get_nowait()
+                except queue.Empty: break
+                kind=event.get('kind')
+                if kind=='ready': preview_status.set('Canlı önizleme hazır · geçici metin')
+                elif kind=='gap': preview_status.set('Önizleme yetişemedi; bazı parçalar atlandı. Tam kayıt korunuyor.')
+                elif kind=='error': preview_status.set('Önizleme hazır değil veya durdu. Ses kaydı devam ediyor.')
+                elif kind=='text':
+                    sec=event.get('start',0)
+                    preview_text.configure(state='normal'); preview_text.insert('end',f'[{sec//60:02d}:{sec%60:02d}] '+event.get('text','')+'\n')
+                    if int(preview_text.index('end-1c').split('.')[0])>150: preview_text.delete('1.0','30.0')
+                    preview_text.see('end'); preview_text.configure(state='disabled')
         code=r.poll()
         if code is None:
             sec=int(time.monotonic()-r.started); elapsed.set(f'{sec//3600:02d}:{sec//60%60:02d}:{sec%60:02d}')
             if r.stop_at is None and r.path.exists():
                 status.set('● KAYIT AÇIK · mikrofon dosyası oluşturuldu')
             timer[0]=w.after(200,tick); return
+        if r.preview is not None: r.preview.close()
         if r.process.stdin: r.process.stdin.close()
         session[0]=None; app.recording_session=None
-        stop.configure(state='disabled'); choice.configure(state='readonly'); start.configure(state='normal')
+        stop.configure(state='disabled'); choice.configure(state='readonly'); start.configure(state='normal'); live_button.configure(state='normal')
         if r.usable():
             app.add([r.path]); status.set('Kayıt kaydedildi ve analiz kuyruğuna eklendi.')
             messagebox.showinfo('Kayıt tamamlandı','Kayıt yerelde saklandı. Ana ekrandan Analizi başlat ile işleyebilirsin.',parent=w)
@@ -52,12 +78,15 @@ def open_recorder(app):
     def begin():
         if session[0] is not None or choice.current()<0: return
         try:
-            session[0]=Recording(app.home,devices[choice.current()][1])
+            session[0]=Recording(app.home,devices[choice.current()][1],live=live.get(),language=LANGUAGES.get(app.language.get(),'auto'))
+            if live.get():
+                preview_text.configure(state='normal'); preview_text.delete('1.0','end'); preview_text.configure(state='disabled')
+                preview_status.set('Yerel canlı model hazırlanıyor…')
             app.recording_session=session[0]
         except (OSError,ValueError) as exc:
             messagebox.showerror('Mikrofon',str(exc),parent=w); return
         app.stop_player()
-        status.set('Mikrofon açılıyor…'); start.configure(state='disabled'); choice.configure(state='disabled'); stop.configure(state='normal')
+        status.set('Mikrofon açılıyor…'); start.configure(state='disabled'); choice.configure(state='disabled'); live_button.configure(state='disabled'); stop.configure(state='normal')
         timer[0]=w.after(100,tick)
     def end():
         if session[0] is not None:
