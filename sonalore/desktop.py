@@ -34,7 +34,7 @@ from .isolation import environment as isolation_python,ready as isolation_ready,
 from .memory_window import open_memory
 from .record_window import open_recorder
 from .workspace import read_vocabulary_profiles, read_workspace, save_vocabulary_profile, valid_paths, write_workspace, SETTING_NAMES
-from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task
+from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, verify_playback_source
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
 
@@ -690,7 +690,13 @@ class Studio:
         if not self.batch_review:
             return self.timeline(focus_id=ident, autoplay=bool(source))
         if source:
-            self.play(source, row['start'], max(.1, row['end']-row['start']))
+            prefix = ident.partition('-')[0] + '-'
+            try:
+                verify_playback_source(source, self.batch_source_signatures.get(prefix))
+            except (OSError, ValueError) as error:
+                messagebox.showinfo('Ses oynatıcı', str(error), parent=self.root)
+            else:
+                self.play(source, row['start'], max(.1, row['end']-row['start']))
         self.tabs.select(2)
         w = self.views['Transkript']
         if w.tag_ranges(f'source:{ident}'):
@@ -698,6 +704,7 @@ class Studio:
         return None
 
     def show_report(self, _=None):
+        self.batch_source_signatures = {}
         path = self.archive_path()
         self.selected = None if self.in_trash else path
         self.remove_button.configure(state='normal' if path else 'disabled')
@@ -724,6 +731,9 @@ class Studio:
         try:
             data = load(data_path)
             self.citations = citation_sources(data)
+            self.batch_source_signatures = {
+                item['prefix']: item.get('source_signature') for item in data.get('sources', [])
+            }
         except (OSError, ValueError, TypeError, KeyError):
             pass
         try:

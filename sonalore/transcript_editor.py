@@ -5,7 +5,7 @@ from tkinter import ttk, messagebox, simpledialog
 from .core import load, save
 from .report import stamp
 from .corrections import validate_text
-from .review import bookmark_for, bookmarks, set_bookmark
+from .review import bookmark_for, bookmarks, set_bookmark, verify_playback_source
 from .waveform_panel import WaveformPanel
 from .targeted_review import uncertain_words
 
@@ -231,6 +231,11 @@ class TranscriptEditor:
         source=self.data.get('source')
         if not source or not Path(source).is_file():
             messagebox.showinfo('Ses oynatıcı','Orijinal ses dosyası bulunamıyor; metni yine düzenleyebilirsin.',parent=self.window); return
+        try:
+            verify_playback_source(source, self.data.get('source_signature'))
+        except (OSError, ValueError) as error:
+            messagebox.showinfo('Ses oynatıcı', str(error), parent=self.window)
+            return
         if full: self.app.play(source); return
         r=self.rows[self.current]; self.app.play(source,r['start'],max(.1,r['end']-r['start']))
 

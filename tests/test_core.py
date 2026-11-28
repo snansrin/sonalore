@@ -9,8 +9,20 @@ from sonalore.core import cached, cached_with_status, discover, group_words, nor
 from sonalore.summary import valid_notes, extract, chunks
 from sonalore.cli import main
 from sonalore.report import write_bundle
+from sonalore.review import verify_playback_source
 
 class Tests(unittest.TestCase):
+    def test_replaced_recording_is_rejected_before_playback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)/'recording.wav'
+            source.write_bytes(b'old')
+            info = source.stat()
+            signature = [info.st_size, info.st_mtime_ns, info.st_ino]
+            verify_playback_source(source, signature)
+            source.write_bytes(b'new recording')
+            with self.assertRaises(ValueError):
+                verify_playback_source(source, signature)
+
     def test_publish_failure_restores_old_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

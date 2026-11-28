@@ -225,7 +225,8 @@ def run(a, analyst):
                     names = load(directory/'transcript.json').get('speaker_names', {})
                     if names: data = labeled(data, names)
                 verify_source()
-                rows, notes, mode = report(a, directory, source.name, dict(data, source=str(source), sha256=filehash, llm=a.llm, report_language=a.report_language), analyst)
+                signature = [source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ino]
+                rows, notes, mode = report(a, directory, source.name, dict(data, source=str(source), sha256=filehash, source_signature=signature, llm=a.llm, report_language=a.report_language), analyst)
                 batch.append((source, directory, rows, notes, mode))
             if a.studio_queue:
                 queue_event('done', path=str(source))
@@ -248,8 +249,11 @@ def batch_report(a, batch, analyst):
         prefix = f'F{i:03d}-'
         rows.extend(dict(r, id=prefix+r['id'], speaker=f'{source.name} / {r["speaker"]}') for r in rr)
         parts.append({f:[dict(n, refs=[prefix+r for r in n['refs']]) for n in items] for f,items in notes.items()})
-        sources.append(dict(prefix=prefix, source=str(source), report=str(directory/'report.html')))
-    directory = a.out / ('batch-' + key(sources)[:12])
+        signature = load(directory/'transcript.json').get('source_signature')
+        sources.append(dict(prefix=prefix, source=str(source), report=str(directory/'report.html'),
+                            source_signature=signature))
+    identity = [{k: v for k, v in source.items() if k != 'source_signature'} for source in sources]
+    directory = a.out / ('batch-' + key(identity)[:12])
     notes = merge(parts)
     mode = 'ollama' if all(b[4]=='ollama' for b in batch) else 'extractive'
     save(directory/'sources.json', sources)

@@ -8,6 +8,15 @@ from pathlib import Path
 from .core import load, save, key
 
 
+def verify_playback_source(path, signature):
+    """Reject files replaced since analysis when a stored signature is available."""
+    if signature is None:
+        return
+    current = Path(path).stat()
+    if signature != [current.st_size, current.st_mtime_ns, current.st_ino]:
+        raise ValueError('Kaynak dosya analizden sonra değişti. Doğru sesi dinlemek için kaydı yeniden analiz edin.')
+
+
 def playback_command(path, start=0, duration=None, *, speed=1.0, volume=80):
     speed, volume = float(speed), float(volume)
     if not math.isfinite(speed) or not .75 <= speed <= 2 or not math.isfinite(volume) or not 0 <= volume <= 100:
