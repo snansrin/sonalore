@@ -38,6 +38,7 @@ def parser():
     run = sub.add_parser('run', help='Medya dosyalarını işle')
     run.add_argument('paths', nargs='*'); run.add_argument('--manifest', action='append', default=[])
     run.add_argument('--studio-queue', action='store_true', help=argparse.SUPPRESS)
+    run.add_argument('--no-model-download', action='store_true', help=argparse.SUPPRESS)
     run.add_argument('--audio-index', type=int, default=0, help='Ses izi sıra numarası (0 = ilk ses izi)')
     run.add_argument('--model', default='large-v3-turbo'); run.add_argument('--device', choices=['cpu','cuda'], default='cpu')
     run.add_argument('--quality', choices=['fast','standard','precision'], default='standard'); run.add_argument('--compute-type', default='int8'); run.add_argument('--language', default='auto'); run.add_argument('--vocabulary', default='')
@@ -119,7 +120,7 @@ def run(a, analyst):
         sources = discover(a.paths, a.manifest)
     if a.model == 'auto':
         stage('Donanım ve yerel modeller kontrol ediliyor')
-        selected = choose(**probe(), quality=a.quality, offline=a.offline)
+        selected = choose(**probe(), quality=a.quality, offline=a.offline or a.no_model_download)
         a.model, a.device, a.compute_type = selected['model'], selected['device'], selected['compute']
         a.smart_cached = selected['cached']
         print('@hardware '+json.dumps(selected), flush=True)
