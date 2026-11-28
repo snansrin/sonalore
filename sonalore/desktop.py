@@ -505,7 +505,7 @@ class Studio:
         width = max(1, self.title_label.winfo_width()-4)
         measure = font.Font(root=self.root, font=self.title_label.cget('font')).measure
         height = 2 if measure(self.title.get()) > width and width > 20 else 1
-        if int(self.title_label.cget('wraplength')) != width or int(self.title_label.cget('height')) != height:
+        if self.title_label.winfo_pixels(str(self.title_label.cget('wraplength'))) != width or int(str(self.title_label.cget('height'))) != height:
             self.title_label.configure(wraplength=width, height=height)
 
     def show_full_title(self, event=None):
