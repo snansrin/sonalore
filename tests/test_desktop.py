@@ -27,6 +27,7 @@ class DesktopTests(unittest.TestCase):
         args = command([p], 'small', 'tr', 'cpu', 'qwen2.5:7b', True, True)
         self.assertIn(str(p), args)
         self.assertIn('--speaker-tracks', args)
+        self.assertIn('--adaptive-cleanup',command([p],'small','tr','cpu',cleanup=True))
         self.assertIn('qwen2.5:7b', args)
         self.assertNotIn('--speaker-tracks', command([p], 'small', 'tr', 'cpu', tracks=True))
     def test_display_language_codes(self):
@@ -50,7 +51,7 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(app.quality.get(), 'Standart')
                 self.assertEqual(app.brand_logo.width(), 32)
                 self.assertTrue(app.diarize.get())
-                self.assertFalse(app.cleanup.get())
+                self.assertTrue(app.cleanup.get())
                 app.help_button.invoke(); root.update()
                 window = app.help_window
                 self.assertTrue(window.winfo_ismapped())
