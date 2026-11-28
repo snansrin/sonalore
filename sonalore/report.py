@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 from collections import Counter
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from .core import write, save, load, key
 from .report_profiles import PROFILES
 import tempfile
@@ -203,6 +204,7 @@ def report_publish_lock(directory):
 
 
 _NO_REVISION_CHECK = object()
+REVISION_DIRECTORY = '.revisions'
 _BUNDLE_FILES = ('transcript.txt', 'transcript.srt', 'transcript.vtt',
                  'overview.md', 'summary.md', 'notes.json', 'report.html',
                  'transcript.json')
@@ -278,7 +280,13 @@ def publish_bundle(target, directory):
         save(marker, {'version': 1, 'present': present})
         for filename in _BUNDLE_FILES:
             os.replace(target/filename, directory/filename)
-        marker.unlink()
+        if 'transcript.json' in present and 'report.html' in present:
+            history = directory/REVISION_DIRECTORY
+            history.mkdir(exist_ok=True)
+            timestamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+            os.replace(backup, history/f'{timestamp}-{backup.name.removeprefix(".report-backup-")}')
+        else:
+            marker.unlink()
     except OSError:
         try:
             if marker.is_file():

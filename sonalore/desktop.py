@@ -13,10 +13,11 @@ from importlib.resources import files
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 import webbrowser
+from datetime import datetime
 
 from .core import MEDIA, package, load, save, write
 from .archive import archive_title, move_to_trash, report_index, restore, set_title
-from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, recover_report, stamp, template_report
+from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, REVISION_DIRECTORY, recover_report, stamp, template_report
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, read_glossary, remember_glossary
 from .ui_theme import (ACTIVE_LINK, CONTROL_BORDER, DARK, INK, PAPER, SIDEBAR, WHITE, MUTED, ACCENT as TEAL,
@@ -281,6 +282,7 @@ class Studio:
             self.ai_template_menu.add_command(label=settings['label'],command=lambda p=profile:self.start_ai_template(p))
         self.more_menu.add_cascade(label='AI ile yeniden özetle',menu=self.ai_template_menu)
         self.more_menu.add_command(label='Kaydı çevir',command=self.open_translation)
+        self.more_menu.add_command(label='Rapor sürümleri', command=self.show_report_history)
         self.more_menu.add_command(label='İki sesi ayır (deneysel)',command=self.open_isolation)
         export_menu = tk.Menu(self.more_menu, tearoff=False)
         for label, filename in [('HTML raporu', 'report.html'), ('Metin', 'transcript.txt'),
@@ -1020,6 +1022,41 @@ class Studio:
             messagebox.showerror('Dışa aktar', str(error), parent=self.root)
             return
         self.status.set(f'{suffix[1:].upper()} dışa aktarıldı')
+
+    def show_report_history(self):
+        if not self.selected:
+            return
+        history = self.selected/REVISION_DIRECTORY
+        reports = sorted(history.glob('*/report.html'), reverse=True)
+        if not reports:
+            messagebox.showinfo('Rapor sürümleri', 'Bu raporun önceki sürümü yok.', parent=self.root)
+            return
+        window = tk.Toplevel(self.root)
+        window.title('Rapor sürümleri')
+        window.transient(self.root)
+        frame = ttk.Frame(window, padding=16)
+        frame.pack(fill='both', expand=True)
+        items = tk.Listbox(frame, width=44, height=min(12, len(reports)), exportselection=False)
+        for report in reports:
+            timestamp = report.parent.name.partition('-')[0]
+            try:
+                label = datetime.strptime(timestamp, '%Y%m%dT%H%M%S%fZ').strftime('%Y-%m-%d %H:%M:%S UTC')
+            except ValueError:
+                label = timestamp
+            items.insert('end', label)
+        items.pack(fill='both', expand=True)
+
+        def open_previous(event=None):
+            selected = items.curselection()
+            if selected:
+                webbrowser.open(reports[selected[0]].resolve().as_uri())
+
+        ttk.Button(frame, text='Önceki raporu aç', command=open_previous).pack(anchor='e', pady=(8, 0))
+        items.bind('<Return>', open_previous)
+        window.bind('<Escape>', lambda _: window.destroy())
+        items.selection_set(0)
+        items.focus_set()
+        return window
 
     def open_report(self):
         if self.selected: webbrowser.open((self.selected/'report.html').resolve().as_uri())

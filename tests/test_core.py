@@ -15,6 +15,22 @@ from sonalore.report import recover_report, report_publish_lock, write_bundle
 from sonalore.review import verify_playback_source
 
 class Tests(unittest.TestCase):
+    def test_report_history_preserves_previous_snapshot_outside_search(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root/'report'
+            first = dict(rows=[dict(id='S1', start=0, end=1, speaker='A', text='Eski sürüm')])
+            second = dict(rows=[dict(first['rows'][0], text='Güncel sürüm')])
+            for data in (first, second):
+                notes = extract(data['rows'])
+                write_bundle(target, 'meeting', data, notes, 'extractive', notes)
+            archived, = list((target/'.revisions').glob('*/transcript.json'))
+            self.assertEqual(json.loads(archived.read_text(encoding='utf-8')), first)
+            self.assertEqual(json.loads((target/'transcript.json').read_text(encoding='utf-8')), second)
+            with patch('builtins.print') as output:
+                self.assertEqual(main(['search', 'Eski', '--out', str(root)]), 0)
+                output.assert_not_called()
+
     def test_recovers_interrupted_report_publication(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

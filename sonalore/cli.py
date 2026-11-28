@@ -14,7 +14,7 @@ from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, c
                    digest, discover, ffmpeg_signature, group_words, key, load,
                    model_signature, normalize, package, save, speaker_at, tracks)
 from .summary import Analyst, merge
-from .report import render, transcript, stamp, ai_template_report, write_bundle, report_revision, recover_report
+from .report import REVISION_DIRECTORY, render, transcript, stamp, ai_template_report, write_bundle, report_revision, recover_report
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, parse_glossary, translate_report
 from .progress import stage
@@ -353,7 +353,10 @@ def main(argv=None):
                 raise ValueError('Arama metni ve pozitif limit gerekli.')
             count = 0
             for p in sorted(a.out.rglob('transcript.json')):
-                if TRASH in p.relative_to(a.out).parts:
+                ancestors = p.relative_to(a.out).parts[:-1]
+                if TRASH in ancestors or REVISION_DIRECTORY in ancestors or any(
+                    part.startswith(('.report-', '.restore-')) for part in ancestors
+                ):
                     continue
                 data = load(p)
                 for r in data['rows']:
