@@ -17,7 +17,7 @@ class LivePreviewTests(unittest.TestCase):
                 self.assertions=(len(pcm),kwargs)
                 return [SimpleNamespace(text='Atlas')],None
         model=Fake(); events=[]
-        infer(stream,events.append,'tr',model)
+        infer(stream,events.append,'tr',model,converter=lambda data:[0]*(len(data)//2))
         self.assertEqual([e['start'] for e in events[1:]],[SECONDS,3*SECONDS])
         self.assertEqual(model.assertions[0],RATE)
         self.assertEqual(model.assertions[1]['language'],'tr')
