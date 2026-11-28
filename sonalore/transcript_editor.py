@@ -54,6 +54,16 @@ class TranscriptEditor:
         ttk.Button(controls,text='Bölümü dinle',command=self.listen).pack(side='left',padx=4)
         ttk.Button(controls,text='Sesi durdur',command=app.stop_player).pack(side='left',padx=4)
         ttk.Button(controls,text='İlk metne dön',command=self.restore).pack(side='right')
+        audio=ttk.Frame(frame); audio.pack(fill='x',pady=(8,0))
+        ttk.Button(audio,text='‹ Önceki',command=lambda:self.step(-1)).pack(side='left')
+        ttk.Button(audio,text='Sonraki ›',command=lambda:self.step(1)).pack(side='left',padx=(4,12))
+        ttk.Label(audio,text='Hız').pack(side='left')
+        self.speed_box=ttk.Combobox(audio,textvariable=app.play_speed,values=('0.75','1.0','1.25','1.5','2.0'),state='readonly',width=5)
+        self.speed_box.pack(side='left',padx=4)
+        ttk.Label(audio,text='Ses').pack(side='left',padx=(10,0))
+        ttk.Scale(audio,from_=0,to=100,variable=app.play_volume,length=90).pack(side='left',padx=4)
+        ttk.Label(audio,textvariable=app.playback_state).pack(side='right')
+        ttk.Label(frame,text='Hız ve ses ayarı bir sonraki oynatmada uygulanır.',font=(app.family,9)).pack(anchor='w',pady=(4,0))
         marks = ttk.Frame(frame)
         marks.pack(fill='x', pady=(10, 0))
         self.bookmark_text = tk.StringVar(master=w)
@@ -168,6 +178,13 @@ class TranscriptEditor:
         if self.current is None: return
         r=self.rows[self.current]; self.text.delete('1.0','end'); self.text.insert('1.0',r.get('original_text',r['text']))
         self.capture()
+
+    def step(self, direction):
+        visible=self.table.get_children()
+        if not visible: return
+        index=visible.index(self.current) if self.current in visible else 0
+        ident=visible[max(0,min(len(visible)-1,index+direction))]
+        self.table.selection_set(ident); self.table.see(ident); self.select()
 
     def listen(self, full=False):
         if not full and self.current is None: return
