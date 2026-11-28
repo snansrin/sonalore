@@ -159,6 +159,12 @@ Bu komut kaynakları `.skill-staging` içine indirir, commit SHA'larını kayded
 
 ## Test ve demo
 
+İndirilmiş bir CTranslate2 modeliyle süre ölçümü yapılabilir. Her tekrarda uygulamanın boş önbellekle ilk çalışması ve aynı önbellekle tekrarı ayrı ölçülür. JSON çıktısı işlem süresini, ses süresini ve motor sürümlerini içerir. Ses, dosya yolları ve transkript metni çıktıya yazılmaz.
+
+```sh
+python scripts/benchmark.py ornek.wav --model /yerel/model --language tr --repeats 3 --output benchmark.json
+```
+
 ```sh
 python -m unittest discover -s tests -v
 python -m sonalore notes examples/transcript.json --out demo-output
