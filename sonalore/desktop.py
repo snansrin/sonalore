@@ -17,10 +17,12 @@ from .core import MEDIA, package, load, save
 from .archive import archive_title, move_to_trash, report_index, restore, set_title
 from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, stamp, template_report
 from .report_profiles import PROFILES
+from .translation import LANG as TRANSLATION_LANG, read_glossary, remember_glossary
 from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, configure, create_root
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
+from .speaker_setup import MODEL as SPEAKER_MODEL, model_location
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
@@ -168,7 +170,8 @@ class Studio:
         self.advanced_button.grid(row=0, column=1, sticky='e', pady=(0, 4),padx=4)
         self.help_button = self.button(opts, 'Yardım (F1)', self.show_help)
         self.help_button.grid(row=0, column=2, sticky='e', pady=(0, 4))
-        self.button(advanced, 'Konuşmacı kurulumu', self.setup).grid(row=4, column=0, sticky='w', pady=(4, 0))
+        self.speaker_setup_button=self.button(advanced, 'Konuşmacı kurulumu', self.setup)
+        self.speaker_setup_button.grid(row=4, column=0, sticky='w', pady=(4, 0))
         self.button(advanced, 'Akıllı model seçimi', self.recommend).grid(row=4, column=1, sticky='w')
         ttk.Checkbutton(advanced, text='Akıllı ses temizleme', variable=self.cleanup).grid(row=4,column=2,sticky='w')
         tk.Label(advanced, text='Özel kelimeler / proje adları (isteğe bağlı)', bg=PAPER, fg=MUTED).grid(row=5,column=0,columnspan=3,sticky='w')
@@ -197,6 +200,7 @@ class Studio:
         for profile,settings in PROFILES.items():
             self.ai_template_menu.add_command(label=settings['label'],command=lambda p=profile:self.start_ai_template(p))
         self.more_menu.add_cascade(label='AI ile yeniden özetle',menu=self.ai_template_menu)
+        self.more_menu.add_command(label='Kaydı çevir',command=self.open_translation)
         self.more_button.configure(menu=self.more_menu); self.more_button.grid(row=0,column=2,padx=(4,0))
         review = tk.Frame(body,bg=PAPER); review.pack(fill='x',pady=(5,0))
         for text, fn in [('Dinle / düzelt',self.timeline),('Konuşmacılar',self.speaker_dialog),('Kayda sor',self.ask_recording)]:
@@ -520,6 +524,50 @@ class Studio:
         if data is not None:
             return quality_dialog(self, data)
 
+    def open_translation(self):
+        if self.job: return
+        data=self.selected_data()
+        if data is None: return
+        model=self.llm.get().strip() or data.get('llm')
+        if not model:
+            messagebox.showinfo('Yerel AI gerekli','Önce Ayarlar → Özet modeli hazırla ile yerel model seç.',parent=self.root); return
+        try: local_model_name(model)
+        except ValueError as exc: messagebox.showerror('Çeviri',str(exc),parent=self.root); return
+        directory=self.selected
+        w=tk.Toplevel(self.root); w.title('SonaLore · Bağlama duyarlı çeviri'); w.transient(self.root)
+        frame=ttk.Frame(w,padding=18); frame.pack(fill='both',expand=True)
+        ttk.Label(frame,text='Kaydı çevir',font=(self.family,18,'bold')).pack(anchor='w')
+        source=data.get('language','auto')
+        if source not in TRANSLATION_LANG: source='auto'
+        targets=[c for c in TRANSLATION_LANG if c!=source]
+        ttk.Label(frame,text='Hedef dil').pack(anchor='w',pady=(8,0))
+        language=ttk.Combobox(frame,state='readonly',values=[TRANSLATION_LANG[c] for c in targets]); language.pack(fill='x'); language.current(0)
+        ttk.Label(frame,text='Konu / terminoloji (isteğe bağlı)').pack(anchor='w',pady=(8,0))
+        domain=ttk.Entry(frame); domain.pack(fill='x')
+        ttk.Label(frame,text='Hatırlanan terimler · kaynak = hedef (bir satıra bir terim)').pack(anchor='w',pady=(8,0))
+        glossary=tk.Text(frame,height=7,width=54); glossary.pack(fill='both',expand=True)
+        def refill(event=None):
+            try: value=read_glossary(self.home,source,targets[language.current()])
+            except (OSError,ValueError,TypeError) as exc:
+                messagebox.showerror('Terimler',str(exc),parent=w); return
+            glossary.delete('1.0','end'); glossary.insert('1.0',value)
+        language.bind('<<ComboboxSelected>>',refill); refill()
+        def begin():
+            target=targets[language.current()]; value=glossary.get('1.0','end-1c'); context=domain.get().strip()
+            try:
+                if len(context)>300: raise ValueError('Konu açıklaması çok uzun.')
+                remember_glossary(self.home,source,target,value)
+                self.template_temp=tempfile.TemporaryDirectory(prefix='sonalore-translate-')
+                temp=Path(self.template_temp.name); self.template_result=temp/'result.json'; self.template_directory=directory.resolve()
+                settings=temp/'settings.json'; save(settings,dict(domain=context,glossary=value))
+                args=[sys.executable,'-u','-m','sonalore','translate-recording',str(directory),source,target,str(settings),str(self.template_result),'--llm',model,'--out',str(self.home/'reports'),'--cache',str(self.home/'cache')]
+            except (OSError,ValueError,TypeError) as exc:
+                messagebox.showerror('Çeviri',str(exc),parent=w); return
+            w.destroy(); self.spawn(args,cwd=self.home,kind='translation')
+        ttk.Button(frame,text='Çevir ve aç',command=begin).pack(anchor='e',pady=(12,0))
+        w.grab_set()
+        return w
+
     def start_ai_template(self, profile):
         if self.job: return
         if profile not in PROFILES: return
@@ -547,7 +595,7 @@ class Studio:
         try:
             if code==0:
                 path=Path(load(self.template_result)['path']).resolve()
-                if path.parent!=self.template_directory or not path.name.startswith('report-ai-') or path.suffix!='.html' or not path.is_file():
+                if path.parent!=self.template_directory or not path.name.startswith('translation-' if self.kind=='translation' else 'report-ai-') or path.suffix!='.html' or not path.is_file():
                     raise ValueError('Üretilen rapor bulunamadı.')
                 webbrowser.open(path.as_uri())
         except (OSError,ValueError,KeyError,TypeError) as exc:
@@ -612,12 +660,15 @@ class Studio:
 
     def speaker_dialog(self):
         if self.job: return
+        if not self.selected:
+            self.setup(); return
         data = self.selected_data()
         if data is None: return
         directory = self.selected
         labels = sorted({r.get('speaker_id',r['speaker']) for r in data['rows']} - {'UNKNOWN'})
         if not labels:
-            messagebox.showinfo('Konuşmacılar','Önce gelişmiş ayarlardan konuşmacı ayrımıyla analiz edin.'); return
+            if messagebox.askyesno('Konuşmacılar','Bu kayıt konuşmacı etiketi içermiyor. Konuşmacı modelini kontrol edip hazırlamak ister misin? Ardından kaynak kaydı yeniden analiz edebilirsin.',parent=self.root): self.setup()
+            return
         try: index = load(directory/'samples'/'index.json')
         except (OSError, ValueError): index = {}
         window = tk.Toplevel(self.root); window.title('Konuşmacı kimlikleri'); window.geometry('760x520'); window.transient(self.root)
@@ -773,26 +824,33 @@ class Studio:
     def setup(self):
         if self.job: return
         if package('pyannote.audio') == 'not-installed':
-            if not messagebox.askyesno('Konuşmacı paketi', 'PyTorch ve konuşmacı paketi mevcut ortama kurulacak. Disk alanı gerekebilir. Devam?'): return
-            root = Path(__file__).resolve().parents[1]
-            self.spawn([sys.executable, '-u', '-c', 'from scripts.launch import sync; from pathlib import Path; sync(Path.cwd(), True)'], cwd=root, kind='speaker-setup')
+            if not messagebox.askyesno('Konuşmacı kurulumu','Otomatik konuşmacı ayrımı için PyTorch ve Pyannote kurulacak. İndirme ve disk alanı gerekebilir. Devam?',parent=self.root): return
+            root=Path(__file__).resolve().parents[1]
+            self.spawn([sys.executable,'-u','-c','from scripts.launch import sync; from pathlib import Path; sync(Path.cwd(), True)'],cwd=root,kind='speaker-setup')
         else:
-            messagebox.showinfo('Konuşmacı paketi', 'Paket mevcut. Hugging Face community-1 koşullarını kabul edin; erişim tokenını aşağıdaki pencerede yalnızca bu oturum için girin.')
             self.ask_speaker_token()
 
     def ask_speaker_token(self):
-        from tkinter.simpledialog import askstring
-        token = askstring('Hugging Face', 'Community-1 erişim anahtarı (bu oturum için). İlk konuşmacı analizinde model indirilebilir.', show='*', parent=self.root)
-        if token and token.strip():
-            self.token.set(token.strip())
+        if model_location(SPEAKER_MODEL) is not None:
             self.diarize.set(True)
+            self.spawn([sys.executable,'-u','-m','sonalore.speaker_setup'],cwd=self.home,kind='speaker-model')
+            return
+        if not self.token.get().strip():
+            if messagebox.askyesno('Konuşmacı modeli','İlk indirme için ücretsiz Community-1 modelinin erişim koşullarını kabul etmen ve Hugging Face okuma anahtarı oluşturman gerekiyor. Model sayfası açılsın mı?',parent=self.root):
+                webbrowser.open('https://huggingface.co/pyannote/speaker-diarization-community-1')
+                webbrowser.open('https://huggingface.co/settings/tokens')
+            token=simpledialog.askstring('Konuşmacı erişim anahtarı','Hugging Face okuma anahtarı (yalnız bu oturumda):',show='*',parent=self.root)
+            if not token or not token.strip(): return
+            self.token.set(token.strip())
+        self.diarize.set(True)
+        self.spawn([sys.executable,'-u','-m','sonalore.speaker_setup'],cwd=self.home,kind='speaker-model')
 
     def start(self):
         if self.job: return
         if not self.paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
         tracks = self.tracks.get()
-        if tracks and (not self.diarize.get() or self.offline.get() or package('pyannote.audio') == 'not-installed'):
-            messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için konuşmacı kurulumu ve otomatik konuşmacı ayrımı açık, Çevrimdışı ASR kapalı olmalı.')
+        if tracks and (not self.diarize.get() or package('pyannote.audio') == 'not-installed' or (self.offline.get() and model_location(SPEAKER_MODEL) is None)):
+            messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için konuşmacı kurulumu ve otomatik konuşmacı ayrımı açık olmalı; çevrimdışı kullanımda yerel model gerekli.')
             return
         missing = [p.name for p in self.paths if not p.exists()]
         if missing:
@@ -807,8 +865,8 @@ class Studio:
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
         self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False
-        if kind in ('analysis','template'): self.cancel_button.pack(side='right',padx=(4,0))
-        self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
+        if kind in ('analysis','template','translation'): self.cancel_button.pack(side='right',padx=(4,0))
+        self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template','translation') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
         if self.token.get(): env['HF_TOKEN'] = self.token.get()
         def worker():
@@ -820,7 +878,7 @@ class Studio:
             self.events.put(('done',code))
         threading.Thread(target=worker,daemon=True).start()
     def cancel(self):
-        if self.job and self.kind in ('analysis','template'):
+        if self.job and self.kind in ('analysis','template','translation'):
             (Path(self.job.name)/'cancel').touch(); self.status.set('İptal istendi · güvenli aşama sonunda duracak'); self.cancel_button.configure(state='disabled')
     def poll(self):
         if self.player is not None:
@@ -857,10 +915,12 @@ class Studio:
                 elif value!=0: self.tabs.select(len(self.views)-1)
                 if value not in (0, 130): self.show_failure(value)
                 if value == 0 and self.speaker_warning:
-                    self.status.set('Tamamlandı · konuşmacı ayrımı atlandı. Ayrıntılar işlem günlüğünde.')
+                    self.status.set('Tamamlandı · konuşmacı ayrımı yok. Konuşmacılar düğmesinden kurulumu kontrol edin.')
                 if value == 0 and self.kind == 'speaker-setup':
                     self.ask_speaker_token()
-                if self.kind=='template': self.finish_ai_template(value)
+                if value==0 and self.kind=='speaker-model':
+                    self.token.set(''); self.save_workspace(); self.status.set('Konuşmacı modeli hazır · sonraki analizlerde otomatik ayrım')
+                if self.kind in ('template','translation'): self.finish_ai_template(value)
                 if self.kind=='question':
                     try:
                         if value==0:

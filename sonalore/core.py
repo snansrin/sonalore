@@ -11,6 +11,7 @@ from pathlib import Path
 from importlib.metadata import version, PackageNotFoundError
 from .progress import stage
 from .runtime import check_cuda
+from .speaker_setup import model_location
 
 MEDIA = set('.wav .mp3 .m4a .aac .flac .ogg .opus .wma .aiff .mp4 .mkv .mov .webm .avi .mpeg .mpg .m4v .ts .3gp .mts .m2ts'.split())
 # At 16 kHz afftdn's two 200-sample advances delay audio by 25 ms.
@@ -133,7 +134,7 @@ def asr_options(quality):
 def auto_diarization_ready(model, offline):
     if package('pyannote.audio') == 'not-installed':
         return False
-    if Path(model).expanduser().exists():
+    if model_location(model) is not None:
         return True
     if offline:
         return False
@@ -214,17 +215,15 @@ class Engine:
         if self.diarizer is None:
             os.environ.setdefault('PYANNOTE_METRICS_ENABLED', '0')
             from pyannote.audio import Pipeline
-            model_path = Path(a.diar_model).expanduser()
-            if a.offline and not model_path.exists():
-                raise ValueError('--offline ile --diar-model yerel model klasörü olmalı.')
+            model_path = model_location(a.diar_model)
+            if a.offline and model_path is None:
+                raise ValueError('Çevrimdışı konuşmacı modeli hazır değil; önce kurulumu tamamlayın.')
             from huggingface_hub import get_token
-            self.diarizer = Pipeline.from_pretrained(str(model_path) if model_path.exists() else a.diar_model,
-                                                     token=None if a.offline else get_token())
+            self.diarizer = Pipeline.from_pretrained(str(model_path) if model_path else a.diar_model,
+                                                     token=None if model_path or a.offline else get_token())
             if self.diarizer is None:
                 raise RuntimeError('Diarization modeli yüklenemedi.')
-            if a.device == 'cuda':
-                import torch
-                self.diarizer.to(torch.device('cuda'))
+            # Keep speaker inference on CPU independently of Whisper CUDA availability.
         kwargs = {'num_speakers': a.speakers} if a.speakers else {}
         # The already decoded PCM also avoids a second decoder dependency on Windows.
         import torch

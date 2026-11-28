@@ -14,6 +14,7 @@ from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, c
 from .summary import Analyst, merge
 from .report import render, transcript, stamp, ai_template_report
 from .report_profiles import PROFILES
+from .translation import LANG as TRANSLATION_LANG, parse_glossary, translate_report
 from .progress import stage
 from .runtime import cuda_problem, CUDAUnavailable
 from .speakers import samples, relabel, labeled
@@ -23,6 +24,7 @@ from .privacy import configure, data_home, private_home, local_model_name
 from .hardware import choose, probe
 from .audio_quality import ADAPTIVE_VERSION, adaptive_audio
 from .targeted_review import VERSION as REVIEW_VERSION, candidates, suggest, attach
+from .speaker_setup import model_location
 
 
 def parser():
@@ -50,7 +52,9 @@ def parser():
     ask.add_argument('transcript', type=Path); ask.add_argument('question', type=Path); ask.add_argument('answer', type=Path)
     variant = sub.add_parser('template-ai', help='Yerel AI ile farklı rapor şablonu oluştur')
     variant.add_argument('directory', type=Path); variant.add_argument('profile', choices=tuple(PROFILES)); variant.add_argument('result', type=Path)
-    for s in [run, notes, rename, edit, ask, variant]:
+    tr = sub.add_parser('translate-recording', help='Yerel bağlama duyarlı çeviri')
+    tr.add_argument('directory',type=Path); tr.add_argument('source',choices=('auto',*TRANSLATION_LANG)); tr.add_argument('target',choices=tuple(TRANSLATION_LANG)); tr.add_argument('settings',type=Path); tr.add_argument('result',type=Path)
+    for s in [run, notes, rename, edit, ask, variant, tr]:
         s.add_argument('--out', type=Path, default=data_home() / 'reports'); s.add_argument('--cache', type=Path, default=data_home() / 'cache')
         s.add_argument('--llm', help='Ollama model adı; verilmezse sıfır LLM token ile alıntı modu')
         s.add_argument('--report-language', default='Turkish'); s.add_argument('--chunk-bytes', type=int, default=10000)
@@ -93,13 +97,13 @@ def run(a, analyst):
         os.environ['HF_HUB_OFFLINE'] = '1'
     engine = Engine(a)
     use_speakers = a.diarize or (a.auto_diarize and auto_diarization_ready(a.diar_model, a.offline))
-    if a.auto_diarize and not use_speakers and not a.offline:
-        print('UYARI: Konuşmacı paketi veya model erişimi hazır değil. Transkript konuşmacı ayrımı olmadan hazırlanacak.', file=sys.stderr)
+    if a.auto_diarize and not use_speakers:
+        print('UYARI: Konuşmacı ayrımı hazır değil. Ayarlar → Konuşmacı kurulumu ile modeli hazırlayın. Transkript konuşmacı ayrımı olmadan hazırlanacak.', file=sys.stderr)
     audio_config = ['pcm16-mono-16k-v1', ffmpeg_signature()]
     asr_config = ['asr-v3', asr_options(a.quality), ADAPTIVE_VERSION if a.adaptive_cleanup else SPEECH_FILTER if a.cleanup else None,
                   model_signature(a.model), a.device, a.compute_type, a.language, a.vocabulary,
                   package('faster-whisper'), package('ctranslate2'), package('tokenizers'), package('onnxruntime')]
-    diar_config = ['diar-v2', model_signature(a.diar_model), a.device, a.speakers,
+    diar_config = ['diar-v3-cpu', model_signature(model_location(a.diar_model) or a.diar_model), 'cpu', a.speakers,
                    package('pyannote.audio'), package('torch')] if use_speakers else None
     errors = 0
     batch = []
@@ -147,6 +151,8 @@ def run(a, analyst):
                 report_key = key([config, dconfig if turns is not None else None, a.llm, a.report_language])
                 directory = a.out / f'{slug}-{filehash[:12]}-{report_key[:8]}'
                 if turns is not None:
+                    if not turns:
+                        print('UYARI: Model konuşmacı aralığı bulamadı; konuşmacılar bilinmiyor.',file=sys.stderr)
                     if turns and data['words'] and data.get('words_complete'):
                         data['rows'] = group_words(data['words'], turns)
                     else:
@@ -265,6 +271,10 @@ def main(argv=None):
         analyst = Analyst(a, a.cache)
         if a.command == 'run':
             status = run(a, analyst)
+        elif a.command == 'translate-recording':
+            settings=load(a.settings)
+            target=translate_report(a.directory,a.source,a.target,settings.get('domain',''),parse_glossary(settings.get('glossary','')),a.llm or '',a.cache)
+            save(a.result,{'path':str(target.resolve())}); status=0
         elif a.command == 'template-ai':
             target = ai_template_report(a.directory, archive_title(a.directory), a.profile, analyst)
             save(a.result, {'path':str(target.resolve())})
