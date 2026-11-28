@@ -1,0 +1,95 @@
+"""Conservative automatic ASR selection. Probe native libraries in a short-lived child."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+MODELS = ('tiny','base','small','medium','large-v3-turbo','large-v3')
+VRAM_MB = {'tiny':1600,'base':2000,'small':3000,'medium':5000,'large-v3-turbo':7000,'large-v3':10000}
+
+
+def choose(cached, cuda=False, vram=0, quality='standard', offline=False):
+    cached = set(cached) & set(MODELS)
+    order = ('large-v3','large-v3-turbo','medium','small','base','tiny') if quality=='precision' else (
+        ('small','base','tiny','large-v3-turbo','medium','large-v3') if quality=='fast' else
+        ('large-v3-turbo','large-v3','medium','small','base','tiny'))
+    if cuda:
+        for model in order:
+            if model in cached and vram >= VRAM_MB[model]:
+                return dict(model=model,device='cuda',compute='float16',cached=True)
+    cpu_order = ('base','tiny','small','medium','large-v3-turbo','large-v3') if quality=='fast' else (
+        'small','base','tiny','medium','large-v3-turbo','large-v3')
+    for model in cpu_order:
+        if model in cached:
+            return dict(model=model,device='cpu',compute='int8',cached=True)
+    if offline:
+        raise ValueError('Otomatik seçim için indirilmiş bir Whisper modeli bulunamadı. İlk model indirmesine izin verin veya yerel modeli seçin.')
+    return dict(model='small',device='cpu',compute='int8',cached=False)
+
+
+def inspect_local():
+    cached=[]
+    try:
+        from faster_whisper.utils import download_model
+        for name in MODELS:
+            try:
+                path=Path(download_model(name,local_files_only=True))
+                if all((path/f).is_file() and (path/f).stat().st_size>0 for f in ('model.bin','config.json','tokenizer.json')):
+                    cached.append(name)
+            except Exception:
+                continue
+    except (ImportError,OSError):
+        pass
+    vram=0; cuda=False
+    exe=shutil.which('nvidia-smi')
+    if exe:
+        try:
+            result=subprocess.run([exe,'--query-gpu=memory.free','--format=csv,noheader,nounits'],
+                capture_output=True,text=True,check=True,timeout=4,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            values=[int(line.strip()) for line in result.stdout.splitlines() if line.strip()]
+            vram=min(values,default=0)
+            if vram:
+                from .runtime import check_cuda
+                check_cuda('float16')
+                cuda=True
+        except Exception:
+            cuda=False
+    return dict(cached=cached,cuda=cuda,vram=vram)
+
+
+def probe():
+    try:
+        result=subprocess.run([sys.executable,'-m','sonalore.hardware'],capture_output=True,text=True,
+            encoding='utf-8',errors='replace',timeout=18,check=True,
+            env=dict(os.environ,HF_HUB_OFFLINE='1',HF_HUB_DISABLE_TELEMETRY='1',PYTHONIOENCODING='utf-8'),
+            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        data=json.loads(result.stdout.strip().splitlines()[-1])
+        if not isinstance(data,dict) or not isinstance(data.get('cached'),list):
+            raise ValueError('invalid hardware result')
+        return dict(cached=[m for m in data['cached'] if isinstance(m,str) and m in MODELS],
+                    cuda=data.get('cuda') is True,vram=max(0,int(data.get('vram',0))))
+    except (OSError,ValueError,TypeError,IndexError,subprocess.SubprocessError):
+        return dict(cached=[],cuda=False,vram=0)
+
+
+def resolved_command(args, data):
+    result=list(args)
+    if not isinstance(data,dict): return result
+    model,device,compute=data.get('model'),data.get('device'),data.get('compute')
+    if model not in MODELS or (device,compute) not in (('cpu','int8'),('cuda','float16')):
+        return result
+    try:
+        position=result.index('--model')+1
+        if result[position]!='auto': return result
+        result[position]=model
+        result[result.index('--device')+1]=device
+        result[result.index('--compute-type')+1]=compute
+    except (ValueError,IndexError):
+        return list(args)
+    return result
+
+
+if __name__=='__main__':
+    print(json.dumps(inspect_local()))

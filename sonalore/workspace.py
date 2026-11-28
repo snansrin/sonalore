@@ -5,7 +5,7 @@ from .help_guide import LANGUAGES, QUALITIES
 from .privacy import local_model_name
 
 ENUMS = {
-    'model': ('tiny','base','small','medium','large-v3-turbo','large-v3'),
+    'model': ('auto','tiny','base','small','medium','large-v3-turbo','large-v3'),
     'language': tuple(LANGUAGES),
     'device': ('cpu','cuda'),
     'quality': tuple(QUALITIES),

@@ -188,7 +188,7 @@ class Engine:
             if a.device == 'cuda':
                 check_cuda(a.compute_type)
             from faster_whisper import WhisperModel
-            self.model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, local_files_only=a.offline)
+            self.model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, local_files_only=a.offline or getattr(a,'smart_cached',False))
         stage("Ses metne dönüştürülüyor", 0)
         segments, info = self.model.transcribe(
             pcm_input(wav), language=None if a.language == 'auto' else a.language,
