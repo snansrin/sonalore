@@ -60,3 +60,42 @@ class SourceIdentityTests(unittest.TestCase):
             result=subprocess.check_output(['ffmpeg','-v','error','-i',str(output),'-f','s16le','-'])
             self.assertEqual(result,b'\0\x40'*4000)
             self.assertEqual(metadata.read_bytes(),original)
+
+
+    @unittest.skipUnless(__import__('os').environ.get('DISPLAY') or __import__('os').name=='nt','desktop display needed')
+    def test_studio_relink_updates_source_view_not_stored_report(self):
+        import time
+        from tkinter import ttk
+        from unittest.mock import patch
+        from sonalore.core import save
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d); reports=home/'reports'; folder=reports/'record'; folder.mkdir(parents=True)
+            old=home/'before.wav'; new=home/'after.wav'
+            old.write_bytes(b'same original')
+            sha=digest(old); ident=register(reports,old,sha)
+            data=dict(recording_id=ident,sha256=sha,audio_index=0,source=str(old),
+                source_signature=lookup(reports,ident)['signature'],
+                rows=[dict(id='S1',start=0,end=1,speaker='A',text='Toplantı')])
+            (folder/'report.html').write_text('report',encoding='utf-8')
+            metadata=folder/'transcript.json'; save(metadata,data); before=metadata.read_bytes()
+            old.rename(new)
+            root=create_root()
+            try:
+                app=Studio(root,home); app.selected=folder
+                with patch('sonalore.desktop.filedialog.askopenfilename',return_value=str(new)), \
+                        patch('sonalore.desktop.messagebox.askyesno',return_value=True):
+                    window=app.relink_source()
+                root.update()
+                frame,=window.winfo_children()
+                button=next(w for w in frame.winfo_children() if isinstance(w,ttk.Button))
+                end=time.monotonic()+4
+                while button.instate(['disabled']) and time.monotonic()<end:
+                    root.update(); time.sleep(.025)
+                self.assertFalse(button.instate(['disabled']))
+                self.assertEqual(app.selected_data()['source'],str(new.resolve()))
+                self.assertEqual(metadata.read_bytes(),before)
+                button.invoke()
+            finally:
+                root.destroy()
