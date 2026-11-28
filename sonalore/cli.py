@@ -14,6 +14,7 @@ from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, c
 from .summary import Analyst, merge
 from .report import render, transcript, stamp, ai_template_report
 from .report_profiles import PROFILES
+from .translation import LANG as TRANSLATION_LANG, parse_glossary, translate_report
 from .progress import stage
 from .runtime import cuda_problem, CUDAUnavailable
 from .speakers import samples, relabel, labeled
@@ -50,7 +51,9 @@ def parser():
     ask.add_argument('transcript', type=Path); ask.add_argument('question', type=Path); ask.add_argument('answer', type=Path)
     variant = sub.add_parser('template-ai', help='Yerel AI ile farklı rapor şablonu oluştur')
     variant.add_argument('directory', type=Path); variant.add_argument('profile', choices=tuple(PROFILES)); variant.add_argument('result', type=Path)
-    for s in [run, notes, rename, edit, ask, variant]:
+    tr = sub.add_parser('translate-recording', help='Yerel bağlama duyarlı çeviri')
+    tr.add_argument('directory',type=Path); tr.add_argument('source',choices=('auto',*TRANSLATION_LANG)); tr.add_argument('target',choices=tuple(TRANSLATION_LANG)); tr.add_argument('settings',type=Path); tr.add_argument('result',type=Path)
+    for s in [run, notes, rename, edit, ask, variant, tr]:
         s.add_argument('--out', type=Path, default=data_home() / 'reports'); s.add_argument('--cache', type=Path, default=data_home() / 'cache')
         s.add_argument('--llm', help='Ollama model adı; verilmezse sıfır LLM token ile alıntı modu')
         s.add_argument('--report-language', default='Turkish'); s.add_argument('--chunk-bytes', type=int, default=10000)
@@ -265,6 +268,10 @@ def main(argv=None):
         analyst = Analyst(a, a.cache)
         if a.command == 'run':
             status = run(a, analyst)
+        elif a.command == 'translate-recording':
+            settings=load(a.settings)
+            target=translate_report(a.directory,a.source,a.target,settings.get('domain',''),parse_glossary(settings.get('glossary','')),a.llm or '',a.cache)
+            save(a.result,{'path':str(target.resolve())}); status=0
         elif a.command == 'template-ai':
             target = ai_template_report(a.directory, archive_title(a.directory), a.profile, analyst)
             save(a.result, {'path':str(target.resolve())})
