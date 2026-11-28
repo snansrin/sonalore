@@ -221,8 +221,38 @@ class Studio:
         self.settings_window.transient(root)
         self.settings_window.protocol('WM_DELETE_WINDOW', self.toggle_advanced)
         self.settings_window.bind('<Escape>', lambda _: self.toggle_advanced())
-        self.advanced = tk.Frame(self.settings_window, bg=PAPER, padx=20, pady=16)
-        self.advanced.pack(fill='both', expand=True)
+        settings_width = min(880, max(300, int(root.winfo_screenwidth()*.85)))
+        settings_height = min(520, max(220, int(root.winfo_screenheight()*.76)))
+        self.settings_window.geometry(f'{settings_width}x{settings_height}')
+        self.settings_window.minsize(300, 200)
+        settings_shell = tk.Frame(self.settings_window, bg=PAPER)
+        settings_shell.pack(fill='both', expand=True)
+        settings_shell.rowconfigure(0, weight=1)
+        settings_shell.columnconfigure(0, weight=1)
+        self.settings_canvas = tk.Canvas(settings_shell, bg=PAPER, highlightthickness=0,
+                                        takefocus=False, yscrollincrement=16, xscrollincrement=16)
+        canvas = self.settings_canvas
+        canvas.grid(row=0, column=0, sticky='nsew')
+        vertical = ttk.Scrollbar(settings_shell, orient='vertical', command=canvas.yview)
+        horizontal = ttk.Scrollbar(settings_shell, orient='horizontal', command=canvas.xview)
+        vertical.grid(row=0, column=1, sticky='ns')
+        horizontal.grid(row=1, column=0, sticky='ew')
+        canvas.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        self.advanced = tk.Frame(canvas, bg=PAPER, padx=20, pady=16)
+        interior = self.settings_interior = canvas.create_window(0, 0, anchor='nw', window=self.advanced, state='hidden')
+
+        def resize_settings(event=None):
+            width = max(canvas.winfo_width(), self.advanced.winfo_reqwidth())
+            if int(float(canvas.itemcget(interior, 'width'))) != width:
+                canvas.itemconfigure(interior, width=width)
+            canvas.configure(scrollregion=(0, 0, width, self.advanced.winfo_reqheight()))
+
+        canvas.bind('<Configure>', resize_settings)
+        self.advanced.bind('<Configure>', resize_settings)
+        self.settings_window.bind('<FocusIn>', self.reveal_setting, add='+')
+        self.settings_window.bind('<MouseWheel>', self.scroll_settings, add='+')
+        self.settings_window.bind('<Button-4>', self.scroll_settings, add='+')
+        self.settings_window.bind('<Button-5>', self.scroll_settings, add='+')
         for i in range(3): self.advanced.columnconfigure(i, weight=1)
         advanced = self.advanced
         for i, (label,var,values) in enumerate([('Transkript modeli',self.model,('auto','tiny','base','small','medium','large-v3-turbo','large-v3')), ('Kayıt dili',self.language,tuple(LANGUAGES)), ('İşlemci',self.device,('cpu','cuda'))]):
@@ -261,8 +291,17 @@ class Studio:
         top = tk.Frame(report_card, bg=WHITE, padx=12, pady=7); top.pack(fill='x')
         top.columnconfigure(0, weight=1)
         self.title = tk.StringVar(value='Kayıt ayrıntıları')
-        tk.Label(top, textvariable=self.title, bg=WHITE, fg=INK, font=(self.family, 17, 'bold'),
-                 anchor='w', width=1).grid(row=0, column=0, sticky='ew')
+        self.title_label = tk.Label(top, textvariable=self.title, bg=WHITE, fg=INK,
+                                   font=(self.family, 17, 'bold'), anchor='w', justify='left',
+                                   width=1, height=1, takefocus=True, highlightthickness=1,
+                                   highlightbackground=WHITE, highlightcolor=TEAL)
+        self.title_label.grid(row=0, column=0, sticky='ew')
+        self.title_label.bind('<Configure>', self.layout_report_title)
+        self.title.trace_add('write', lambda *_: self.layout_report_title())
+        self.title_label.bind('<Return>', self.show_full_title)
+        self.title_label.bind('<space>', self.show_full_title)
+        self.title_label.bind('<Button-1>', self.show_full_title)
+        root.bind('<Control-Shift-T>', self.show_full_title)
         self.report_meta = tk.StringVar(master=root)
         tk.Label(top,textvariable=self.report_meta,bg=WHITE,fg=MUTED,font=(self.family,9),
                  anchor='w',width=1).grid(row=1,column=0,columnspan=3,sticky='ew')
@@ -270,6 +309,7 @@ class Studio:
         self.report_button.grid(row=0,column=1,padx=(4,0))
         self.more_button = ttk.Menubutton(top,text='Diğer işlemler')
         self.more_menu = tk.Menu(self.more_button,tearoff=False)
+        self.more_menu.add_command(label='Kayıt başlığının tamamı', accelerator='Ctrl+Shift+T', command=self.show_full_title)
         self.more_menu.add_command(label='Kaynak bölümleri', accelerator='Alt+K', command=self.show_citations)
         root.bind('<Alt-k>', lambda _: self.show_citations())
         for label,action in [('Kalite ölçümü',self.show_quality),('Klasörü aç',self.open_folder),('Sesi durdur',self.stop_player),('Görevler',self.tasks)]:
@@ -429,13 +469,58 @@ class Studio:
     def button(self, parent, text, fn, primary=False, light=False):
         return self.motion_buttons.button(parent,text,fn,primary)
 
+    def scroll_settings(self, event):
+        if isinstance(event.widget, ttk.Combobox):
+            return None
+        steps = -1 if getattr(event, 'num', None) == 4 else 1 if getattr(event, 'num', None) == 5 else (
+            -max(1, abs(event.delta)//120) if event.delta > 0 else max(1, abs(event.delta)//120) if event.delta < 0 else 0)
+        if steps:
+            self.settings_canvas.yview_scroll(steps*3, 'units')
+        return 'break'
+
+    def reveal_setting(self, event):
+        canvas, interior = self.settings_canvas, self.advanced
+        widget = event.widget
+        if widget is interior or not str(widget).startswith(str(interior)+'.'):
+            return
+        area = canvas.bbox('all')
+        if not area:
+            return
+        for axis, coord, size, total, visible, move in (
+            ('y', widget.winfo_rooty()-interior.winfo_rooty(), widget.winfo_height(),
+             area[3]-area[1], canvas.winfo_height(), canvas.yview_moveto),
+            ('x', widget.winfo_rootx()-interior.winfo_rootx(), widget.winfo_width(),
+             area[2]-area[0], canvas.winfo_width(), canvas.xview_moveto),
+        ):
+            first = canvas.canvasy(0) if axis == 'y' else canvas.canvasx(0)
+            if total <= visible:
+                continue
+            if coord < first:
+                move(max(0, coord-12)/total)
+            elif coord+size > first+visible:
+                move(max(0, coord+size-visible+12)/total)
+
+    def layout_report_title(self, event=None):
+        from tkinter import font
+        width = max(1, self.title_label.winfo_width()-4)
+        measure = font.Font(root=self.root, font=self.title_label.cget('font')).measure
+        height = 2 if measure(self.title.get()) > width and width > 20 else 1
+        if self.title_label.winfo_pixels(str(self.title_label.cget('wraplength'))) != width or int(str(self.title_label.cget('height'))) != height:
+            self.title_label.configure(wraplength=width, height=height)
+
+    def show_full_title(self, event=None):
+        messagebox.showinfo('Kayıt başlığı', self.title.get(), parent=self.root)
+        return 'break'
+
     def toggle_advanced(self):
         self.advanced_visible = not self.advanced_visible
         if self.advanced_visible:
+            self.settings_canvas.itemconfigure(self.settings_interior, state='normal')
             self.settings_window.deiconify()
             self.settings_window.lift()
             self.settings_window.focus_set()
         else:
+            self.settings_canvas.itemconfigure(self.settings_interior, state='hidden')
             self.settings_window.withdraw()
             self.advanced_button.focus_set()
         self.advanced_button.configure(text='Ayarları kapat' if self.advanced_visible else 'Analiz ayarları')
