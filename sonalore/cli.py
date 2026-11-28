@@ -120,7 +120,7 @@ def run(a, analyst):
         sources = discover(a.paths, a.manifest)
     if a.model == 'auto':
         stage('Donanım ve yerel modeller kontrol ediliyor')
-        selected = choose(**probe(), quality=a.quality, offline=a.offline or a.no_model_download)
+        selected = choose(**probe(), quality=a.quality, offline=a.offline or getattr(a, 'no_model_download', False))
         a.model, a.device, a.compute_type = selected['model'], selected['device'], selected['compute']
         a.smart_cached = selected['cached']
         print('@hardware '+json.dumps(selected), flush=True)
