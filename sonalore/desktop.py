@@ -1,5 +1,6 @@
 """SonaLore Studio: native desktop, no browser server or extra GUI packages."""
 import os
+import json
 import queue
 import re
 import shutil
@@ -13,9 +14,10 @@ from tkinter import filedialog, messagebox, ttk
 import webbrowser
 
 from .core import MEDIA, package
+from .report import stamp
+from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, configure, create_root
 from .privacy import private_home, local_model_name
 
-INK, PAPER, WHITE, MUTED, TEAL, LINE = '#182d35', '#f2f5f3', '#ffffff', '#536a70', '#006d63', '#d9e3df'
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
 
 
@@ -44,91 +46,131 @@ class Studio:
         self.model = tk.StringVar(value='small'); self.language = tk.StringVar(value='tr'); self.device = tk.StringVar(value='cpu')
         self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
         self.status = tk.StringVar(value='Hazır · kayıt ekleyin'); self.filter = tk.StringVar(); self.find = tk.StringVar()
-        root.title('SonaLore Studio'); root.geometry('1120x760'); root.minsize(860, 620); root.configure(bg=PAPER)
-        root.option_add('*Font', ('Segoe UI', 10)); root.protocol('WM_DELETE_WINDOW', self.close)
-        style = ttk.Style(root); style.theme_use('clam')
-        style.configure('TNotebook', background=PAPER, borderwidth=0); style.configure('TNotebook.Tab', padding=(14, 8), background=PAPER, foreground=INK)
-        style.map('TNotebook.Tab', background=[('selected', WHITE)], foreground=[('selected', TEAL)])
-        style.configure('TProgressbar', background=TEAL, troughcolor=LINE, borderwidth=0)
-        style.configure('TCombobox', padding=4); style.configure('TCheckbutton', background=PAPER, foreground=INK)
-        side = tk.Frame(root, bg=INK, width=280); side.pack(side='left', fill='y'); side.pack_propagate(False)
-        tk.Label(side, text='SONALORE', bg=INK, fg='#a9e5d9', font=('Segoe UI', 10, 'bold')).pack(anchor='w', padx=24, pady=(28, 4))
-        tk.Label(side, text='Studio.', bg=INK, fg=WHITE, font=('Georgia', 32)).pack(anchor='w', padx=22)
-        tk.Label(side, text='Kayıttan bilgiye.\nYalnızca senin cihazında.', bg=INK, fg='#c6d5d6', justify='left').pack(anchor='w', padx=24, pady=(0, 24))
-        self.button(side, '+ Dosya ekle', self.add_files, primary=True).pack(fill='x', padx=20, pady=4)
-        self.button(side, '+ Klasör ekle', self.add_folder).pack(fill='x', padx=20, pady=4)
-        tk.Label(side, text='İŞLEM KUYRUĞU', bg=INK, fg='#a9e5d9', font=('Segoe UI', 9, 'bold')).pack(anchor='w', padx=24, pady=(22, 6))
-        self.files = tk.Listbox(side, bg='#243d46', fg=WHITE, selectbackground=TEAL, relief='flat', highlightthickness=0, height=6, selectmode='extended'); self.files.pack(fill='x', padx=20)
+        self.family = configure(root)
+        root.title('SonaLore Studio')
+        # Geometry uses device pixels; keep the window within the current display.
+        scale = max(1.0, root.winfo_fpixels('1i') / 96)
+        width = min(round(1160 * scale), int(root.winfo_screenwidth() * .93))
+        height = min(round(780 * scale), int(root.winfo_screenheight() * .85))
+        root.geometry(f'{width}x{height}'); root.minsize(min(width, 820), min(height, 580)); root.configure(bg=PAPER)
+        root.protocol('WM_DELETE_WINDOW', self.close)
+        root.bind('<Control-o>', lambda _: self.add_files())
+        root.bind('<Control-f>', lambda _: self.search_entry.focus_set())
+        side = tk.Frame(root, bg=WHITE, width=round(278 * scale), highlightbackground=LINE, highlightthickness=1)
+        side.pack(side='left', fill='y'); side.pack_propagate(False)
+        brand = tk.Frame(side, bg=WHITE); brand.pack(fill='x', padx=20, pady=(22, 18))
+        tk.Label(brand, text='S', bg=TEAL, fg=WHITE, font=(self.family, 17, 'bold'), width=2, pady=2).pack(side='left', padx=(0, 9))
+        tk.Label(brand, text='SonaLore', bg=WHITE, fg=INK, font=(self.family, 19, 'bold')).pack(side='left')
+        tk.Label(side, text='Kayıt çalışma alanı', bg=WHITE, fg=MUTED, font=(self.family, 10)).pack(anchor='w', padx=20, pady=(0, 8))
+        self.button(side, '+ Dosya ekle', self.add_files, primary=True).pack(fill='x', padx=20, pady=3)
+        self.button(side, '+ Klasör ekle', self.add_folder).pack(fill='x', padx=20, pady=3)
+        self.queue_label = tk.StringVar(value='İşlem kuyruğu · 0')
+        tk.Label(side, textvariable=self.queue_label, bg=WHITE, fg=INK, font=(self.family, 10, 'bold')).pack(anchor='w', padx=20, pady=(17, 5))
+        self.files = tk.Listbox(side, bg=WHITE, fg=INK, selectbackground=SELECT, selectforeground=INK, relief='flat', highlightbackground=LINE, highlightcolor=TEAL, highlightthickness=1, height=4, selectmode='extended', exportselection=False)
+        self.files.pack(fill='x', padx=20)
         self.button(side, 'Seçiliyi kaldır', self.remove).pack(fill='x', padx=20, pady=4)
-        tk.Label(side, text='KAYIT ARŞİVİ', bg=INK, fg='#a9e5d9', font=('Segoe UI', 9, 'bold')).pack(anchor='w', padx=24, pady=(20, 6))
-        tk.Entry(side, textvariable=self.filter, relief='flat').pack(fill='x', padx=20, ipady=5)
-        self.button(side, 'Arşivi yenile', self.refresh).pack(side='bottom', fill='x', padx=20, pady=(4, 18))
-        self.archive = tk.Listbox(side, bg='#243d46', fg=WHITE, selectbackground=TEAL, relief='flat', highlightthickness=0, exportselection=False); self.archive.pack(fill='both', expand=True, padx=20, pady=6)
+        tk.Frame(side, bg=LINE, height=1).pack(fill='x', padx=20, pady=12)
+        tk.Label(side, text='Kayıt arşivi', bg=WHITE, fg=INK, font=(self.family, 12, 'bold')).pack(anchor='w', padx=20, pady=(0, 6))
+        ttk.Entry(side, textvariable=self.filter).pack(fill='x', padx=20)
+        tk.Label(side, text='YEREL DEPOLAMA', bg=WHITE, fg=MUTED, font=(self.family, 9, 'bold')).pack(side='bottom', anchor='w', padx=20, pady=(4, 14))
+        self.button(side, 'Arşivi yenile', self.refresh).pack(side='bottom', fill='x', padx=20, pady=4)
+        self.archive = tk.Listbox(side, bg=WHITE, fg=INK, selectbackground=SELECT, selectforeground=INK, relief='flat', highlightthickness=1, highlightbackground=LINE, highlightcolor=TEAL, exportselection=False)
+        self.archive.pack(fill='both', expand=True, padx=20, pady=6)
         self.archive.bind('<<ListboxSelect>>', self.show_report); self.filter.trace_add('write', lambda *_: self.refresh())
-        body = tk.Frame(root, bg=PAPER, padx=24, pady=20); body.pack(side='left', fill='both', expand=True)
-        tk.Label(body, text='Çalışma alanı', bg=PAPER, fg=INK, font=('Georgia', 25)).pack(anchor='w')
-        tk.Label(body, text='Kayıtları seç, yerel modeli çalıştır, kanıtlı notlarını incele.', bg=PAPER, fg=MUTED).pack(anchor='w', pady=(0, 12))
+        body = tk.Frame(root, bg=PAPER, padx=22, pady=18); body.pack(side='left', fill='both', expand=True)
+        tk.Label(body, text='Kayıtları analiz et', bg=PAPER, fg=INK, font=(self.family, 23, 'bold')).pack(anchor='w')
+        tk.Label(body, text='Ses ve video · yerel transkript ve kaynaklı notlar', bg=PAPER, fg=MUTED).pack(anchor='w', pady=(0, 12))
         opts = tk.Frame(body, bg=PAPER); opts.pack(fill='x')
-        for i, (label, var, values) in enumerate([('Whisper', self.model, ('tiny','base','small','medium','large-v3-turbo','large-v3')), ('Dil', self.language, ('tr','auto','en','de','fr','es')), ('Donanım', self.device, ('cpu','cuda'))]):
+        for i, (label, var, values) in enumerate([('Transkript modeli', self.model, ('tiny','base','small','medium','large-v3-turbo','large-v3')), ('Kayıt dili', self.language, ('tr','auto','en','de','fr','es')), ('İşlemci', self.device, ('cpu','cuda'))]):
             tk.Label(opts, text=label, bg=PAPER, fg=MUTED).grid(row=0, column=i, sticky='w', padx=(0, 12))
             ttk.Combobox(opts, textvariable=var, values=values, state='readonly', width=15).grid(row=1, column=i, sticky='ew', padx=(0, 12), pady=(2, 8)); opts.columnconfigure(i, weight=1)
-        tk.Label(opts, text='Yerel Ollama modeli (boş = alıntı modu)', bg=PAPER, fg=MUTED).grid(row=2, column=0, columnspan=3, sticky='w')
-        ttk.Entry(opts, textvariable=self.llm).grid(row=3, column=0, columnspan=2, sticky='ew', padx=(0, 12), pady=(2, 8))
-        self.button(opts, 'Özet modeli hazırla', self.prepare_llm, light=True).grid(row=3, column=2, sticky='ew', pady=(2,8))
+        self.advanced = tk.Frame(opts, bg=PAPER)
+        for i in range(3): self.advanced.columnconfigure(i, weight=1)
+        advanced = self.advanced
+        tk.Label(advanced, text='Yerel Ollama modeli (boş = alıntı modu)', bg=PAPER, fg=MUTED).grid(row=0, column=0, columnspan=3, sticky='w')
+        ttk.Entry(advanced, textvariable=self.llm).grid(row=1, column=0, columnspan=2, sticky='ew', padx=(0, 12), pady=(2, 8))
+        self.button(advanced, 'Özet modeli hazırla', self.prepare_llm, light=True).grid(row=1, column=2, sticky='ew', pady=(2,8))
         for i, (label, var) in enumerate([('Konuşmacılar', self.diarize), ('Ayrı sesler*', self.tracks), ('Çevrimdışı ASR', self.offline)]):
-            ttk.Checkbutton(opts, text=label, variable=var).grid(row=4, column=i, sticky='w')
-        tk.Label(opts, text='* Zaman aralıklarına göre, fiziksel ses izolasyonu değil.', bg=PAPER, fg=MUTED, font=('Segoe UI', 9)).grid(row=5, column=0, columnspan=3, sticky='w')
+            ttk.Checkbutton(advanced, text=label, variable=var).grid(row=2, column=i, sticky='w')
+        tk.Label(advanced, text='* Zaman aralıklarına göre, fiziksel ses izolasyonu değil.', bg=PAPER, fg=MUTED, font=(self.family, 9)).grid(row=3, column=0, columnspan=3, sticky='w')
+        self.advanced_visible = False
+        self.advanced_button = self.button(opts, 'Gelişmiş ayarlar +', self.toggle_advanced)
+        self.advanced_button.grid(row=2, column=0, columnspan=3, sticky='w', pady=(0, 4))
+        self.button(advanced, 'Konuşmacı kurulumu', self.setup).grid(row=4, column=0, columnspan=3, sticky='w', pady=(4, 0))
         controls = tk.Frame(body, bg=PAPER); controls.pack(fill='x', pady=8)
         self.start_button = self.button(controls, 'Analizi başlat', self.start, primary=True); self.start_button.pack(side='left')
         self.cancel_button = self.button(controls, 'İptal iste', self.cancel, light=True); self.cancel_button.pack(side='left', padx=8); self.cancel_button.configure(state='disabled')
-        self.button(controls, 'Konuşmacı kurulumu', self.setup, light=True).pack(side='right')
         tk.Label(body, textvariable=self.status, bg=PAPER, fg=TEAL, anchor='w', wraplength=740).pack(fill='x')
         self.bar = ttk.Progressbar(body, mode='determinate', maximum=100); self.bar.pack(fill='x', pady=(4, 12))
         top = tk.Frame(body, bg=PAPER); top.pack(fill='x')
-        self.title = tk.StringVar(value='Henüz kayıt seçilmedi'); tk.Label(top, textvariable=self.title, bg=PAPER, fg=INK, font=('Segoe UI', 12, 'bold'), anchor='w').pack(side='left', fill='x', expand=True)
+        self.title = tk.StringVar(value='Kayıt ayrıntıları'); tk.Label(top, textvariable=self.title, bg=PAPER, fg=INK, font=(self.family, 13, 'bold'), anchor='w').pack(side='left', fill='x', expand=True)
         self.button(top, 'HTML raporu', self.open_report, light=True).pack(side='right'); self.button(top, 'Klasör', self.open_folder, light=True).pack(side='right', padx=4)
-        search = tk.Frame(body, bg=PAPER); search.pack(fill='x', pady=5); ttk.Entry(search, textvariable=self.find).pack(side='left', fill='x', expand=True); self.button(search, 'Metinde bul', self.search_text, light=True).pack(side='right', padx=(5,0))
+        search = tk.Frame(body, bg=PAPER); search.pack(fill='x', pady=(6, 8)); self.search_entry = ttk.Entry(search, textvariable=self.find); self.search_entry.pack(side='left', fill='x', expand=True); self.search_entry.bind('<Return>', lambda _: self.search_text()); self.button(search, 'Bul', self.search_text).pack(side='right', padx=(5,0)); self.button(search, 'Metni kopyala', self.copy_text).pack(side='right', padx=(5,0))
         self.tabs = ttk.Notebook(body); self.tabs.pack(fill='both', expand=True)
         self.views = {}
         for name in [*TABS, 'İşlem günlüğü']:
             frame = tk.Frame(self.tabs, bg=WHITE); self.tabs.add(frame, text=name)
-            text = tk.Text(frame, bg=WHITE, fg=INK, relief='flat', wrap='word', padx=16, pady=12, font=('Segoe UI', 11), state='disabled'); scroll = ttk.Scrollbar(frame, command=text.yview); text.configure(yscrollcommand=scroll.set); scroll.pack(side='right', fill='y'); text.pack(fill='both', expand=True)
-            text.tag_configure('heading', font=('Segoe UI', 13, 'bold'), foreground=TEAL, spacing1=8); text.tag_configure('match', background='#ffe6a3'); self.views[name] = text
+            text = tk.Text(frame, bg=WHITE, fg=INK, relief='flat', wrap='word', padx=16, pady=12, font=(self.family, 12), spacing1=2, spacing3=5, selectbackground=SELECT, selectforeground=INK, state='disabled'); scroll = ttk.Scrollbar(frame, command=text.yview); text.configure(yscrollcommand=scroll.set); scroll.pack(side='right', fill='y'); text.pack(fill='both', expand=True)
+            text.tag_configure('heading', font=(self.family, 14, 'bold'), foreground=INK, spacing1=12, spacing3=5); text.tag_configure('title', font=(self.family, 19, 'bold'), foreground=INK, spacing3=8); text.tag_configure('bullet', lmargin1=8, lmargin2=24); text.tag_configure('match', background='#ffe39a', foreground=INK); self.views[name] = text
         self.selected = None; self.refresh()
         self.replace('Tek bakışta', '# İlk kaydınızı ekleyin\n\nSol taraftan bir ses veya video dosyası seçin. Birden fazla kaydı aynı anda işleyebilirsiniz.\n\nAnaliz tamamlandığında ana konular, projeler, kararlar, yapılacaklar ve kaynak metin burada görünecek.\n\nKayıtlarınız bu cihazda kalır.')
-        root.after(100, self.poll)
+        self.poll_id = root.after(100, self.poll)
+        root.bind("<Destroy>", self.stop_poll, add="+")
 
     def button(self, parent, text, fn, primary=False, light=False):
-        return tk.Button(parent, text=text, command=fn, bg=TEAL if primary else WHITE if light else '#304953', fg=WHITE if primary or not light else INK, activebackground='#b5e2d8', activeforeground=INK, relief='flat', padx=12, pady=7, cursor='hand2', font=('Segoe UI', 10, 'bold'))
+        return tk.Button(parent, text=text, command=fn, bg=TEAL if primary else WHITE, fg=WHITE if primary else INK, activebackground='#17478f' if primary else SELECT, activeforeground=WHITE if primary else INK, disabledforeground=MUTED, relief='flat', highlightthickness=1, highlightbackground=TEAL if primary else LINE, highlightcolor=TEAL, padx=12, pady=6, cursor='hand2', font=(self.family, 10, 'bold'))
+
+    def toggle_advanced(self):
+        self.advanced_visible = not self.advanced_visible
+        if self.advanced_visible:
+            self.advanced.grid(row=3, column=0, columnspan=3, sticky='ew')
+        else:
+            self.advanced.grid_remove()
+        self.advanced_button.configure(text='Gelişmiş ayarlar −' if self.advanced_visible else 'Gelişmiş ayarlar +')
+
+    def copy_text(self):
+        w = list(self.views.values())[self.tabs.index('current')]
+        self.root.clipboard_clear(); self.root.clipboard_append(w.get('1.0', 'end-1c'))
+        self.status.set('Metin panoya kopyalandı.')
 
     def add(self, paths):
         for p in paths:
             p = Path(p).resolve()
             if p not in self.paths: self.paths.append(p); self.files.insert('end', p.name)
+        self.queue_label.set(f'İşlem kuyruğu · {len(self.paths)}')
     def add_files(self): self.add(filedialog.askopenfilenames(filetypes=[('Ses ve video', ' '.join('*'+x for x in sorted(MEDIA))), ('Tüm dosyalar','*')]))
     def add_folder(self):
         p = filedialog.askdirectory()
         if p: self.add([p])
     def remove(self):
         for i in reversed(self.files.curselection()): self.files.delete(i); self.paths.pop(i)
+        self.queue_label.set(f'İşlem kuyruğu · {len(self.paths)}')
     def refresh(self):
         self.reports = [p for p in report_index(self.home) if self.filter.get().casefold() in p.name.casefold()]; self.archive.delete(0,'end')
         for p in self.reports: self.archive.insert('end', re.sub(r'-[0-9a-f]{12}-[0-9a-f]{8}$', '', p.name))
     def replace(self, name, value):
         w = self.views[name]; w.configure(state='normal'); w.delete('1.0','end')
         for line in value.splitlines(keepends=True):
-            heading = line.startswith('#')
-            w.insert('end', line.lstrip('# ').replace('**', '') if heading else line.replace('**', ''), 'heading' if heading else ())
+            if name in ('Tek bakışta', 'Tam özet'):
+                if line.startswith('# '): w.insert('end', line[2:].replace('**', ''), 'title')
+                elif line.startswith('##'): w.insert('end', line.lstrip('# ').replace('**', ''), 'heading')
+                elif line.startswith('- '): w.insert('end', '• ' + line[2:].replace('**', ''), 'bullet')
+                else: w.insert('end', line.replace('**', ''))
+            else: w.insert('end', line)
         w.configure(state='disabled')
     def show_report(self, _=None):
         selection = self.archive.curselection()
         if not selection: return
-        self.selected = self.reports[selection[0]]; self.title.set(self.selected.name)
+        self.selected = self.reports[selection[0]]; self.title.set(re.sub(r'-[0-9a-f]{12}-[0-9a-f]{8}$', '', self.selected.name))
         for name, file in TABS.items():
             p = self.selected/file
             if name == 'Transkript' and not p.exists(): p = self.selected/'batch-transcript.json'
-            try: self.replace(name, p.read_text(encoding='utf-8'))
-            except OSError: self.replace(name, 'Bu raporda bu görünüm bulunmuyor.')
+            try:
+                value = p.read_text(encoding='utf-8')
+                if p.suffix == '.json':
+                    value = '\n'.join(f'[{stamp(r["start"])}] {r["speaker"]}: {r["text"]}' for r in json.loads(value)['rows'])
+                self.replace(name, value)
+            except (OSError, ValueError, KeyError): self.replace(name, 'Bu raporda bu görünüm bulunmuyor.')
         self.tabs.select(0)
     def open_report(self):
         if self.selected: webbrowser.open((self.selected/'report.html').resolve().as_uri())
@@ -206,14 +248,18 @@ class Studio:
                 self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
                 if value==0 and self.kind=='analysis' and self.reports: self.archive.selection_set(0); self.show_report()
                 elif value!=0: self.tabs.select(len(self.views)-1)
-        self.root.after(100,self.poll)
+        self.poll_id = self.root.after(100,self.poll)
+    def stop_poll(self, event):
+        if event.widget is self.root and self.poll_id:
+            self.root.after_cancel(self.poll_id)
+            self.poll_id = None
     def close(self):
         if self.job: messagebox.showinfo('İşlem sürüyor','Analiz için iptal isteyin veya kurulumun tamamlanmasını bekleyin.'); return
         self.root.destroy()
 
 
 def main():
-    root = tk.Tk()
+    root = create_root()
     try: Studio(root, private_home())
     except (OSError, ValueError) as exc: messagebox.showerror('SonaLore',str(exc)); root.destroy(); return 1
     root.mainloop(); return 0
