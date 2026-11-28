@@ -236,8 +236,13 @@ class DesktopTests(unittest.TestCase):
                 self.assertTrue(app.dark)
                 self.assertEqual(app.token.get(),'')
                 self.assertEqual(app.start_button.cget('text'),'Analizi başlat')
-                with patch.object(app,'spawn') as spawn:
+                with patch.object(app,'spawn') as spawn, patch('sonalore.desktop.open_speakers.ready',return_value=False), patch('sonalore.desktop.messagebox.askyesno',return_value=True):
                     app.start(); spawn.assert_called_once()
+                    self.assertEqual(spawn.call_args.kwargs['kind'],'speaker-model')
+                    self.assertTrue(app.resume_speaker_analysis)
+                with patch.object(app,'spawn') as spawn, patch('sonalore.desktop.open_speakers.ready',return_value=True):
+                    app.start(); spawn.assert_called_once()
+                    self.assertEqual(spawn.call_args.kwargs['kind'],'analysis')
                 second=home/'yeni.wav'; second.touch(); app.add([second])
                 app.complete_queue()
                 self.assertEqual(app.paths,[second])
