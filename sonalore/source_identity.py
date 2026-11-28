@@ -6,7 +6,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from .core import digest
-from .media_clock import audio_selector
+from .media_clock import audio_selector, track_index
 
 NAME='.recording-identities.sqlite3'
 SCHEMA="""CREATE TABLE IF NOT EXISTS recording (
@@ -114,3 +114,23 @@ def relink(root,ident,candidate,*,expected_hash):
         except sqlite3.IntegrityError as error:
             raise ValueError('Bu kaynak başka bir kayıt kimliğine bağlı.') from error
         return decoded(conn.execute('SELECT * FROM recording WHERE id=?',(ident,)).fetchone())
+
+
+def resolve_source(root,data):
+    """Return a view of stored report metadata, never mutate a report revision."""
+    ident=data.get('recording_id')
+    if not isinstance(ident,str) or not ident or not isinstance(data.get('sha256'),str):
+        return data
+    try:
+        binding=lookup(root,ident)
+        if not binding or binding['sha256']!=checked_hash(data['sha256']):
+            return data
+        if binding['audio_index']!=track_index(data):
+            return data
+        path=Path(binding['path'])
+        if not path.is_absolute():
+            return data
+        return dict(data,source=str(path),source_signature=binding['signature'])
+    except (OSError,ValueError,TypeError,sqlite3.Error):
+        # A missing/corrupt catalog never redirects an existing report to another file.
+        return data
