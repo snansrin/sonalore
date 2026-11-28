@@ -100,7 +100,7 @@ class Studio:
         tk.Label(brand, text='SonaLore', bg=WHITE, fg=INK, font=(self.family, 19, 'bold')).pack(side='left')
         self.button(side, '+ Dosya ekle', self.add_files, primary=True).pack(fill='x', padx=20, pady=3)
         self.button(side, '+ Klasör ekle', self.add_folder).pack(fill='x', padx=20, pady=3)
-        self.button(side, '● Toplantı kaydı', self.record_meeting).pack(fill='x',padx=20,pady=3)
+        self.button(side, 'Toplantı kaydı', self.record_meeting).pack(fill='x',padx=20,pady=3)
         self.button(side, 'Bilgi hafızası', self.show_memory).pack(fill='x',padx=20,pady=3)
         self.queue_label = tk.StringVar(value='İşlem kuyruğu · 0')
         tk.Label(side, textvariable=self.queue_label, bg=WHITE, fg=INK, font=(self.family, 10, 'bold')).pack(anchor='w', padx=20, pady=(17, 5))
@@ -130,26 +130,22 @@ class Studio:
         self.archive.bind('<F5>', lambda _: self.refresh())
         body = tk.Frame(root, bg=PAPER, padx=22, pady=18); body.pack(side='left', fill='both', expand=True)
         self.body=body; self.recorder_panel=None
-        header = tk.Frame(body, bg=PAPER); header.pack(fill='x', pady=(0, 12))
-        tk.Label(header, text='STUDIO  /  ÇALIŞMA ALANI', bg=PAPER, fg=MUTED,
-                 font=(self.family, 9, 'bold')).pack(anchor='w')
-        tk.Label(header, text='Kayıtların, düzenli bilgiler.', bg=PAPER, fg=INK,
-                 font=(self.family, 24, 'bold')).pack(anchor='w')
-        tk.Label(header, text='Ses veya video ekle. SonaLore metni ve raporu hazırlasın.',
-                 bg=PAPER, fg=MUTED, font=(self.family, 11)).pack(anchor='w', pady=(2,0))
-        hero_shell=tk.Frame(body,bg=TEAL,padx=3,pady=0)
-        hero_shell.pack(fill='x',pady=(0,10))
-        hero = tk.Frame(hero_shell, bg=WHITE, padx=16, pady=10)
-        hero.pack(fill='x',padx=(2,0))
-        tk.Label(hero,image=self.brand_logo,bg=WHITE).pack(side='left',padx=(0,12))
+        header = tk.Frame(body, bg=PAPER); header.pack(fill='x', pady=(0, 10))
+        tk.Label(header, text='Çalışma alanı', bg=PAPER, fg=INK,
+                 font=(self.family, 22, 'bold')).pack(anchor='w')
+        self.capture_area = tk.Frame(body,bg=PAPER)
+        self.capture_area.pack(fill='x',pady=(0,8))
+        self.analysis_area = tk.Frame(body, bg=PAPER)
+        self.analysis_area.pack(fill='x', after=self.capture_area)
+        hero = tk.Frame(self.analysis_area, bg=WHITE, padx=14, pady=8, highlightbackground=LINE, highlightthickness=1)
+        hero.pack(fill='x',pady=(0,6))
         left = tk.Frame(hero,bg=WHITE); left.pack(side='left',fill='both',expand=True)
-        tk.Label(left,text='YENİ ANALİZ  ·  YEREL ÇALIŞMA',bg=WHITE,fg=TEAL,font=(self.family,9,'bold')).pack(anchor='w')
-        tk.Label(left,textvariable=self.queue_hint,bg=WHITE,fg=INK,font=(self.family,15,'bold')).pack(anchor='w',pady=(4,0))
+        tk.Label(left,textvariable=self.queue_hint,bg=WHITE,fg=INK,font=(self.family,13,'bold')).pack(anchor='w')
         self.start_button = self.button(hero,'Dosya seç',self.primary_action,primary=True)
         self.start_button.pack(side='right',padx=(8,0),ipady=4)
         self.cancel_button = self.button(hero,'İptal',self.cancel,light=True)
         self.cancel_button.configure(state='disabled')
-        opts = tk.Frame(body, bg=PAPER); opts.pack(fill='x')
+        opts = tk.Frame(self.analysis_area, bg=PAPER); opts.pack(fill='x')
         opts.columnconfigure(0,weight=1)
         tk.Label(opts,textvariable=self.setting_hint,bg=PAPER,fg=MUTED,anchor='w',
                  font=(self.family,10)).grid(row=0,column=0,sticky='ew',padx=(0,5))
@@ -184,10 +180,9 @@ class Studio:
         ttk.Checkbutton(advanced, text='Akıllı ses temizleme', variable=self.cleanup).grid(row=4,column=2,sticky='w')
         tk.Label(advanced, text='Özel kelimeler / proje adları (isteğe bağlı)', bg=PAPER, fg=MUTED).grid(row=5,column=0,columnspan=3,sticky='w')
         ttk.Entry(advanced,textvariable=self.vocabulary).grid(row=6,column=0,columnspan=3,sticky='ew')
-        status_panel=tk.Frame(body,bg=WHITE,padx=10,pady=5,highlightbackground=LINE,highlightthickness=1)
+        status_panel=tk.Frame(self.analysis_area,bg=WHITE,padx=10,pady=5,highlightbackground=LINE,highlightthickness=1)
         status_panel.pack(fill='x',pady=(4,12))
         status_row=tk.Frame(status_panel,bg=WHITE); status_row.pack(fill='x')
-        tk.Label(status_row,text='İŞLEM DURUMU',bg=WHITE,fg=MUTED,font=(self.family,9,'bold')).pack(side='left',padx=(0,10))
         tk.Label(status_row,textvariable=self.status,bg=WHITE,fg=TEAL,anchor='w',wraplength=480).pack(side='left',fill='x',expand=True)
         self.bar = ttk.Progressbar(status_panel, mode='determinate', maximum=100); self.bar.pack(fill='x', pady=(3,0))
         top = tk.Frame(body, bg=PAPER); top.pack(fill='x')
@@ -272,7 +267,7 @@ class Studio:
             self.start_button.configure(text='Analizi başlat' if count else 'Dosya seç')
 
     def primary_action(self):
-        if self.job: return
+        if self.job or self.recording_session is not None: return
         if self.paths: self.start()
         else: self.add_files()
 
@@ -315,7 +310,15 @@ class Studio:
         self.status.set('Metin panoya kopyalandı.')
 
     def record_meeting(self):
-        if not self.job: return open_recorder(self,self.body)
+        if self.job:
+            return None
+        panel = open_recorder(self, self.capture_area)
+        if panel is not None:
+            self.analysis_area.pack_forget()
+        return panel
+
+    def restore_analysis_controls(self):
+        self.analysis_area.pack(fill='x', after=self.capture_area)
 
     def show_memory(self):
         if not self.job: return open_memory(self)
@@ -860,6 +863,8 @@ class Studio:
             for tag in ('heading','title'): w.tag_configure(tag,foreground=fg)
             w.tag_configure('source-link', foreground='#9fc5ff' if self.dark else TEAL)
         self.color_transcript()
+        if self.recorder_panel is not None:
+            self.recorder_panel.redraw_waveform()
 
     def recommend(self):
         self.model.set('auto'); self.save_workspace(); self.status.set('Akıllı seçim etkin · donanım ve indirilen modeller analizde kontrol edilecek.')
@@ -893,7 +898,7 @@ class Studio:
         self.spawn([sys.executable,'-u','-m','sonalore.open_speakers','prepare',str(self.home)],cwd=self.home,kind='speaker-model')
 
     def start(self):
-        if self.job: return
+        if self.job or self.recording_session is not None: return
         if not self.paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
         tracks = self.tracks.get()
         count=int(self.speaker_count.get()) if self.diarize.get() and self.speaker_count.get().isdigit() else None

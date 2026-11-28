@@ -45,4 +45,9 @@ class BrandAssetTests(unittest.TestCase):
         pixels=zlib.decompress(payload)
         self.assertEqual(pixels[4],0) # transparent upper-left, no black frame
         stride=1+32*4
+        for x,y in ((0,0),(0,31),(31,0),(31,31)):
+            self.assertEqual(pixels[y*stride+1+x*4+3],0)
+        r,g,b,a=pixels[4*stride+1+19*4:4*stride+1+20*4]
+        self.assertGreater(min(r,g,b),100)
+        self.assertEqual(a,255)
         self.assertEqual(pixels[16*stride+1+16*4+3],255)

@@ -2,6 +2,12 @@
 
 Yerel ses ve video transkripsiyonu, masaüstünde kayıt inceleme ve çevrimdışı HTML raporları.
 
+## Studio 0.3.5
+
+- **Toplantı kaydı** Studio çalışma alanında açılır. Kayıt sırasında dalga ve sayaç gerçek mikrofon örneklerinden güncellenir. Zaman çizelgesi son altı saniyeyi gösterir.
+- **Kaydı bitir** geçerli FLAC dosyasını yerelde saklar ve analiz kuyruğuna ekler. **Dinle** ile kaydı kontrol edebilirsiniz.
+- İlk kuş tüyü çizimi açık lavanta renkleri ve şeffaf köşelerle masaüstü simgesinde ve Studio’da kullanılır.
+
 ## Studio 0.3.4
 
 - Stüdyo’da **Tek bakışta** ve **Tam özet** bölümlerindeki kaynak zamanına tıklayarak ilgili cümleyi açıp dinleyebilirsiniz. Toplu raporda doğru kayıt oynatılır. Görevler penceresinde de **Kaynağı aç** seçeneği var.

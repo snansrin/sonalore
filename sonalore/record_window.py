@@ -1,139 +1,318 @@
-"""User-started Windows microphone capture; never records in the background."""
-import queue
+"""Inline Studio controls for an explicitly started local microphone recording."""
 import math
+import queue
 import threading
-import time
 import tkinter as tk
-from tkinter import ttk,messagebox
-from .recorder import microphones,Recording
+from tkinter import font, messagebox, ttk
+
 from .help_guide import LANGUAGES
+from .live_preview import METER_HZ, METER_SECONDS
+from .recorder import Recording, microphones
+from .report import stamp
+from .ui_theme import ACCENT, INK, LINE, MUTED, WHITE
 
 
-def open_recorder(app,parent=None):
-    if app.job: return
-    embedded=parent is not None
-    if embedded:
-        if getattr(app,'recorder_panel',None) is not None: return app.recorder_panel
-        w=tk.Frame(parent,bg='#101820' if app.dark else '#f5f6f8'); w.place(relwidth=1,relheight=1); w.lift(); app.recorder_panel=w
-    else:
-        w=tk.Toplevel(app.root); w.title('SonaLore · Toplantı kaydı'); w.transient(app.root)
-    frame=ttk.Frame(w,padding=22); frame.pack(fill='both',expand=True)
-    dark=getattr(app,'dark',False)
-    bg='#17212b' if dark else '#ffffff'
-    ink='#eaf0f6' if dark else '#17212b'
-    ttk.Label(frame,text='STUDIO / CANLI KAYIT',font=(app.family,10,'bold')).pack(anchor='w')
-    ttk.Label(frame,text='Toplantı kaydı',font=(app.family,24,'bold')).pack(anchor='w',pady=(2,0))
-    ttk.Label(frame,text='Mikrofon kaydını başlatmadan önce katılımcıları bilgilendir ve gerekli izni al.',wraplength=460).pack(anchor='w',pady=(6,12))
-    status=tk.StringVar(master=w,value='Mikrofonlar aranıyor…')
-    elapsed=tk.StringVar(master=w,value='00:00:00')
-    card=tk.Frame(frame,bg=bg,padx=14,pady=12); card.pack(fill='x',pady=(4,12))
-    tk.Label(card,textvariable=elapsed,font=(app.family,32,'bold'),bg=bg,fg=ink).pack(anchor='center')
-    meter=tk.Canvas(card,height=108,bg=bg,highlightthickness=0); meter.pack(fill='x',pady=6)
-    level_label=tk.StringVar(master=w,value='Mikrofon bekleniyor · gerçek PCM')
-    tk.Label(card,textvariable=level_label,bg=bg,fg=ink,font=(app.family,10)).pack(anchor='w')
-    ttk.Label(frame,textvariable=status,wraplength=580).pack(anchor='w',pady=6)
-    values=[]
-    def draw(event=None):
-        meter.delete('all'); width=max(1,meter.winfo_width()); height=max(1,meter.winfo_height()); mid=height/2
-        for frac in (.25,.5,.75): meter.create_line(0,height*frac,width,height*frac,fill='#344255' if dark else '#e4e9f2')
-        step=width/80
-        for i,(peak,rms) in enumerate(values[-80:]):
-            x=(80-len(values[-80:])+i+.5)*step; h=max(.5,peak*(mid-5))
-            color='#e59565' if peak>.98 else '#8676e8' if dark else '#6651bf'
-            meter.create_line(x,mid-h,x,mid+h,fill=color,width=max(1,int(step*.65)),tags=('audio',))
-        if not values: meter.create_text(width/2,mid-10,text='Ses geldiğinde burada görünecek',fill=ink,font=(app.family,10))
-    meter.bind('<Configure>',draw)
-    choice=ttk.Combobox(frame,state='disabled',width=42); choice.pack(fill='x',pady=8)
-    live=tk.BooleanVar(master=w,value=False)
-    preview_status=tk.StringVar(master=w,value='Geçici metin · kayıt bittikten sonra tam analiz yapılır.')
-    preview_box=ttk.Frame(frame)
-    ttk.Label(preview_box,textvariable=preview_status,wraplength=460).pack(anchor='w')
-    preview_text=tk.Text(preview_box,width=50,height=7,wrap='word',state='disabled')
-    preview_text.pack(fill='both',expand=True,pady=(4,0))
-    def show_preview():
-        if live.get(): preview_box.pack(fill='both',expand=True,pady=6,before=controls)
-        else: preview_box.pack_forget()
-    live_button=ttk.Checkbutton(frame,text='Canlı metin önizlemesi (isteğe bağlı)',variable=live,command=show_preview)
-    live_button.pack(anchor='w')
-    devices=[]; events=queue.Queue(); timer=[None]; session=[None]
-    def device_worker():
-        try: events.put(('ok',microphones()))
-        except Exception as exc: events.put(('error',str(exc)))
-    def discover_poll():
-        timer[0]=None
-        try: kind,value=events.get_nowait()
-        except queue.Empty: timer[0]=w.after(100,discover_poll); return
-        if kind=='error': status.set(value); return
-        devices[:]=value
-        choice.configure(state='readonly',values=[f'{i+1}. {d[0]}' for i,d in enumerate(devices)])
-        choice.current(0); start.configure(state='normal'); status.set('Hazır · henüz kayıt yapılmıyor')
-    def tick():
-        timer[0]=None
-        r=session[0]
-        if r is None: return
-        if r.preview is not None:
-            values[:]=r.preview.snapshot(); draw()
-            if values:
-                peak,rms=values[-1]; db=20*math.log10(max(rms,1e-6))
-                level_label.set(f'Gerçek mikrofon · {max(-120,db):.0f} dBFS RMS' + (' · Tepe seviyesi yüksek' if peak>.98 else ''))
-            for _ in range(30):
-                try: event=r.preview.events.get_nowait()
-                except queue.Empty: break
-                kind=event.get('kind')
-                if kind=='ready': preview_status.set('Canlı önizleme hazır · geçici metin')
-                elif kind=='gap': preview_status.set('Önizleme yetişemedi; bazı parçalar atlandı. Tam kayıt korunuyor.')
-                elif kind=='error': preview_status.set('Önizleme hazır değil veya durdu. Ses kaydı devam ediyor.')
-                elif kind=='text':
-                    sec=event.get('start',0)
-                    preview_text.configure(state='normal'); preview_text.insert('end',f'[{sec//60:02d}:{sec%60:02d}] '+event.get('text','')+'\n')
-                    if int(preview_text.index('end-1c').split('.')[0])>150: preview_text.delete('1.0','30.0')
-                    preview_text.see('end'); preview_text.configure(state='disabled')
-        code=r.poll()
-        if code is None:
-            sec=int(time.monotonic()-r.started); elapsed.set(f'{sec//3600:02d}:{sec//60%60:02d}:{sec%60:02d}')
-            if r.stop_at is None and r.path.exists():
-                status.set('● KAYIT AÇIK · mikrofon dosyası oluşturuldu')
-            timer[0]=w.after(80,tick); return
-        if r.preview is not None: r.preview.close()
-        if r.process.stdin: r.process.stdin.close()
-        session[0]=None; app.recording_session=None
-        stop.configure(state='disabled'); choice.configure(state='readonly'); start.configure(state='normal'); live_button.configure(state='normal')
-        if r.usable():
-            app.add([r.path]); status.set('Kayıt kaydedildi ve analiz kuyruğuna eklendi.')
-            messagebox.showinfo('Kayıt tamamlandı','Kayıt yerelde saklandı. Ana ekrandan Analizi başlat ile işleyebilirsin.',parent=w)
+def wave_geometry(width, height, levels):
+    """Right-align real PCM windows on a fixed six-second scale."""
+    step = width / (METER_HZ * METER_SECONDS)
+    half = max(0, height / 2 - 4)
+    return [(width - (len(levels) - i - .5) * step, peak * half, rms * half)
+            for i, (peak, rms) in enumerate(levels)]
+
+
+class RecorderPanel:
+    def __init__(self, app, parent):
+        self.app = app
+        self.embedded = parent is not None
+        self.window = tk.Frame(parent, highlightthickness=1) if self.embedded else tk.Toplevel(app.root)
+        w = self.window
+        self.events = queue.Queue()
+        self.timer = self.session = self.saved = None
+        self.levels = []
+        self.seconds = 0
+        self.devices = []
+        self.status = tk.StringVar(master=w, value='Mikrofonlar aranıyor…')
+        self.elapsed = tk.StringVar(master=w, value='00:00:00')
+        self.level = tk.StringVar(master=w)
+        self.preview_status = tk.StringVar(master=w, value='Geçici metin')
+        self.live = tk.BooleanVar(master=w, value=False)
+        self.clockfont = font.nametofont('TkFixedFont', root=w).copy()
+        self.clockfont.configure(size=21, weight='bold')
+        if self.embedded:
+            w.pack(fill='x')
         else:
-            status.set('Kayıt tamamlanamadı. Varsa kısmi dosya silinmedi.')
-            messagebox.showwarning('Kayıt tamamlanamadı',f'Kayıt klasörü: {r.path.parent}\nGünlük: {r.log.name}',parent=w)
-    def begin():
-        if session[0] is not None or choice.current()<0: return
+            w.title('SonaLore · Toplantı kaydı')
+            w.transient(app.root)
+            w.protocol('WM_DELETE_WINDOW', self.close)
+        self.surface = tk.Frame(w, padx=12, pady=8)
+        self.surface.pack(fill='both', expand=True)
+        header = tk.Frame(self.surface)
+        header.pack(fill='x')
+        self.heading = tk.Label(header, text='Toplantı kaydı', font=(app.family, 13, 'bold'))
+        self.heading.pack(side='left')
+        self.close_button = self.button(header, 'Kapat', self.close)
+        self.close_button.pack(side='right')
+        self.clock = tk.Label(header, textvariable=self.elapsed, font=self.clockfont)
+        self.clock.pack(side='right', padx=(4, 12))
+        self.canvas = tk.Canvas(self.surface, height=72, highlightthickness=0)
+        self.canvas.pack(fill='x', pady=(4, 3))
+        self.canvas.bind('<Configure>', self.draw)
+        info = tk.Frame(self.surface)
+        info.pack(fill='x', pady=(0, 6))
+        self.status_label = tk.Label(info, textvariable=self.status, font=(app.family, 9), anchor='w')
+        self.status_label.pack(side='left', fill='x', expand=True)
+        self.level_label = tk.Label(info, textvariable=self.level, font=(app.family, 9))
+        self.level_label.pack(side='right')
+        controls = tk.Frame(self.surface)
+        controls.pack(fill='x')
+        self.choice = ttk.Combobox(controls, state='disabled', width=15)
+        self.choice.pack(side='left', fill='x', expand=True)
+        self.choice.bind('<<ComboboxSelected>>', lambda _: self.status.set('Hazır'))
+        self.active_mic = tk.Label(controls, anchor='w', width=1, font=(app.family, 10))
+        self.start = self.button(controls, 'Kaydı başlat', self.begin, primary=True)
+        self.start.configure(state='disabled')
+        self.start.pack(side='right', padx=(5, 0))
+        self.stop = self.button(controls, 'Kaydı bitir', self.end, primary=True)
+        self.play = self.button(controls, 'Dinle', self.listen)
+        self.live_button = ttk.Checkbutton(self.surface, text='Canlı metin önizlemesi (isteğe bağlı)',
+                                           variable=self.live, command=self.show_preview)
+        self.live_button.pack(anchor='w', pady=(3, 0))
+        self.preview = ttk.Frame(self.surface)
+        ttk.Label(self.preview, textvariable=self.preview_status, wraplength=400).pack(anchor='w')
+        self.preview_text = tk.Text(self.preview, width=32, height=3, wrap='word', state='disabled')
+        self.preview_text.pack(fill='x')
+        self.window.redraw_waveform = self.draw
+        w.bind('<Destroy>', self.destroyed, add='+')
+        self.draw()
+        self.choice.focus_set()
+        threading.Thread(target=self.find_devices, daemon=True).start()
+        self.timer = w.after(50, self.poll_devices)
+
+    def button(self, parent, text, command, primary=False):
+        # Use the same button treatment as the rest of the workspace.
+        parent.configure(bg='#17212b' if getattr(self.app, 'dark', False) else WHITE)
+        if hasattr(self.app, 'button'):
+            return self.app.button(parent, text, command, primary=primary)
+        return ttk.Button(parent, text=text, command=command)
+
+    def draw(self, event=None):
+        dark = getattr(self.app, 'dark', False)
+        surface, ink, muted, border = ('#17212b', '#eaf0f6', '#b8c5d2', '#455361') if dark else (WHITE, INK, MUTED, LINE)
+        self.window.configure(background=surface)
+        if self.embedded:
+            self.window.configure(highlightbackground=border)
+        for part in (self.surface, self.heading.master, self.status_label.master, self.choice.master):
+            part.configure(background=surface)
+        self.heading.configure(bg=surface, fg=ink)
+        self.clock.configure(bg=surface, fg=ink)
+        recording_color = '#ffad96' if dark else '#a53a26'
+        active = self.session is not None and self.session.stop_at is None and self.seconds > 0
+        self.status_label.configure(bg=surface, fg=recording_color if active else muted)
+        self.level_label.configure(bg=surface, fg=muted)
+        self.active_mic.configure(bg=surface, fg=ink)
+        canvas = self.canvas
+        canvas.configure(bg='#101820' if dark else '#f5f6f8')
+        canvas.delete('all')
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        plot_height = max(1, height-17)
+        mid = plot_height/2
+        canvas.create_line(0, mid, width, mid, fill=border)
+        if not self.levels:
+            canvas.create_text(width/2, mid, text='Ses dalgası kayıt başladığında görünür',
+                               fill=muted, font=(self.app.family, 9))
+            return
+        accent, quiet, clipped = ('#91b5fa', '#557ab0', '#ffb681') if dark else (ACCENT, '#a8c0e6', '#a7512c')
+        stroke = max(1, int(width/(METER_HZ*METER_SECONDS)*.64))
+        for (x, peak, rms), (level, _) in zip(wave_geometry(width, plot_height, self.levels), self.levels):
+            canvas.create_line(x, mid-max(.5, peak), x, mid+max(.5, peak),
+                               fill=clipped if level >= .98 else quiet, width=stroke, tags='audio')
+            if rms >= 1:
+                canvas.create_line(x, mid-rms, x, mid+rms, fill=accent, width=stroke, tags='audio')
+        first = max(0, math.ceil(self.seconds-METER_SECONDS))
+        for second in range(first, 1+int(self.seconds), 2):
+            x = width * (1-(self.seconds-second)/METER_SECONDS)
+            if 30 < x < width-30:
+                canvas.create_line(x, plot_height, x, plot_height+3, fill=border)
+                canvas.create_text(x, height-6, text=stamp(second)[:8], fill=muted, font=(self.app.family, 8))
+        canvas.create_line(width-1, 0, width-1, plot_height, fill=accent)
+
+    def find_devices(self):
         try:
-            values.clear(); draw(); level_label.set('Mikrofon bekleniyor · gerçek PCM')
-            session[0]=Recording(app.home,devices[choice.current()][1],live=live.get(),language=LANGUAGES.get(app.language.get(),'auto'))
-            if live.get():
-                preview_text.configure(state='normal'); preview_text.delete('1.0','end'); preview_text.configure(state='disabled')
-                preview_status.set('Yerel canlı model hazırlanıyor…')
-            app.recording_session=session[0]
-        except (OSError,ValueError) as exc:
-            messagebox.showerror('Mikrofon',str(exc),parent=w); return
-        app.stop_player()
-        status.set('Mikrofon açılıyor…'); start.configure(state='disabled'); choice.configure(state='disabled'); live_button.configure(state='disabled'); stop.configure(state='normal')
-        timer[0]=w.after(100,tick)
-    def end():
-        if session[0] is not None:
-            stop.configure(state='disabled'); status.set('Kayıt dosyası kapatılıyor…'); session[0].stop()
-    def close(event=None):
-        if session[0] is not None:
-            messagebox.showinfo('Kayıt açık','Önce Kaydı bitir düğmesine bas.',parent=w); return
-        if timer[0] is not None: w.after_cancel(timer[0]); timer[0]=None
-        if embedded: app.recorder_panel=None
-        w.destroy()
-    controls=tk.Frame(frame,bg=bg,padx=6,pady=6); controls.pack(fill='x',pady=(12,0))
-    def action(text,command,primary=False):
-        return app.button(controls,text,command,primary=primary) if hasattr(app,'button') else ttk.Button(controls,text=text,command=command)
-    start=action('Kaydı başlat',begin,True); start.configure(state='disabled'); start.pack(side='left',fill='x',expand=True)
-    stop=action('Kaydı bitir',end); stop.configure(state='disabled'); stop.pack(side='left',fill='x',expand=True,padx=6)
-    action('Kapat',close).pack(side='right')
-    if not embedded: w.protocol('WM_DELETE_WINDOW',close)
-    w.bind('<Escape>',close); w.grab_set(); w.focus_set()
-    threading.Thread(target=device_worker,daemon=True).start(); timer[0]=w.after(100,discover_poll)
-    return w
+            self.events.put((microphones(), None))
+        except Exception as exc:
+            self.events.put(([], str(exc)))
+
+    def poll_devices(self):
+        self.timer = None
+        try:
+            self.devices, error = self.events.get_nowait()
+        except queue.Empty:
+            self.timer = self.window.after(50, self.poll_devices)
+            return
+        if not self.devices:
+            self.status.set(error or 'Mikrofon bulunamadı.')
+            return
+        self.choice.configure(state='readonly', values=[name for name, _ in self.devices])
+        self.choice.current(0)
+        self.start.configure(state='normal')
+        self.status.set('Hazır')
+
+    def show_preview(self):
+        if self.live.get():
+            self.preview.pack(fill='x', pady=(3, 0))
+        else:
+            self.preview.pack_forget()
+
+    def begin(self):
+        if self.app.job or self.session is not None or self.choice.current() < 0:
+            return
+        try:
+            device = self.devices[self.choice.current()][1]
+            self.session = Recording(self.app.home, device, live=self.live.get(),
+                                     language=LANGUAGES.get(self.app.language.get(), 'auto'))
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('Mikrofon', str(exc), parent=self.window)
+            return
+        self.app.recording_session = self.session
+        self.app.stop_player()
+        self.saved = None
+        self.levels.clear()
+        self.seconds = 0
+        self.elapsed.set('00:00:00')
+        self.level.set('')
+        self.draw()
+        self.preview_text.configure(state='normal')
+        self.preview_text.delete('1.0', 'end')
+        self.preview_text.configure(state='disabled')
+        self.preview_status.set('Yerel önizleme hazırlanıyor…')
+        self.status.set('Mikrofon açılıyor…')
+        self.choice.configure(state='disabled')
+        self.choice.pack_forget()
+        self.active_mic.configure(text=self.choice.get())
+        self.active_mic.pack(side='left', fill='x', expand=True)
+        self.live_button.configure(state='disabled')
+        self.close_button.configure(state='disabled')
+        self.live_button.pack_forget()
+        self.close_button.pack_forget()
+        self.start.pack_forget()
+        self.play.pack_forget()
+        self.stop.configure(state='normal')
+        self.stop.pack(side='right', padx=(5, 0))
+        self.timer = self.window.after(80, self.tick)
+
+    def update_preview(self, preview):
+        for _ in range(30):
+            try:
+                event = preview.events.get_nowait()
+            except queue.Empty:
+                return
+            kind = event.get('kind')
+            if kind == 'ready':
+                self.preview_status.set('Canlı önizleme · geçici metin')
+            elif kind == 'gap':
+                self.preview_status.set('Önizleme bazı bölümleri atladı. Kayıt sürüyor.')
+            elif kind == 'error':
+                self.preview_status.set('Önizleme kullanılamıyor. Kayıt sürüyor.')
+            elif kind == 'text':
+                start = event.get('start', 0)
+                self.preview_text.configure(state='normal')
+                self.preview_text.insert('end', f'[{stamp(start)[:8]}] {event.get("text", "")}\n')
+                if int(self.preview_text.index('end-1c').split('.')[0]) > 150:
+                    self.preview_text.delete('1.0', '30.0')
+                self.preview_text.see('end')
+                self.preview_text.configure(state='disabled')
+
+    def tick(self):
+        self.timer = None
+        recording = self.session
+        if recording is None:
+            return
+        if recording.preview is not None:
+            seconds, levels = recording.preview.meter_snapshot()
+            if levels != self.levels or seconds != self.seconds:
+                self.seconds, self.levels = seconds, levels
+                self.elapsed.set(stamp(math.floor(seconds))[:8])
+                self.draw()
+                if levels:
+                    peak, rms = levels[-1]
+                    self.level.set('Seviye çok yüksek' if peak >= .98 else
+                                   f'{20*math.log10(max(rms, 1e-6)):.0f} dBFS')
+            if self.live.get():
+                self.update_preview(recording.preview)
+        if recording.poll() is None:
+            if recording.stop_at is None and self.seconds > 0:
+                self.status.set('● Kayıt yapılıyor')
+            self.timer = self.window.after(80, self.tick)
+            return
+        self.finish(recording)
+
+    def finish(self, recording):
+        if recording.preview is not None:
+            recording.preview.close()
+        if recording.process.stdin:
+            recording.process.stdin.close()
+        self.session = self.app.recording_session = None
+        self.stop.pack_forget()
+        self.active_mic.pack_forget()
+        self.choice.configure(state='readonly')
+        self.choice.pack(side='left', fill='x', expand=True)
+        self.start.configure(state='normal')
+        self.start.pack(side='right', padx=(5, 0))
+        self.live_button.configure(state='normal')
+        self.live_button.pack(anchor='w', pady=(3, 0), before=self.preview if self.preview.winfo_manager() else None)
+        self.close_button.configure(state='normal')
+        self.close_button.pack(side='right', before=self.clock)
+        if recording.usable():
+            self.saved = recording.path
+            self.app.add([recording.path])
+            self.status.set('Kaydedildi · analiz kuyruğuna eklendi')
+            self.level.set('Son 6 saniye')
+            self.play.pack(side='right', padx=(5, 0))
+            if self.embedded:
+                self.close_button.configure(text='Analize dön')
+        else:
+            self.status.set('Kayıt tamamlanamadı.')
+            self.level.set('')
+            messagebox.showwarning('Kayıt tamamlanamadı', f'Kayıt klasörü: {recording.path.parent}\nGünlük: {recording.log.name}',
+                                   parent=self.window)
+        self.draw()
+
+    def listen(self):
+        if self.saved is not None:
+            self.app.play(self.saved)
+
+    def end(self):
+        if self.session is not None:
+            self.stop.configure(state='disabled')
+            self.status.set('Kaydediliyor…')
+            self.session.stop()
+            self.draw()
+
+    def close(self):
+        if self.session is None:
+            self.window.destroy()
+            if self.embedded and hasattr(self.app, 'restore_analysis_controls'):
+                self.app.restore_analysis_controls()
+
+    def destroyed(self, event):
+        if event.widget is not self.window:
+            return
+        if self.timer is not None:
+            self.window.after_cancel(self.timer)
+        if self.session is not None:
+            self.session.stop()
+        if self.embedded:
+            self.app.recorder_panel = None
+
+
+def open_recorder(app, parent=None):
+    if app.job:
+        return None
+    existing = getattr(app, 'recorder_panel', None)
+    if parent is not None and existing is not None:
+        existing.focus_set()
+        return existing
+    panel = RecorderPanel(app, parent).window
+    if parent is not None:
+        app.recorder_panel = panel
+    return panel
