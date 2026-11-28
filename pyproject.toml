@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 [project]
 name = "sonalore"
-version = "0.3.1"
+version = "0.3.2"
 description = "Local-first media to searchable meeting knowledge"
 requires-python = ">=3.10"
 dependencies = []
@@ -14,3 +14,6 @@ speakers = ["pyannote.audio>=4,<5"]
 sonalore = "sonalore.cli:main"
 [tool.setuptools.packages.find]
 include = ["sonalore*"]
+
+[tool.setuptools.package-data]
+sonalore = ["logo.png"]

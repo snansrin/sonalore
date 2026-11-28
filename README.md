@@ -1,6 +1,15 @@
 # SonaLore
 
-**Turn conversations into knowledge.** Yerel, çoklu medya transkripsiyonu ve toplantı analizi. CLI + çevrimdışı HTML raporu. Sürüm: 0.2.1 (masaüstü MVP).
+Yerel ses ve video transkripsiyonu, masaüstünde kayıt inceleme ve çevrimdışı HTML raporları.
+
+## Studio 0.3.2
+
+- Windows'ta mevcut **SonaLore Studio** masaüstü kısayolundan yeniden açın. Başlatıcı resmi `main` dalındaki güncellemeyi kontrol eder. Kayıtlar, önceki raporlar ve yapılan düzeltmeler yerel arşivde kalır.
+- Analizi başlatmadan önce **Hızlı**, **Standart** veya **Hassas** profilini seçin. Bilinen Türkçe kayıtlar için kayıt dili **TÜRKÇE (TR)** olarak kalır. Model ve özel kelime seçimi profilden bağımsızdır.
+- **Gelişmiş ayarlar → Hafif ses temizleme** sadece transkripsiyon için dip uğultusunu ve sabit gürültüyü azaltır. Varsayılan olarak kapalıdır. Konuşmacı örnekleri ve zaman çizelgesinde dinlenen ses orijinal kayıt üzerinden hazırlanır.
+- **Otomatik konuşmacı ayrımı** varsayılan olarak açıktır. İsteğe bağlı paketi ve model erişimini **Konuşmacı kurulumu** üzerinden hazırlayın. Erişim hazır değilse transkript üretilir ve ayrımın atlandığı gösterilir. Konuşmacılar kayıt içinde anonim etiketlenir. İsimler arşivdeki **Konuşmacılar** ekranında elle atanır.
+- HTML raporunda kısa bakış, kararlar, görevler, sorumlular, tarihler ve zaman damgalı kaynak bağlantıları bulunur. Yerel Ollama modeli seçilirse kaynaklı AI notları üretilir. Alıntı modunda karar ve görev adayları işaretlenir.
+- Önceki sürümle analiz edilmiş bir kaydı bu sürümde tekrar çalıştırmak yeni rapor oluşturabilir. Yeni önbellek, transkript için profil ve ses temizleme ayarlarını, yerel model dosyalarını ve işlem motoru sürümlerini izler. Konuşmacı ayrımı temizleme ayarından bağımsız olarak önbelleğe alınır.
 
 ## v0.2.1 — Net masaüstü tasarımı
 

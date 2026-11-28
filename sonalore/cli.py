@@ -6,7 +6,9 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
-from .core import Engine, cached, digest, discover, key, load, normalize, package, save, tracks, group_words
+from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, cached,
+                   digest, discover, ffmpeg_signature, group_words, key, load,
+                   model_signature, normalize, package, save, speaker_at, tracks)
 from .summary import Analyst, merge
 from .report import render, transcript, stamp
 from .progress import stage
@@ -23,8 +25,12 @@ def parser():
     run = sub.add_parser('run', help='Medya dosyalarını işle')
     run.add_argument('paths', nargs='*'); run.add_argument('--manifest', action='append', default=[])
     run.add_argument('--model', default='large-v3-turbo'); run.add_argument('--device', choices=['cpu','cuda'], default='cpu')
-    run.add_argument('--quality', choices=['standard','precision'], default='standard'); run.add_argument('--compute-type', default='int8'); run.add_argument('--language', default='auto'); run.add_argument('--vocabulary', default='')
-    run.add_argument('--diarize', action='store_true'); run.add_argument('--diar-model', default='pyannote/speaker-diarization-community-1')
+    run.add_argument('--quality', choices=['fast','standard','precision'], default='standard'); run.add_argument('--compute-type', default='int8'); run.add_argument('--language', default='auto'); run.add_argument('--vocabulary', default='')
+    run.add_argument('--cleanup', action='store_true', help='Hafif dip gürültüsü azaltma uygula')
+    speaker_mode = run.add_mutually_exclusive_group()
+    speaker_mode.add_argument('--diarize', action='store_true')
+    speaker_mode.add_argument('--auto-diarize', action='store_true', help='Model erişimi hazırsa anonim konuşmacı ayrımı yap')
+    run.add_argument('--diar-model', default='pyannote/speaker-diarization-community-1')
     run.add_argument('--speakers', type=int); run.add_argument('--speaker-tracks', action='store_true'); run.add_argument('--offline', action='store_true')
     notes = sub.add_parser('notes', help='Mevcut transcript JSON dosyasını özetle')
     notes.add_argument('transcript', type=Path)
@@ -69,36 +75,48 @@ def run(a, analyst):
     if a.offline:
         os.environ['HF_HUB_OFFLINE'] = '1'
     engine = Engine(a)
+    use_speakers = a.diarize or (a.auto_diarize and auto_diarization_ready(a.diar_model, a.offline))
+    if a.auto_diarize and not use_speakers and not a.offline:
+        print('UYARI: Konuşmacı paketi veya model erişimi hazır değil. Transkript konuşmacı ayrımı olmadan hazırlanacak.', file=sys.stderr)
+    audio_config = ['pcm16-mono-16k-v1', ffmpeg_signature()]
+    asr_config = ['asr-v3', asr_options(a.quality), SPEECH_FILTER if a.cleanup else None,
+                  model_signature(a.model), a.device, a.compute_type, a.language, a.vocabulary,
+                  package('faster-whisper'), package('ctranslate2'), package('tokenizers'), package('onnxruntime')]
+    diar_config = ['diar-v2', model_signature(a.diar_model), a.device, a.speakers,
+                   package('pyannote.audio'), package('torch')] if use_speakers else None
     errors = 0
     batch = []
     for source in discover(a.paths, a.manifest):
         try:
             stage("Dosya ve önbellek kontrolü")
             filehash = digest(source)
-            config = ['asr-v2', a.quality, filehash, a.model, a.device, a.compute_type, a.language, a.vocabulary, package('faster-whisper')]
-            dconfig = ['diar-v1', filehash, a.diar_model, a.device, a.speakers, package('pyannote.audio')]
+            config = [filehash, audio_config, asr_config]
+            dconfig = [filehash, audio_config, diar_config]
             slug = re.sub(r'[^\w.-]+', '-', source.stem)[:60].strip('.-') or 'media'
-            directory = a.out / f'{slug}-{filehash[:12]}-{key([config,dconfig if a.diarize else None,a.llm,a.report_language])[:8]}'
             with tempfile.TemporaryDirectory(prefix='sonalore-') as tmp:
-                wav = Path(tmp)/'audio.wav'
-                def audio():
+                def audio(cleanup=False):
+                    wav = Path(tmp)/('speech.wav' if cleanup else 'audio.wav')
                     if not wav.exists():
-                        stage("Ses hazırlanıyor")
-                        normalize(source, wav)
+                        stage("Dip gürültüsü azaltılıyor" if cleanup else "Ses hazırlanıyor")
+                        normalize(source, wav, cleanup)
                     return wav
-                data = cached(a.cache, 'asr', config, lambda: engine.transcribe(audio()))
-                if a.diarize:
+                data = cached(a.cache, 'asr', config, lambda: engine.transcribe(audio(a.cleanup)))
+                turns = None
+                if use_speakers:
                     stage("Konuşmacılar ayrılıyor")
-                    turns = cached(a.cache, 'diarization', dconfig, lambda: engine.diarize(audio()))
-                    if data['words']:
-                        from .core import speaker_at
-                        # Use word grouping when all segments have word timestamps; otherwise preserve full segment text.
-                        if all(any(w['start'] < r['end'] and w['end'] > r['start'] for w in data['words']) for r in data['rows']):
-                            data['rows'] = group_words(data['words'], turns)
-                        else:
-                            data['rows'] = [dict(r, speaker=speaker_at(r['start'], r['end'], turns)) for r in data['rows']]
+                    try:
+                        turns = cached(a.cache, 'diarization', dconfig, lambda: engine.diarize(audio()))
+                    except Exception:
+                        if a.diarize:
+                            raise
+                        print('UYARI: Otomatik konuşmacı ayrımı tamamlanamadı. Paket ve model erişimini kontrol edin. Transkript hazırlandı.', file=sys.stderr)
+                # Processing revisions get their own output so prior reviews and speaker names stay intact.
+                report_key = key([config, dconfig if turns is not None else None, a.llm, a.report_language])
+                directory = a.out / f'{slug}-{filehash[:12]}-{report_key[:8]}'
+                if turns is not None:
+                    if turns and data['words'] and data.get('words_complete'):
+                        data['rows'] = group_words(data['words'], turns)
                     else:
-                        from .core import speaker_at
                         data['rows'] = [dict(r, speaker=speaker_at(r['start'], r['end'], turns)) for r in data['rows']]
                     data['speaker_turns'] = turns
                     if not (directory/'samples'/'index.json').exists():
