@@ -28,6 +28,7 @@ from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
 from .interaction import system_motion_enabled
 from .motion_buttons import MotionButtons
+from .isolation import environment as isolation_python,ready as isolation_ready,interval as isolation_interval
 from .memory_window import open_memory
 from .record_window import open_recorder
 from .workspace import read_workspace, write_workspace, SETTING_NAMES
@@ -201,6 +202,7 @@ class Studio:
             self.ai_template_menu.add_command(label=settings['label'],command=lambda p=profile:self.start_ai_template(p))
         self.more_menu.add_cascade(label='AI ile yeniden özetle',menu=self.ai_template_menu)
         self.more_menu.add_command(label='Kaydı çevir',command=self.open_translation)
+        self.more_menu.add_command(label='İki sesi ayır (deneysel)',command=self.open_isolation)
         self.more_button.configure(menu=self.more_menu); self.more_button.grid(row=0,column=2,padx=(4,0))
         review = tk.Frame(body,bg=PAPER); review.pack(fill='x',pady=(5,0))
         for text, fn in [('Dinle / düzelt',self.timeline),('Konuşmacılar',self.speaker_dialog),('Kayda sor',self.ask_recording)]:
@@ -523,6 +525,52 @@ class Studio:
         data = self.selected_data()
         if data is not None:
             return quality_dialog(self, data)
+
+    def open_isolation(self):
+        if self.job: return
+        root=Path(__file__).resolve().parents[1]
+        if not isolation_ready(self.home):
+            if messagebox.askyesno('Deneysel ses izolasyonu','İki sesin örtüştüğü kısa bölümleri ayırmak için bağımsız CPU ortamı ve yaklaşık 113 MB model hazırlanacak. Paketler ek disk alanı gerektirir. Model İngilizce seslerle eğitilmiştir; Türkçe sonuç garanti değildir. Kurulum başlatılsın mı?',parent=self.root):
+                self.spawn([sys.executable,'-u','-m','sonalore.isolation','prepare',str(self.home)],cwd=root,kind='isolation-setup')
+            return
+        data=self.selected_data()
+        if data is None: return
+        source=Path(data.get('source') or '')
+        if not source.is_file():
+            messagebox.showinfo('Ses izolasyonu','Orijinal ses dosyası bulunamadı.',parent=self.root); return
+        directory=self.selected
+        window=tk.Toplevel(self.root); window.title('SonaLore · Deneysel ses izolasyonu'); window.transient(self.root)
+        panel=ttk.Frame(window,padding=18); panel.pack(fill='both',expand=True)
+        ttk.Label(panel,text='İki sesi ayır',font=(self.family,18,'bold')).pack(anchor='w')
+        ttk.Label(panel,text='İki kişinin üst üste konuştuğu 1–12 saniyelik bölümü seç. İki anonim ses dosyası üretilir; kimlik veya kusursuz ayrım garantisi yoktur.',wraplength=430).pack(anchor='w',pady=(5,10))
+        start=tk.StringVar(master=window,value='0'); end=tk.StringVar(master=window,value='8')
+        for label,var in [('Başlangıç (saniye)',start),('Bitiş (saniye)',end)]:
+            ttk.Label(panel,text=label).pack(anchor='w'); ttk.Entry(panel,textvariable=var).pack(fill='x',pady=(0,7))
+        def begin():
+            try: first,last=isolation_interval(start.get().replace(',','.'),end.get().replace(',','.'))
+            except ValueError as exc: messagebox.showinfo('Ses izolasyonu',str(exc),parent=window); return
+            folder=directory/'isolation'
+            try: folder.mkdir(exist_ok=True)
+            except OSError as exc: messagebox.showerror('Ses izolasyonu',str(exc),parent=window); return
+            import uuid
+            self.isolation_result=folder/('bolum-'+uuid.uuid4().hex[:12])
+            window.destroy()
+            self.spawn([str(isolation_python(self.home)),'-u','-m','sonalore.isolation','run',str(self.home),str(source.resolve()),str(first),str(last),str(self.isolation_result)],cwd=root,kind='isolation')
+        ttk.Button(panel,text='İki ayrı ses oluştur',command=begin).pack(anchor='e',pady=(8,0))
+        window.grab_set()
+
+    def finish_isolation(self):
+        folder=self.isolation_result
+        if not (folder/'kanal-1.wav').is_file() or not (folder/'kanal-2.wav').is_file(): return
+        window=tk.Toplevel(self.root); window.title('SonaLore · Ayrı sesler'); window.transient(self.root)
+        frame=ttk.Frame(window,padding=18); frame.pack(fill='both',expand=True)
+        ttk.Label(frame,text='Deneysel iki ayrı ses',font=(self.family,17,'bold')).pack(anchor='w')
+        ttk.Label(frame,text='Kanalların konuşmacı kimliği doğrulanmadı; orijinal kayıt değişmedi.',wraplength=430).pack(anchor='w',pady=8)
+        for i in (1,2):
+            ttk.Button(frame,text=f'Kanal {i} dinle',command=lambda n=i:self.play(folder/f'kanal-{n}.wav')).pack(fill='x',pady=4)
+        ttk.Button(frame,text='Sesi durdur',command=self.stop_player).pack(fill='x',pady=4)
+        ttk.Button(frame,text='Kapat',command=lambda:(self.stop_player(),window.destroy())).pack(anchor='e')
+        window.protocol('WM_DELETE_WINDOW',lambda:(self.stop_player(),window.destroy()))
 
     def open_translation(self):
         if self.job: return
@@ -865,8 +913,8 @@ class Studio:
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
         self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False
-        if kind in ('analysis','template','translation'): self.cancel_button.pack(side='right',padx=(4,0))
-        self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template','translation') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
+        if kind in ('analysis','template','translation','isolation'): self.cancel_button.pack(side='right',padx=(4,0))
+        self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template','translation','isolation') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
         if self.token.get(): env['HF_TOKEN'] = self.token.get()
         def worker():
@@ -878,7 +926,7 @@ class Studio:
             self.events.put(('done',code))
         threading.Thread(target=worker,daemon=True).start()
     def cancel(self):
-        if self.job and self.kind in ('analysis','template','translation'):
+        if self.job and self.kind in ('analysis','template','translation','isolation'):
             (Path(self.job.name)/'cancel').touch(); self.status.set('İptal istendi · güvenli aşama sonunda duracak'); self.cancel_button.configure(state='disabled')
     def poll(self):
         if self.player is not None:
@@ -920,6 +968,8 @@ class Studio:
                     self.ask_speaker_token()
                 if value==0 and self.kind=='speaker-model':
                     self.token.set(''); self.save_workspace(); self.status.set('Konuşmacı modeli hazır · sonraki analizlerde otomatik ayrım')
+                if value==0 and self.kind=='isolation': self.finish_isolation()
+                if value==0 and self.kind=='isolation-setup': self.status.set('Deneysel ses izolasyonu hazır · Diğer işlemler menüsünden aç')
                 if self.kind in ('template','translation'): self.finish_ai_template(value)
                 if self.kind=='question':
                     try:
