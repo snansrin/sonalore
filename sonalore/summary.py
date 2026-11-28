@@ -4,7 +4,7 @@ import re
 from urllib.request import Request, build_opener, ProxyHandler
 from .core import cached
 from .progress import stage
-from .privacy import local_model_name, check_model_info
+from .privacy import local_model_digest, local_model_name, check_model_info
 from .report_profiles import PROFILE_INSTRUCTIONS
 
 FIELDS = ('topics', 'projects', 'decisions', 'actions', 'risks', 'questions', 'details')
@@ -101,26 +101,26 @@ def merge(parts):
 class Analyst:
     def __init__(self, args, cache):
         self.a, self.cache, self.calls, self.input_tokens, self.output_tokens = args, cache, 0, 0, 0
-        self.verified_model = False
+        self.model_digest = None
 
     def call(self, data, allowed, instruction='Extract meeting knowledge.'):
         stage("Yerel yapay zekâ notları hazırlanıyor")
         a = self.a
-        config = [VERSION, a.llm, a.report_language, a.context, a.predict, SYSTEM, instruction, data]
+        from urllib.request import HTTPRedirectHandler
+        class NoRedirect(HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+        opener = build_opener(ProxyHandler({}), NoRedirect())
+        if self.model_digest is None:
+            local_model_name(a.llm)
+            probe = Request('http://127.0.0.1:11434/api/show', json.dumps({'model': a.llm}).encode(), {'Content-Type':'application/json'})
+            with opener.open(probe, timeout=15) as response:
+                check_model_info(json.load(response))
+            with opener.open('http://127.0.0.1:11434/api/tags', timeout=10) as response:
+                self.model_digest = local_model_digest(json.load(response), a.llm)
+        config = [VERSION, a.llm, self.model_digest, a.report_language, a.context, a.predict, SYSTEM, instruction, data]
         def request():
             body = dict(model=a.llm, stream=False, format='json', messages=[dict(role='system', content=SYSTEM), dict(role='user', content=f'Language: {a.report_language}. {instruction}\nDATA JSON:\n'+json.dumps(data, ensure_ascii=False))], options=dict(temperature=0, num_ctx=a.context, num_predict=a.predict))
-            # Loopback only, no proxy. Do not follow redirects to external destinations.
-            from urllib.request import HTTPRedirectHandler
-            class NoRedirect(HTTPRedirectHandler):
-                def redirect_request(self, *args, **kwargs):
-                    return None
-            opener = build_opener(ProxyHandler({}), NoRedirect())
-            if not self.verified_model:
-                local_model_name(a.llm)
-                probe = Request('http://127.0.0.1:11434/api/show', json.dumps({'model': a.llm}).encode(), {'Content-Type':'application/json'})
-                with opener.open(probe, timeout=15) as response:
-                    check_model_info(json.load(response))
-                self.verified_model = True
             req = Request('http://127.0.0.1:11434/api/chat', json.dumps(body).encode(), {'Content-Type':'application/json'})
             with opener.open(req, timeout=600) as response:
                 result = json.load(response)

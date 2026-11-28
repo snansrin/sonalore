@@ -41,6 +41,18 @@ def local_model_name(name):
         raise ValueError('Bulut veya uzak model kullanılamaz. Yerel Ollama modeli seçin.')
 
 
+def local_model_digest(tags, model):
+    name = model if ':' in model else model + ':latest'
+    models = tags.get('models', []) if isinstance(tags, dict) else []
+    if isinstance(models, list):
+        for entry in models:
+            if isinstance(entry, dict) and entry.get('name') == name:
+                digest = entry.get('digest')
+                if isinstance(digest, str) and digest:
+                    return digest
+    raise ValueError('Yerel model sürümü doğrulanamadı. Modeli Ollama’da hazırlayın.')
+
+
 def check_model_info(info):
     if not isinstance(info, dict) or info.get('remote_host') or info.get('remote_model') or not isinstance(info.get('model_info'), dict) or not info['model_info'].get('general.architecture'):
         raise ValueError('Modelin yerel ağırlıkları doğrulanamadı. Ollama bulut desteğini kapatın ve yerel model indirin.')

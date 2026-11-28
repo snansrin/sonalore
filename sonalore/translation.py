@@ -4,7 +4,7 @@ import re
 from html import escape
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
 from .core import load,save,write,key,cached
-from .privacy import local_model_name,check_model_info
+from .privacy import local_model_digest,local_model_name,check_model_info
 from .progress import stage
 from .report import stamp
 
@@ -102,16 +102,15 @@ class LocalTranslator:
         local_model_name(model)
         self.model=model
         self.opener=build_opener(ProxyHandler({}),NoRedirect())
-        self.verified=False
+        check_model_info(self.request('show', {'model': model}, 15))
+        self.signature = local_model_digest(self.request('tags', None, 10), model)
 
     def request(self,endpoint,body,timeout):
-        req=Request('http://127.0.0.1:11434/api/'+endpoint,json.dumps(body).encode(),{'Content-Type':'application/json'})
+        data = None if body is None else json.dumps(body).encode()
+        req=Request('http://127.0.0.1:11434/api/'+endpoint,data,{'Content-Type':'application/json'})
         with self.opener.open(req,timeout=timeout) as response: return json.load(response)
 
     def translate(self,payload):
-        if not self.verified:
-            check_model_info(self.request('show',{'model':self.model},15))
-            self.verified=True
         response=self.request('chat',dict(model=self.model,stream=False,format='json',
             messages=[dict(role='system',content=SYSTEM),dict(role='user',content=json.dumps(payload,ensure_ascii=False))],
             options=dict(temperature=0,num_ctx=16384,num_predict=4096)),600)
@@ -128,9 +127,10 @@ def translate_report(directory,source,target,domain,glossary,model,cache,transla
     rows=data['rows']
     if not rows or len({r['id'] for r in rows})!=len(rows): raise ValueError('Kaynak metin boş veya kimlikler yineleniyor.')
     if len(domain)>300: raise ValueError('Konu açıklaması en fazla 300 karakter.')
-    output=directory/f'translation-{target}-{key([VERSION,rows,source,target,domain,glossary,model])[:16]}.html'
-    if output.is_file(): return output
     translator=translator or LocalTranslator(model)
+    model_revision = [model, getattr(translator, 'signature', None)]
+    output=directory/f'translation-{target}-{key([VERSION,rows,source,target,domain,glossary,model_revision])[:16]}.html'
+    if output.is_file(): return output
     all_translated={}
     parts=list(groups(rows))
     for i,part in enumerate(parts):
@@ -141,7 +141,7 @@ def translate_report(directory,source,target,domain,glossary,model,cache,transla
         text=' '.join(r['text'] for r in part)
         active={a:b for a,b in glossary.items() if has_term(text,a)}
         payload=dict(source=source,target=target,domain=domain,glossary=active,previous_context=before,next_context=after,rows=part)
-        result=cached(cache,'translation',[VERSION,model,SYSTEM,payload],lambda:validate_translations(translator.translate(payload),part))
+        result=cached(cache,'translation',[VERSION,model_revision,SYSTEM,payload],lambda:validate_translations(translator.translate(payload),part))
         if set(result)!={r['id'] for r in part}: raise ValueError('Çeviri önbelleğinde kaynak uyumsuzluğu.')
         all_translated.update(result)
     stage('Kaynak bağlantılı çeviri raporu hazırlanıyor')

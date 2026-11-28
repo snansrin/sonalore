@@ -1,4 +1,5 @@
 import json
+import io
 import os
 import subprocess
 import tempfile
@@ -6,13 +7,36 @@ import unittest
 import wave
 from unittest.mock import patch
 from pathlib import Path
+from types import SimpleNamespace
 from sonalore.core import cached, cached_with_status, discover, group_words, key, normalize, save, tracks
-from sonalore.summary import valid_notes, extract, chunks
+from sonalore.summary import Analyst, valid_notes, extract, chunks
 from sonalore.cli import main
 from sonalore.report import write_bundle
 from sonalore.review import verify_playback_source
 
 class Tests(unittest.TestCase):
+    def test_notes_cache_includes_resolved_local_model_digest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = SimpleNamespace(llm='local', report_language='Turkish', context=2048, predict=256)
+            versions = iter(('first', 'first', 'second'))
+            requests = []
+
+            def respond(request, timeout):
+                url = request if isinstance(request, str) else request.full_url
+                if url.endswith('/show'):
+                    data = {'model_info': {'general.architecture': 'qwen2'}}
+                elif url.endswith('/tags'):
+                    data = {'models': [{'name': 'local:latest', 'digest': next(versions)}]}
+                else:
+                    requests.append(url)
+                    data = {'message': {'content': '{}'}}
+                return io.BytesIO(json.dumps(data).encode())
+
+            with patch('sonalore.summary.build_opener', return_value=SimpleNamespace(open=respond)):
+                for _ in range(3):
+                    Analyst(args, Path(directory)).call([], set())
+            self.assertEqual(len(requests), 2)
+
     def test_export_source_clip_uses_selected_time_window(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

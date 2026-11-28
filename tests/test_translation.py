@@ -35,6 +35,10 @@ class TranslatorTests(unittest.TestCase):
             self.assertEqual((p/'transcript.json').read_bytes(),before)
             self.assertEqual(translate_report(p,'tr','en','Engineering',{'iş emri':'work order'},'local',p/'cache',fake),result)
             self.assertEqual(len(fake.calls),1)
+            fake.signature = 'updated-model-digest'
+            updated = translate_report(p,'tr','en','Engineering',{'iş emri':'work order'},'local',p/'cache',fake)
+            self.assertNotEqual(updated, result)
+            self.assertEqual(len(fake.calls), 2)
             with self.assertRaises(ValueError): validate_translations({'translations':[]},rows)
             with self.assertRaises(ValueError): validate_translations({'translations':[{'id':'wrong','text':'x'}]},rows)
             with self.assertRaises(ValueError): translate_report(p,'tr','en','',{},'model-cloud',p/'cache',fake)
