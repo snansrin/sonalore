@@ -20,6 +20,46 @@ def playback_command(path, start=0, duration=None):
     return cmd + [str(path)]
 
 
+def citation_sources(data):
+    """Map each evidence ID to its original row and media file."""
+    originals = {item['prefix']: item['source'] for item in data.get('sources', [])}
+    return {row['id']: (row, data.get('source') or originals.get(row['id'].partition('-')[0] + '-'))
+            for row in data['rows']}
+
+
+def bookmarks(directory):
+    try:
+        stored = load(directory/'bookmarks.json')
+    except FileNotFoundError:
+        return {}
+    if not isinstance(stored, dict):
+        raise ValueError('İşaretler dosyası okunamadı.')
+    return stored
+
+
+def bookmark_key(row):
+    return key([row['id'], float(row['start']), float(row['end'])])
+
+
+def bookmark_for(stored, row):
+    marker = stored.get(bookmark_key(row))
+    return marker.get('note') if isinstance(marker, dict) else None
+
+
+def set_bookmark(directory, row, note):
+    stored = bookmarks(directory)
+    identity = bookmark_key(row)
+    if note is None:
+        stored.pop(identity, None)
+    else:
+        text = note.strip()
+        if not text or len(text) > 160 or not text.isprintable():
+            raise ValueError('İşaret notu tek satırda 1–160 karakter olmalı.')
+        stored[identity] = dict(id=row['id'], start=row['start'], end=row['end'], note=text)
+    save(directory/'bookmarks.json', stored)
+    return stored
+
+
 def evidence_search(rows, question, limit=12):
     terms = set(re.findall(r'\w+', question.casefold())) - {'ve','bu','ne','bir','ile','mi','mı','da','de','nasıl','hangi','hakkında','the','what','is','a','to'}
     scored = [(len(terms & set(re.findall(r'\w+', (r['speaker']+' '+r['text']).casefold()))), i, r) for i,r in enumerate(rows)]

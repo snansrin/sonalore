@@ -4,6 +4,10 @@ from .core import write, save
 
 LABELS = dict(topics='Ana konular', projects='Projeler', decisions='Kararlar', actions='Yapılacaklar', risks='Riskler / sorunlar', questions='Açık sorular', details='Detaylı notlar')
 REPORT_ORDER = ('decisions', 'actions', 'topics', 'projects', 'risks', 'questions', 'details')
+NOTE_WARNINGS = {
+    'extractive': 'Anahtar kelimelerle seçilen alıntıları ve görev adaylarını kaynaktan kontrol edin.',
+    'ollama': 'AI notlarını ilgili kaynak bölümlerini dinleyerek doğrulayın.',
+}
 
 
 def stamp(t, sep='.'):
@@ -35,7 +39,7 @@ def render(directory, title, rows, notes, mode, overview):
             suffix = f" | Sorumlu: {md(n['owner'] or 'belirtilmedi')} | Tarih: {md(n['due'] or 'belirtilmedi')}"
         speakers = ', '.join(dict.fromkeys(source[i]['speaker'] for i in n['refs'] if i in source))
         return f"- **{md(n['title'])}:** {md(n['text'])}{suffix} | Konuşan: {md(speakers)} ({md(refs)})"
-    warning = 'Otomatik alıntı / anahtar kelime adayları; doğrulanmış karar veya görev değildir.' if mode=='extractive' else 'AI notları hatalı olabilir; referansları transkript ile doğrulayın.'
+    warning = NOTE_WARNINGS[mode]
     lines = [f'# {md(title)}', '', warning, '', '## Tek bakışta', '']
     for f in REPORT_ORDER[:-1]:
         lines.extend([f'### {LABELS[f]} ({len(notes[f])})', *[item(n) for n in overview[f]], *(['- Belirlenmedi.'] if not notes[f] else []), ''])

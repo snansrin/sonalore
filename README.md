@@ -2,6 +2,12 @@
 
 Yerel ses ve video transkripsiyonu, masaüstünde kayıt inceleme ve çevrimdışı HTML raporları.
 
+## Studio 0.3.4
+
+- Stüdyo’da **Tek bakışta** ve **Tam özet** bölümlerindeki kaynak zamanına tıklayarak ilgili cümleyi açıp dinleyebilirsiniz. Toplu raporda doğru kayıt oynatılır. Görevler penceresinde de **Kaynağı aç** seçeneği var.
+- **Dinle / düzelt → İşaretle** ile bir bölüme not ekleyin. **İşaretli bölümler** ile bu kısımlara dönün. İşaretler yerel arşivde saklanır ve metin düzeltmeleriyle birlikte korunur.
+- Kalıcı kuyruk, Türkçe ölçüm, rapor sürümleri ve kayıtlar arası arama için [geliştirme sırası](GELISTIRME.md).
+
 ## Studio 0.3.3
 
 - Arşivden bir rapor seçip **Başlığı değiştir** ile listede görünen adını düzenleyin. Özel başlıkla arama yapılabilir. Transkript düzeltmeleri için **Dinle / düzelt**, konuşmacı adları için **Konuşmacılar** ekranını kullanın.

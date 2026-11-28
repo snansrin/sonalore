@@ -10,6 +10,7 @@ LANGUAGES = {
 QUALITIES = {'Hızlı': 'fast', 'Standart': 'standard', 'Hassas': 'precision'}
 
 GUIDE = (
+    ('Kaynaklı notları inceleme', 'Tek bakışta veya Tam özet alanında Kaynağı dinle bağlantısına bas. Dinle / düzelt açıldığında ilgili bölüm seçilidir. İşaretle ile kısa bir not kaydet, İşaretli bölümler ile işaretlerini bul.'),
     ('Kayıt arşivi', 'Rapora arşivde bir ad vermek için Başlığı değiştir’i kullan. Dinle / düzelt ile transkripti düzenleyebilirsin. Çöpe taşı, raporu arşivden kaldırır. Çöp kutusu → Geri yükle raporu önceki yerine döndürür. Kaynak ses ve video dosyaları yerinde kalır.'),
     ('İlk analiz', 'Dosya veya klasör ekle. Kayıt dilini seç. İlk deneme için SMALL + CPU + Hassas iyi bir başlangıçtır. Analizi başlat. Kayıt arşivinden raporu seç; Tek bakışta, Tam özet ve Transkript sekmelerini kullan. İlk model indirmesi internet gerektirir.'),
     ('Transkript modeli ve kayıt dili', 'TINY ve BASE daha hafif; SMALL dengeli bir başlangıç; MEDIUM ve LARGE-V3 daha ağır kalite seçenekleridir. LARGE-V3-TURBO hız ve kalite arasında farklı bir dengedir. Büyük model her kayıtta daha doğru olacak diye bir garanti yoktur. Dili biliyorsan doğrudan seç; emin değilsen OTOMATİK ALGILA seçeneğini kullan.'),

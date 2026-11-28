@@ -1,0 +1,23 @@
+# SonaLore geliştirme sırası
+
+## Kayıttan doğrulanmış rapora
+
+1. İşlenecek dosyayı al ve kaynak kimliğini içeriğin özetiyle belirle. Kuyruk dosya başına durumu saklayacak. Aynı iş ayarları ve dosya içeriği eski sonucu yeniden kullanabilecek.
+2. Sesi yerelde hazırla. Temizleme profili zaman tabanını korusun. Transkripsiyon ve anonim konuşmacı ayrımı birbirinden bağımsız önbelleğe alınsın.
+3. Her konuşma bölümünü kaynak kimliği ve zaman aralığıyla göster. Eksik veya düşük güvenli bölümler incelemeye açılabilsin. Elle düzeltmeler ve işaretler yeniden özetleme sırasında korunsun. İşaretin eşleşmesi bölüm kimliğiyle birlikte zaman aralığını da gerektirsin.
+4. Doğrulanmış metinden yerel özet oluştur. Her notu kaynağa bağla. Sorumlu ve tarih gibi alanları yalnızca kanıtta açıkça belirtilmişse doldur. Şablon ve kullanıcı düzeltmeleri ayrı sürümlenebilsin.
+5. Sonucu arşive ekle. Dışa aktarım kullanıcı işlemiyle üretilsin. Arşiv araması çöp kutusundaki raporları atlar. Toplu raporda her bölüm kendi kaydından oynatılır.
+
+## Sürümler ve kabul koşulları
+
+| Aşama | İş | Kabul koşulu |
+| --- | --- | --- |
+| 0.3.4 | Masaüstü özetinde doğrudan kaynak oynatma. Görevden kaynağa gitme. Düzenlenebilir bölüm işaretleri ve filtre. | Eski tekli ve toplu rapor açılır. Bağlantı doğru satırı ve doğru dosyanın zaman aralığını seçer. İşaret uygulama yeniden açılınca ve transkript metni düzeltildikten sonra kalır. |
+| Türkçe başlangıç ölçümü | İzinli ve yerelde saklanan 12–20 kayıtta sessiz konuşma, gürültü, örtüşme ve alan terimleri için referans metin ve konuşmacı aralıkları hazırla. | Aynı donanımda 0.3.3 için kelime hata oranı, konuşmacı ayrım hatası ve işlem süresi kaydedilir. İlk model yüklemesi ile önbellek süresi ayrı raporlanır. |
+| 0.3.5 | Kalıcı kuyruk ve dosya başına yeniden deneme. İsteğe bağlı klasör izleme. Proje bazlı sözlük ve önizlemeli düzeltmeler. | Uygulama kapanıp açılınca kuyruk kalır. Tamamlanan işler tekrar çalıştırılmaz. Dosya kopyalanırken işleme başlanmaz. Terim düzeltmesi kaynak metni ve zaman damgasını korur. |
+| 0.4.0 | Aynı kayıt için sürümlü toplantı, görüşme ve ders raporları. Görev alanlarını düzenleme. Word, PDF, görev CSV’si ve seçili ses klibi aktarımı. | Yeniden üretim eski rapor ve onaylı görevleri korur. Aktarım önizlemesinde içerik seçilebilir ve alanlar ile zaman damgaları dosyada doğrulanır. |
+| 0.4.x | Windows’ta yerel mikrofon kaydı. Seçili kayıtlar arasında arama ve kaynaklı soru-cevap. | Kayıt kullanıcı işlemiyle başlar ve sonlanır, sonuç yerel dosyada açılır. Her cevap doğru kayda ve zaman aralığına gider. Çöp kutusu aramaya dahil edilmez. |
+
+Rakiplerdeki doğrulanan iş akışları için [Plaud](https://global.plaud.ai/pages/plaud-notepin-s), [MacWhisper](https://docs.macwhisper.com/article/35-automatically-transcribing-files-in-watch-folders), [Notta](https://support.notta.ai/hc/en-us/articles/15451756393243-Generate-AI-Notes-with-templates), [Fireflies](https://guide.fireflies.ai/articles/2365705932-managing-soundbites-edit-delete-download-share) ve [Buzz](https://buzzcaptions.com/) belgeleri referans alınır.
+
+Her aşamada önce hata veya eksik akışı gösteren bir test ekle. Windows ve Linux testlerini çalıştır, eski arşiv uyumluluğunu kontrol et ve masaüstü başlatıcısıyla güncellemeyi doğrula. Gerçek doğruluk ve hız iddialarını ölçülen kayıtlar ve donanımla sınırla.
