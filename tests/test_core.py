@@ -64,6 +64,40 @@ class Tests(unittest.TestCase):
                 restore_report_revision(target, valid['name'])
             self.assertEqual((target/'transcript.json').read_bytes(), original)
 
+
+    def test_revision_artifact_hashes_reject_tampering_and_allow_legacy(self):
+        from sonalore.report import ARTIFACT_MANIFEST, verify_bundle_manifest
+        with tempfile.TemporaryDirectory() as directory:
+            target=Path(directory)/'report'
+            row=dict(id='S1',start=0,end=1,speaker='A',text='Eski')
+            for text in ('Eski','Güncel'):
+                data=dict(rows=[dict(row,text=text)]); notes=extract(data['rows'])
+                write_bundle(target,'meeting',data,notes,'extractive',notes)
+                verify_bundle_manifest(target)
+            valid,=list_report_revisions(target)
+            snapshot=target/'.revisions'/valid['name']
+            verify_bundle_manifest(snapshot)
+            before=(target/'transcript.json').read_bytes()
+            # A structurally valid HTML edit must not pass as an intact revision.
+            with (snapshot/'report.html').open('a',encoding='utf-8') as stream:
+                stream.write('tampered')
+            self.assertFalse(list_report_revisions(target)[0]['complete'])
+            with self.assertRaises(ValueError): restore_report_revision(target,valid['name'])
+            self.assertEqual((target/'transcript.json').read_bytes(),before)
+            # A known modern snapshot with a missing manifest is also rejected.
+            (snapshot/ARTIFACT_MANIFEST).unlink()
+            self.assertFalse(list_report_revisions(target)[0]['complete'])
+            with self.assertRaises(ValueError): restore_report_revision(target,valid['name'])
+            # Simulate a genuine legacy snapshot: full content, no manifest in its inventory.
+            legacy=target/'.revisions'/'legacy'; legacy.mkdir()
+            from sonalore.report import _CONTENT_FILES
+            import shutil
+            for name in _CONTENT_FILES: shutil.copy2(target/name,legacy/name)
+            save(legacy/'pending.json',dict(version=1,present=list(_CONTENT_FILES)))
+            self.assertTrue(next(x for x in list_report_revisions(target) if x['name']=='legacy')['complete'])
+            restore_report_revision(target,'legacy')
+            verify_bundle_manifest(target)
+
     def test_recovers_interrupted_report_publication(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
