@@ -248,7 +248,13 @@ class DesktopTests(unittest.TestCase):
                 with patch('sonalore.desktop.simpledialog.askstring', return_value='Atlas ekip toplantısı'):
                     app.rename_button.invoke()
                 self.assertEqual(app.title.get(), 'Atlas ekip toplantısı')
-                app.filter.set('EKİP')
+                with patch('sonalore.desktop.report_index') as scan, \
+                        patch('sonalore.desktop.archive_title') as read_title, \
+                        patch.object(app, 'show_report') as reload:
+                    app.filter.set('EKİP')
+                    scan.assert_not_called()
+                    read_title.assert_not_called()
+                    reload.assert_not_called()
                 self.assertEqual(app.reports, [original])
                 with patch('sonalore.desktop.messagebox.askyesno', side_effect=[False, True]):
                     app.remove_button.invoke()

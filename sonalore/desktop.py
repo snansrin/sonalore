@@ -168,7 +168,8 @@ class Studio:
         self.archive.configure(yscrollcommand=archive_scroll.set)
         archive_scroll.pack(side='right', fill='y')
         self.archive.pack(side='left', fill='both', expand=True)
-        self.archive.bind('<<ListboxSelect>>', self.show_report); self.filter.trace_add('write', lambda *_: self.refresh())
+        self.archive.bind('<<ListboxSelect>>', self.show_report)
+        self.filter.trace_add('write', lambda *_: self.filter_archive())
         self.archive.bind('<F2>', lambda _: self.rename_report())
         self.archive.bind('<Delete>', lambda _: self.remove_report())
         self.archive.bind('<F5>', lambda _: self.refresh())
@@ -546,22 +547,29 @@ class Studio:
         return self.reports[selected[0]] if selected else None
 
     def refresh(self, select=None):
+        self.archive_entries = [
+            (path, archive_title(path))
+            for path in report_index(self.home, trashed=self.in_trash)
+        ]
+        self.filter_archive(select, reload_report=True)
+
+    def filter_archive(self, select=None, *, reload_report=False):
         previous = select or self.archive_path()
         def searchable(text):
             return text.casefold().replace('\u0307', '').replace('ı', 'i')
         query = searchable(self.filter.get().strip())
-        self.reports = []
+        matches = [(path, title) for path, title in self.archive_entries
+                   if query in searchable(title) or query in searchable(path.name)]
+        self.reports = [path for path, _ in matches]
         self.archive.delete(0, 'end')
-        for path in report_index(self.home, trashed=self.in_trash):
-            title = archive_title(path)
-            if query in searchable(title) or query in searchable(path.name):
-                self.reports.append(path)
-                self.archive.insert('end', title)
+        if matches:
+            self.archive.insert('end', *(title for _, title in matches))
         if previous in self.reports:
             index = self.reports.index(previous)
             self.archive.selection_set(index)
             self.archive.see(index)
-        self.show_report()
+        if reload_report or previous not in self.reports:
+            self.show_report()
 
     def toggle_trash(self, select=None):
         self.in_trash = not self.in_trash
