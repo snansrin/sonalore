@@ -159,6 +159,8 @@ Bu komut kaynakları `.skill-staging` içine indirir, commit SHA'larını kayded
 
 ## Test ve demo
 
+Proje sürümüyle eşleşen bir Git etiketi gönderildiğinde (örneğin `v0.3.8`), Windows ve Ubuntu testleri geçerse CI, **sonalore-release-candidate** adlı wheel çıktısını oluşturur. Paketle birlikte sürüm, kaynak commit, boyut ve SHA-256 içeren bir manifest bulunur.
+
 İndirilmiş bir CTranslate2 modeliyle süre ölçümü yapılabilir. Her tekrarda uygulamanın boş önbellekle ilk çalışması ve aynı önbellekle tekrarı ayrı ölçülür. JSON çıktısı işlem süresini, ses süresini ve motor sürümlerini içerir. Ses, dosya yolları ve transkript metni çıktıya yazılmaz.
 
 ```sh
