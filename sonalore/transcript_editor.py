@@ -6,6 +6,7 @@ from .core import load, save
 from .report import stamp
 from .corrections import validate_text
 from .review import bookmark_for, bookmarks, set_bookmark
+from .waveform_panel import WaveformPanel
 
 
 class TranscriptEditor:
@@ -64,6 +65,7 @@ class TranscriptEditor:
         ttk.Scale(audio,from_=0,to=100,variable=app.play_volume,length=90).pack(side='left',padx=4)
         ttk.Label(audio,textvariable=app.playback_state).pack(side='right')
         ttk.Label(frame,text='Hız ve ses ayarı bir sonraki oynatmada uygulanır.',font=(app.family,9)).pack(anchor='w',pady=(4,0))
+        self.waveform = WaveformPanel(frame,app,data.get('source'))
         marks = ttk.Frame(frame)
         marks.pack(fill='x', pady=(10, 0))
         self.bookmark_text = tk.StringVar(master=w)
@@ -132,6 +134,7 @@ class TranscriptEditor:
             self.table.see(ident)
             self.select()
         else:
+            self.waveform.select(None)
             self.update_bookmark_controls()
 
     def select(self,_=None):
@@ -143,6 +146,7 @@ class TranscriptEditor:
         self.current=selected[0]; r=self.rows[self.current]
         self.detail.set(f'{stamp(r["start"])[:8]} — {r["speaker"]} · {self.current}')
         self.text.delete('1.0','end'); self.text.insert('1.0',self.value(self.current)); self.text.edit_reset()
+        self.waveform.select(r)
         self.update_bookmark_controls()
 
     def update_bookmark_controls(self):

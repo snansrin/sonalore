@@ -10,6 +10,7 @@ LANGUAGES = {
 QUALITIES = {'Hızlı': 'fast', 'Standart': 'standard', 'Hassas': 'precision'}
 
 GUIDE = (
+    ('Gerçek ses dalgası', 'Dinle / düzelt ekranında bölüm seç ve Dalga formunu göster düğmesine bas. Orijinal kaydın ilk 30 saniyeye kadar seçili bölümünün gerçek PCM genlikleri çizilir. Dalga üzerinde tıklamak o noktadan görüntülenen bölümün sonuna kadar dinletir. Bu bir oynatma imleci veya gürültü ölçümü değildir; kaynak ses değiştirilmez.'),
     ('Ses oynatıcı', 'Dinle / düzelt ekranında tüm kaydı veya seçili bölümü dinle. Önceki ve Sonraki düğmeleri görünür transkript bölümleri arasında ilerler. Hız ve ses düzeyi bir sonraki oynatmada uygulanır. Oynatma durumu gerçek süreçten gelir; tam zamanlı oynatma imleci değildir.'),
     ('Şablona özel AI raporları', 'Arşivden bir kayıt seç. Diğer işlemler → Rapor görünümleri mevcut notları farklı biçimde sunar. AI ile yeniden özetle, Toplantı / Görüşme / Ders için transkripti yerel Ollama ile yeniden değerlendirir. Ses yeniden çözümlenmez; eski notlar ve raporlar korunur. Yerel model gerekir ve yeni AI notları kaynakla doğrulanmalıdır.'),
     ('Kaldığın yerden devam et', 'Kuyruk, dil, model, özet tercihi ve tema cihazında saklanır. Başarılı toplu analiz tamamlandığında işlenen öğeler kuyruktan çıkar. Hata veya iptalde kuyruk korunur; önceki analizler önbellekten kullanılabilir. Taşınmış dosyaları kaldırman gerekir. Hugging Face erişim anahtarı kaydedilmez.'),
