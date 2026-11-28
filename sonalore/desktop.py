@@ -660,12 +660,15 @@ class Studio:
 
     def speaker_dialog(self):
         if self.job: return
+        if not self.selected:
+            self.setup(); return
         data = self.selected_data()
         if data is None: return
         directory = self.selected
         labels = sorted({r.get('speaker_id',r['speaker']) for r in data['rows']} - {'UNKNOWN'})
         if not labels:
-            messagebox.showinfo('Konuşmacılar','Önce gelişmiş ayarlardan konuşmacı ayrımıyla analiz edin.'); return
+            if messagebox.askyesno('Konuşmacılar','Bu kayıt konuşmacı etiketi içermiyor. Konuşmacı modelini kontrol edip hazırlamak ister misin? Ardından kaynak kaydı yeniden analiz edebilirsin.',parent=self.root): self.setup()
+            return
         try: index = load(directory/'samples'/'index.json')
         except (OSError, ValueError): index = {}
         window = tk.Toplevel(self.root); window.title('Konuşmacı kimlikleri'); window.geometry('760x520'); window.transient(self.root)
@@ -912,7 +915,7 @@ class Studio:
                 elif value!=0: self.tabs.select(len(self.views)-1)
                 if value not in (0, 130): self.show_failure(value)
                 if value == 0 and self.speaker_warning:
-                    self.status.set('Tamamlandı · konuşmacı ayrımı atlandı. Ayrıntılar işlem günlüğünde.')
+                    self.status.set('Tamamlandı · konuşmacı ayrımı yok. Konuşmacılar düğmesinden kurulumu kontrol edin.')
                 if value == 0 and self.kind == 'speaker-setup':
                     self.ask_speaker_token()
                 if value==0 and self.kind=='speaker-model':
