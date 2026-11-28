@@ -253,7 +253,8 @@ def report_revision_info(folder):
         if not isinstance(rows, list) or not isinstance(stored.get('sections'), dict):
             return result
         result['rows'] = len(rows)
-        result['mode'] = stored.get('mode')
+        mode = stored.get('mode')
+        result['mode'] = mode if isinstance(mode, str) else None
         result['complete'] = result['mode'] in NOTE_WARNINGS and all(
             (folder/name).is_file() and not (folder/name).is_symlink()
             for name in _BUNDLE_FILES
