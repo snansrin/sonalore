@@ -41,8 +41,8 @@ class MotionButtons:
                 self.build(dark,primary)
 
     @staticmethod
-    def name(dark,primary,step):
-        return f'Sona{int(dark)}{int(primary)}{step}.TButton'
+    def name(dark,primary,step,paper=False):
+        return f'Sona{int(dark)}{int(primary)}{step}'+('P' if paper else '')+'.TButton'
 
     def image(self,fill,border):
         img=rounded_image(self.root,self.radius,fill,border)
@@ -61,20 +61,25 @@ class MotionButtons:
             element=name+'.rounded'
             self.style.element_create(element,'image',normal,('disabled',inactive),('pressed',press),('focus',focus),
                                       border=self.radius,sticky='nsew')
-            self.style.layout(name,[(element,{'sticky':'nsew','children':[
-                ('Button.padding',{'sticky':'nsew','children':[('Button.label',{'sticky':'nsew'})]})]})])
-            self.style.configure(name,font=(self.family,10,'bold'),padding=(12,7),foreground=fg,
-                                 background=base,anchor='center')
-            self.style.map(name,foreground=[('disabled',muted),('!disabled',fg)])
+            for paper in (False,True):
+                variant=self.name(dark,primary,step,paper)
+                surface=('#101820' if paper else '#17212b') if dark else ('#f5f6f8' if paper else '#ffffff')
+                self.style.layout(variant,[(element,{'sticky':'nsew','children':[
+                    ('Button.padding',{'sticky':'nsew','children':[('Button.label',{'sticky':'nsew'})]})]})])
+                self.style.configure(variant,font=(self.family,10,'bold'),padding=(12,7),foreground=fg,
+                                     background=surface,anchor='center')
+                self.style.map(variant,foreground=[('disabled',muted),('!disabled',fg)])
 
     def button(self,parent,text,command,primary=False):
+        paper=str(parent.cget('background')) in ('#f5f6f8','#101820')
         widget=ttk.Button(parent,text=text,command=command,takefocus=True,
-                          cursor='hand2',style=self.name(self.dark,primary,0))
+                          cursor='hand2',style=self.name(self.dark,primary,0,paper))
         self.buttons.append(widget)
         widget.motion_step=0
         widget.motion_target=0
         widget.motion_timer=None
         widget.motion_primary=primary
+        widget.motion_paper=paper
         def cancel():
             if widget.motion_timer is not None:
                 try: widget.after_cancel(widget.motion_timer)
@@ -95,7 +100,7 @@ class MotionButtons:
                     widget.motion_step+=1
                 elif widget.motion_step>target:
                     widget.motion_step-=1
-                widget.configure(style=self.name(self.dark,primary,widget.motion_step))
+                widget.configure(style=self.name(self.dark,primary,widget.motion_step,paper))
                 if widget.motion_step!=target and not widget.instate(['disabled']):
                     widget.motion_timer=widget.after(18,tick)
             tick()
@@ -108,4 +113,4 @@ class MotionButtons:
         self.dark=dark
         for widget in self.buttons:
             if widget.winfo_exists():
-                widget.configure(style=self.name(dark,widget.motion_primary,widget.motion_step))
+                widget.configure(style=self.name(dark,widget.motion_primary,widget.motion_step,widget.motion_paper))
