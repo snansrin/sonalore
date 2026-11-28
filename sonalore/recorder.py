@@ -40,14 +40,16 @@ def microphones():
     return devices
 
 
-def capture_command(exe,device,path):
+def capture_command(exe,device,path,live=False):
     if not device or '\0' in device: raise ValueError('Geçersiz mikrofon.')
-    return [exe,'-hide_banner','-loglevel','warning','-n','-f','dshow','-i','audio='+device,
-            '-vn','-c:a','flac',str(path)]
+    args=[exe,'-hide_banner','-loglevel','warning','-n','-f','dshow','-i','audio='+device,
+          '-map','0:a:0','-vn','-c:a','flac',str(path)]
+    if live: args+=['-map','0:a:0','-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-f','s16le','pipe:1']
+    return args
 
 
 class Recording:
-    def __init__(self,home,device):
+    def __init__(self,home,device,*,live=False,language='auto'):
         if sys.platform!='win32': raise ValueError('Mikrofon kaydı şimdilik Windows içindir.')
         exe=shutil.which('ffmpeg')
         if not exe: raise ValueError('FFmpeg bulunamadı.')
@@ -57,9 +59,13 @@ class Recording:
         self.path=folder/'toplanti.flac'
         self.log=folder/'capture.log'
         self.started=time.monotonic(); self.stop_at=None
+        self.preview=None
         with self.log.open('wb') as errors:
-            self.process=subprocess.Popen(capture_command(exe,device,self.path),stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL,stderr=errors,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            self.process=subprocess.Popen(capture_command(exe,device,self.path,live),stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE if live else subprocess.DEVNULL,stderr=errors,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        if live:
+            from .live_preview import LivePreview
+            self.preview=LivePreview(self.process.stdout,language)
 
     def stop(self):
         if self.stop_at is not None: return
