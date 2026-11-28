@@ -5,6 +5,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 from .core import cached
 from .progress import stage
 from .privacy import local_model_name, check_model_info
+from .report_profiles import PROFILE_INSTRUCTIONS
 
 FIELDS = ('topics', 'projects', 'decisions', 'actions', 'risks', 'questions', 'details')
 VERSION = 3
@@ -136,6 +137,19 @@ class Analyst:
             return extract(rows), 'extractive'
         compact = evidence(rows)
         parts = [self.call(group, {r['id'] for r in group}) for group in chunks(compact, self.a.chunk_bytes)]
+        return merge(parts), 'ollama'
+
+    def summarize_profile(self, rows, profile):
+        if profile not in PROFILE_INSTRUCTIONS:
+            raise ValueError('Geçersiz AI rapor şablonu.')
+        if not self.a.llm:
+            raise ValueError('Şablona özel AI özeti için yerel Ollama modeli gerekli.')
+        compact = evidence(rows)
+        if not compact:
+            raise ValueError('Özetlenecek konuşma bulunamadı.')
+        instruction = PROFILE_INSTRUCTIONS[profile] + ' Return the same JSON schema and source IDs.'
+        parts = [self.call(group, {r['id'] for r in group}, instruction)
+                 for group in chunks(compact, self.a.chunk_bytes)]
         return merge(parts), 'ollama'
 
     def answer(self, question, rows):
