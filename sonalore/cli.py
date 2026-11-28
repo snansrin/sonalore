@@ -286,6 +286,23 @@ def doctor(a):
         checks.append(('Ollama model: ' + a.llm, available))
     for name, ok in checks:
         print(f'{"OK" if ok else "EKSİK"}: {name}')
+    tcl_available = False
+    try:
+        from tkinter import Tcl, TclError
+    except ImportError:
+        pass
+    else:
+        try:
+            tcl_available = bool(Tcl().eval('info patchlevel'))
+        except (TclError, RuntimeError, OSError):
+            pass
+    optional = (
+        ('FFprobe · medya bilgileri', bool(shutil.which('ffprobe'))),
+        ('FFplay · kaynaktan dinleme', bool(shutil.which('ffplay'))),
+        ('Tcl · Studio çalışma zamanı', tcl_available),
+    )
+    for name, ok in optional:
+        print(f'{"OK" if ok else "İSTEĞE BAĞLI EKSİK"}: {name}')
     print('BİLGİ: Bu kontrol gerçek transkripsiyon/özet doğruluk testi değildir.')
     return int(not all(ok for _, ok in checks))
 

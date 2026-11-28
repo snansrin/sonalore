@@ -110,7 +110,7 @@ class Tests(unittest.TestCase):
             reports = list((root/'out').glob('meeting-*/transcript.json'))
             self.assertEqual(len(reports), 2)
             self.assertEqual({json.loads(p.read_text(encoding='utf-8'))['source'] for p in reports},
-                             set(map(str, sources)))
+                             {str(source.resolve()) for source in sources})
 
     def test_batch_cached_pipeline(self):
         with tempfile.TemporaryDirectory() as d:
@@ -150,6 +150,11 @@ class Tests(unittest.TestCase):
             self.assertFalse(list((root/'out').rglob('report.html')))
 
     def test_doctor(self):
+        with patch('sonalore.cli.shutil.which', side_effect=lambda name: name if name == 'ffmpeg' else None), \
+                patch('sonalore.cli.package', return_value='1.2.0'), patch('builtins.print') as output:
+            self.assertEqual(main(['doctor']), 0)
+            output.assert_any_call('İSTEĞE BAĞLI EKSİK: FFplay · kaynaktan dinleme')
+            output.assert_any_call('İSTEĞE BAĞLI EKSİK: FFprobe · medya bilgileri')
         with patch('sonalore.cli.shutil.which', return_value='/ffmpeg'), patch('sonalore.cli.package', return_value='1.2.0'):
             self.assertEqual(main(['doctor']), 0)
         with patch('sonalore.cli.shutil.which', return_value=None), patch('sonalore.cli.package', return_value='not-installed'):
