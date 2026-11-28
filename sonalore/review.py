@@ -8,6 +8,7 @@ import subprocess
 import os
 from pathlib import Path
 from .core import load, save, key
+from .media_clock import audio_selector
 
 
 def verify_playback_source(path, signature):
@@ -19,7 +20,7 @@ def verify_playback_source(path, signature):
         raise ValueError('Kaynak dosya analizden sonra değişti. Doğru sesi dinlemek için kaydı yeniden analiz edin.')
 
 
-def playback_command(path, start=0, duration=None, *, speed=1.0, volume=80):
+def playback_command(path, start=0, duration=None, *, speed=1.0, volume=80, audio_index=0):
     speed, volume = float(speed), float(volume)
     if not math.isfinite(speed) or not .75 <= speed <= 2 or not math.isfinite(volume) or not 0 <= volume <= 100:
         raise ValueError('Oynatma hızı veya ses düzeyi geçersiz.')
@@ -34,7 +35,7 @@ def playback_command(path, start=0, duration=None, *, speed=1.0, volume=80):
     cmd = [executable, '-hide_banner', '-loglevel', 'error', '-autoexit', '-nodisp', '-protocol_whitelist', 'file,pipe,crypto', '-ss', str(max(0,float(start)))]
     if duration is not None:
         cmd += ['-t', str(max(.1, float(duration)))]
-    cmd += ['-volume', str(round(volume)), '-vn', '-ast', 'a:0']
+    cmd += ['-volume', str(round(volume)), '-vn', '-ast', audio_selector(audio_index)]
     if speed != 1.0: cmd += ['-af', f'atempo={speed:g}']
     return cmd + [str(path)]
 
