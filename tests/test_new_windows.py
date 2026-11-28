@@ -135,7 +135,7 @@ class NewWindowTests(unittest.TestCase):
                     self.assertTrue(canvas.find_withtag('audio'))
                     button(recorder,'Kaydı bitir').invoke()
                     wait(root,lambda:app.recording_session is None)
-                    self.assertEqual(app.paths,[Capture.path])
+                    self.assertEqual(app.paths,[Capture.path.resolve()])
                     with patch.object(app,'play') as play:
                         button(recorder,'Dinle').invoke()
                         play.assert_called_once_with(Capture.path)
