@@ -7,12 +7,13 @@ import sys
 import tempfile
 from time import perf_counter
 from pathlib import Path
-from .archive import TRASH
+from .archive import TRASH, archive_title
 from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, cached,
                    digest, discover, ffmpeg_signature, group_words, key, load,
                    model_signature, normalize, package, save, speaker_at, tracks)
 from .summary import Analyst, merge
-from .report import render, transcript, stamp
+from .report import render, transcript, stamp, ai_template_report
+from .report_profiles import PROFILES
 from .progress import stage
 from .runtime import cuda_problem, CUDAUnavailable
 from .speakers import samples, relabel, labeled
@@ -43,7 +44,9 @@ def parser():
     edit.add_argument('directory', type=Path); edit.add_argument('changes', type=Path)
     ask = sub.add_parser('ask-recording', help='Yerel kanıtlarla kayıt hakkında soru sor')
     ask.add_argument('transcript', type=Path); ask.add_argument('question', type=Path); ask.add_argument('answer', type=Path)
-    for s in [run, notes, rename, edit, ask]:
+    variant = sub.add_parser('template-ai', help='Yerel AI ile farklı rapor şablonu oluştur')
+    variant.add_argument('directory', type=Path); variant.add_argument('profile', choices=tuple(PROFILES)); variant.add_argument('result', type=Path)
+    for s in [run, notes, rename, edit, ask, variant]:
         s.add_argument('--out', type=Path, default=data_home() / 'reports'); s.add_argument('--cache', type=Path, default=data_home() / 'cache')
         s.add_argument('--llm', help='Ollama model adı; verilmezse sıfır LLM token ile alıntı modu')
         s.add_argument('--report-language', default='Turkish'); s.add_argument('--chunk-bytes', type=int, default=10000)
@@ -214,7 +217,7 @@ def main(argv=None):
     try:
         if getattr(a, 'llm', None):
             local_model_name(a.llm)
-        if a.command in ('run', 'notes', 'rename-speakers', 'edit-transcript', 'ask-recording') and (a.out == data_home() / 'reports' or a.cache == data_home() / 'cache'):
+        if a.command in ('run', 'notes', 'rename-speakers', 'edit-transcript', 'ask-recording', 'template-ai') and (a.out == data_home() / 'reports' or a.cache == data_home() / 'cache'):
             private_home()
         if a.command == 'doctor':
             return doctor(a)
@@ -237,6 +240,10 @@ def main(argv=None):
         analyst = Analyst(a, a.cache)
         if a.command == 'run':
             status = run(a, analyst)
+        elif a.command == 'template-ai':
+            target = ai_template_report(a.directory, archive_title(a.directory), a.profile, analyst)
+            save(a.result, {'path':str(target.resolve())})
+            status = 0
         elif a.command == 'ask-recording':
             question = a.question.read_text(encoding='utf-8')[:1000]
             rows = evidence_search(load(a.transcript)['rows'], question)
