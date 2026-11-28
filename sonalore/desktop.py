@@ -239,13 +239,13 @@ class Studio:
         horizontal.grid(row=1, column=0, sticky='ew')
         canvas.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
         self.advanced = tk.Frame(canvas, bg=PAPER, padx=20, pady=16)
-        interior = canvas.create_window(0, 0, anchor='nw', window=self.advanced)
+        interior = self.settings_interior = canvas.create_window(0, 0, anchor='nw', window=self.advanced, state='hidden')
 
         def resize_settings(event=None):
             width = max(canvas.winfo_width(), self.advanced.winfo_reqwidth())
             if int(float(canvas.itemcget(interior, 'width'))) != width:
                 canvas.itemconfigure(interior, width=width)
-            canvas.configure(scrollregion=canvas.bbox(interior))
+            canvas.configure(scrollregion=(0, 0, width, self.advanced.winfo_reqheight()))
 
         canvas.bind('<Configure>', resize_settings)
         self.advanced.bind('<Configure>', resize_settings)
@@ -515,10 +515,12 @@ class Studio:
     def toggle_advanced(self):
         self.advanced_visible = not self.advanced_visible
         if self.advanced_visible:
+            self.settings_canvas.itemconfigure(self.settings_interior, state='normal')
             self.settings_window.deiconify()
             self.settings_window.lift()
             self.settings_window.focus_set()
         else:
+            self.settings_canvas.itemconfigure(self.settings_interior, state='hidden')
             self.settings_window.withdraw()
             self.advanced_button.focus_set()
         self.advanced_button.configure(text='Ayarları kapat' if self.advanced_visible else 'Analiz ayarları')
