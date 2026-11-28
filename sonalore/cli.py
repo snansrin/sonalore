@@ -19,6 +19,7 @@ from .speakers import samples, relabel, labeled
 from .corrections import revise, preserve_corrections
 from .review import evidence_search
 from .privacy import configure, data_home, private_home, local_model_name
+from .hardware import choose, probe
 
 
 def parser():
@@ -70,6 +71,13 @@ def report(a, directory, name, data, analyst):
 
 
 def run(a, analyst):
+    if a.model == 'auto':
+        stage('Donanım ve yerel modeller kontrol ediliyor')
+        selected = choose(**probe(), quality=a.quality, offline=a.offline)
+        a.model, a.device, a.compute_type = selected['model'], selected['device'], selected['compute']
+        a.smart_cached = selected['cached']
+        print('@hardware '+json.dumps(selected), flush=True)
+        print(f'Otomatik seçim: {a.model} / {a.device} · '+('yerel model' if a.smart_cached else 'ilk model indirmesi'),flush=True)
     if a.speaker_tracks and not a.diarize:
         raise ValueError('--speaker-tracks için --diarize gerekli.')
     if a.speakers is not None and (a.speakers < 1 or not a.diarize):
