@@ -92,8 +92,8 @@ def run(a, analyst):
         print(f'Otomatik seçim: {a.model} / {a.device} · '+('yerel model' if a.smart_cached else 'ilk model indirmesi'),flush=True)
     if a.speaker_tracks and not a.diarize:
         raise ValueError('--speaker-tracks için --diarize gerekli.')
-    if a.speakers is not None and (a.speakers < 1 or not a.diarize):
-        raise ValueError('--speakers pozitif olmalı ve --diarize ile kullanılmalı.')
+    if a.speakers is not None and (a.speakers < 1 or not (a.diarize or a.auto_diarize)):
+        raise ValueError('--speakers pozitif olmalı ve konuşmacı ayrımıyla kullanılmalı.')
     if a.offline:
         os.environ['HF_HUB_OFFLINE'] = '1'
     engine = Engine(a)
