@@ -30,7 +30,7 @@ def open_memory(app):
     scroll=ttk.Scrollbar(area,command=table.yview); table.configure(yscrollcommand=scroll.set)
     scroll.pack(side='right',fill='y'); table.pack(in_=area,side='left',fill='both',expand=True)
     ttk.Label(frame,textvariable=status,wraplength=650).pack(anchor='w')
-    results=[]; events=queue.Queue(); timer=[None]; cancelled=threading.Event()
+    results=[]; results_query=['']; events=queue.Queue(); timer=[None]; cancelled=threading.Event()
     def poll():
         timer[0]=None
         try: kind,value=events.get_nowait()
@@ -40,6 +40,7 @@ def open_memory(app):
         search.configure(state='normal'); prepare.configure(state='normal')
         if kind=='error': status.set('Arama tamamlanamadı.'); return
         results[:]=value[0]
+        results_query[0]=value[2]
         graph.configure(state='normal' if results else 'disabled')
         for i,r in enumerate(results):
             table.insert('','end',iid=str(i),values=(r['title'],r['time'],r['text']))
@@ -58,11 +59,11 @@ def open_memory(app):
                         hits,info=search_semantic(app.home,text,cancel=cancelled,progress=lambda a,b:events.put(('progress',(a,b))))
                         message=f'Anlamsal benzerlik · {info["scanned"]} bölüm tarandı. Benzerlik doğruluk değildir.'
                         if info['truncated']: message+=' Yalnızca son 600 bölüm.'
-                        events.put(('ok',(hits,message)))
+                        events.put(('ok',(hits,message,text)))
                     except InterruptedError: return
                     except (OSError,ValueError,RuntimeError,KeyError,TypeError):
-                        if not cancelled.is_set(): events.put(('ok',(search_memory(app.home,text),'Anlamsal model hazır değil veya hata verdi; kelime araması kullanıldı.')))
-                else: events.put(('ok',(search_memory(app.home,text),'Kelime eşleşmesi · En çok 60 sonuç.')))
+                        if not cancelled.is_set(): events.put(('ok',(search_memory(app.home,text),'Anlamsal model hazır değil veya hata verdi; kelime araması kullanıldı.',text)))
+                else: events.put(('ok',(search_memory(app.home,text),'Kelime eşleşmesi · En çok 60 sonuç.',text)))
             except Exception: events.put(('error',None))
         threading.Thread(target=worker,daemon=True).start()
         timer[0]=w.after(100,poll)
@@ -93,7 +94,7 @@ def open_memory(app):
     actions=ttk.Frame(frame); actions.pack(fill='x',pady=(8,0))
     def select_result(index):
         table.selection_set(str(index)); table.see(str(index))
-    graph=ttk.Button(actions,text='Görsel bilgi ağı',state='disabled',command=lambda:open_graph(w,results,query.get(),select_result,app.family,app.dark))
+    graph=ttk.Button(actions,text='Görsel bilgi ağı',state='disabled',command=lambda:open_graph(w,results,results_query[0],select_result,app.family,app.dark))
     graph.pack(side='left')
     ttk.Button(actions,text='Kaynağı aç ve dinle',command=jump).pack(side='right')
     entry.bind('<Return>',run); table.bind('<Double-1>',jump)

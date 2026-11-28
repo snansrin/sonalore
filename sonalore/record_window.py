@@ -26,7 +26,7 @@ def open_recorder(app):
     preview_text=tk.Text(preview_box,width=50,height=7,wrap='word',state='disabled')
     preview_text.pack(fill='both',expand=True,pady=(4,0))
     def show_preview():
-        if live.get(): preview_box.pack(fill='both',expand=True,pady=6)
+        if live.get(): preview_box.pack(fill='both',expand=True,pady=6,before=controls)
         else: preview_box.pack_forget()
     live_button=ttk.Checkbutton(frame,text='Canlı metin önizlemesi (isteğe bağlı)',variable=live,command=show_preview)
     live_button.pack(anchor='w')
