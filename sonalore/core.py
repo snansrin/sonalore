@@ -10,6 +10,7 @@ import wave
 from pathlib import Path
 from importlib.metadata import version, PackageNotFoundError
 from .progress import check_cancel, stage
+from .media_clock import audio_selector
 from .runtime import check_cuda
 from .speaker_setup import model_location
 from . import open_speakers
@@ -101,9 +102,9 @@ def discover(inputs, manifests=()):
     return sorted(found)
 
 
-def normalize(source, target, cleanup=False, *, interval=None):
+def normalize(source, target, cleanup=False, *, interval=None, audio_index=0):
     args = ['ffmpeg', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist',
-            'file,pipe,crypto', '-i', str(source), '-map', '0:a:0', '-vn']
+            'file,pipe,crypto', '-i', str(source), '-map', '0:'+audio_selector(audio_index), '-vn']
     # Preserve the source timeline when the first audio packet starts late.
     filters = 'aresample=16000:async=1:first_pts=0'
     if cleanup:
