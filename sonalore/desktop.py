@@ -21,6 +21,7 @@ from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
+from .quality_dialog import quality_dialog
 from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, recommended_model
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
@@ -141,7 +142,7 @@ class Studio:
         tk.Label(top, textvariable=self.title, bg=PAPER, fg=INK, font=(self.family, 13, 'bold'),
                  anchor='w', width=1).grid(row=0, column=0, sticky='ew')
         for i, (label, action) in enumerate([('Sesi durdur', self.stop_player), ('Klasör', self.open_folder),
-                                             ('HTML raporu', self.open_report)], 1):
+                                             ('HTML raporu', self.open_report), ('Kalite', self.show_quality)], 1):
             self.button(top, label, action).grid(row=0, column=i, padx=(4, 0))
         review = tk.Frame(body,bg=PAPER); review.pack(fill='x',pady=(5,0))
         for text, fn in [('Konuşmacılar',self.speaker_dialog),('Dinle / düzelt',self.timeline),('Görevler',self.tasks),('Kayda sor',self.ask_recording)]:
@@ -407,6 +408,11 @@ class Studio:
             except (OSError, ValueError, KeyError): self.replace(name, 'Bu raporda bu görünüm bulunmuyor.')
         self.color_transcript()
         self.tabs.select(0)
+    def show_quality(self):
+        data = self.selected_data()
+        if data is not None:
+            return quality_dialog(self, data)
+
     def open_report(self):
         if self.selected: webbrowser.open((self.selected/'report.html').resolve().as_uri())
     def open_folder(self):
