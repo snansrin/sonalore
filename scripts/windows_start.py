@@ -1,10 +1,8 @@
 """Windows windowed bootstrap: run the normal locked updater without a console."""
 import os
 from pathlib import Path
-import queue
 import subprocess
 import sys
-import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -35,7 +33,6 @@ def main():
     ttk.Label(frame, textvariable=status, wraplength=380).pack(anchor='w', pady=(10, 12))
     bar = ttk.Progressbar(frame, mode='indeterminate', length=350); bar.pack(fill='x'); bar.start(14)
     root.protocol('WM_DELETE_WINDOW', lambda: messagebox.showinfo('SonaLore', 'Başlangıç işlemi devam ediyor.', parent=root))
-    events = queue.Queue()
     last_lines = []
     try:
         log_dir = private_home() / 'logs'; log_dir.mkdir(exist_ok=True)
@@ -47,39 +44,53 @@ def main():
     except (OSError, ValueError) as exc:
         messagebox.showerror('SonaLore başlangıcı', str(exc), parent=root); root.destroy(); return 1
 
-    def worker():
-        code = 1
-        try:
-            with log.open('w', encoding='utf-8') as output:
-                env = dict(os.environ, SONALORE_WINDOWED='1', PYTHONIOENCODING='utf-8')
-                with subprocess.Popen(launch_command(), cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as proc:
-                    for line in proc.stdout:
-                        output.write(line); output.flush(); events.put(('line', line.strip()))
-                    code = proc.wait()
-        except OSError as exc:
-            events.put(('line', str(exc)))
-        events.put(('done', code))
+    # File-backed output lets the splash exit without breaking the updater's pipe.
+    # The updater still owns its lock until the actual desktop process exits.
+    try:
+        with log.open('wb') as output:
+            env = dict(os.environ, SONALORE_WINDOWED='1', PYTHONIOENCODING='utf-8')
+            proc = subprocess.Popen(launch_command(), cwd=ROOT, env=env,
+                                    stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except OSError as exc:
+        messagebox.showerror('SonaLore başlatılamadı', str(exc), parent=root); root.destroy(); return 1
+
+    position = 0
+    pending = b''
+    result = 0
 
     def poll():
-        for _ in range(100):
-            try: kind, value = events.get_nowait()
-            except queue.Empty: break
-            if kind == 'done':
-                if value:
-                    root.deiconify(); bar.stop()
-                    messagebox.showerror('SonaLore başlatılamadı', f'Başlangıç işlemi başarısız ({value}).\n\n' + "\n".join(last_lines[-3:])[:900] + f'\n\nGünlük: {log}', parent=root)
-                root.destroy(); return
+        nonlocal position, pending, result
+        try:
+            with log.open('rb') as source:
+                source.seek(position)
+                block = source.read(65536)
+                position = source.tell()
+        except OSError:
+            block = b''
+        code = proc.poll()
+        lines = (pending + block).split(b'\n')
+        pending = lines.pop()
+        if code is not None and not block and pending:
+            lines.append(pending); pending = b''
+        for raw in lines:
+            value = raw.decode('utf-8', errors='replace').strip()
             last_lines.append(value); del last_lines[:-12]
             if value == '@desktop-ready':
-                bar.stop(); root.withdraw()
-            elif value.startswith('@startup '):
+                bar.stop(); root.destroy(); return
+            if value.startswith('@startup '):
                 status.set(value[9:])
             elif value.startswith(('Sürüm', 'Güncellendi', 'Güncelleme', 'Installing', 'Collecting', 'Downloading')):
                 status.set(value[:160])
+        if code is not None and not block:
+            if code:
+                result = code
+                bar.stop()
+                messagebox.showerror('SonaLore başlatılamadı', f'Başlangıç işlemi başarısız ({code}).\n\n' + "\n".join(last_lines[-3:])[:900] + f'\n\nGünlük: {log}', parent=root)
+            root.destroy(); return
         root.after(75, poll)
 
-    threading.Thread(target=worker, daemon=True).start()
-    root.after(75, poll); root.mainloop(); return 0
+    root.after(75, poll); root.mainloop(); return result
 
 
 if __name__ == '__main__':
