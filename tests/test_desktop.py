@@ -250,6 +250,12 @@ class DesktopTests(unittest.TestCase):
                 self.assertTrue(app.report_search.winfo_ismapped())
                 app.copy_text(); self.assertIn('Atlas', root.clipboard_get())
                 original = app.selected
+                app.toggle_sidebar(); root.update()
+                self.assertFalse(app.sidebar.winfo_ismapped())
+                self.assertTrue(app.tabs.winfo_ismapped())
+                app.toggle_sidebar(); root.update()
+                self.assertTrue(app.sidebar.winfo_ismapped())
+                self.assertEqual(app.archive_path(), original)
                 with patch('sonalore.desktop.simpledialog.askstring', return_value='Atlas ekip toplantısı'):
                     app.rename_button.invoke()
                 self.assertEqual(app.title.get(), 'Atlas ekip toplantısı')

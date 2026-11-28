@@ -120,8 +120,15 @@ class Studio:
         root.bind('<F1>', lambda _: self.show_help())
         root.bind('<Control-o>', lambda _: self.add_files())
         root.bind('<Control-f>', lambda _: self.show_report_search())
-        side = tk.Frame(root, bg=SIDEBAR, width=round(284 * scale), highlightbackground=LINE, highlightthickness=1)
-        side.pack(side='left', fill='y'); side.pack_propagate(False)
+        self.workspace_panes = tk.PanedWindow(root, orient='horizontal', bg=PAPER,
+                                             sashwidth=7, sashpad=1, relief='flat')
+        self.workspace_panes.pack(fill='both', expand=True)
+        side = self.sidebar = tk.Frame(self.workspace_panes, bg=SIDEBAR,
+                                       width=round(284 * scale), highlightbackground=LINE, highlightthickness=1)
+        side.pack_propagate(False)
+        self.sidebar_width = round(284 * scale)
+        self.sidebar_minimum = round(224 * scale)
+        self.workspace_panes.add(side, width=self.sidebar_width, minsize=self.sidebar_minimum, stretch='never')
         brand = tk.Frame(side, bg=SIDEBAR); brand.pack(fill='x', padx=16, pady=(20, 15))
         self.brand_logo = tk.PhotoImage(master=root, data=files('sonalore').joinpath('logo.png').read_bytes())
         tk.Label(brand, image=self.brand_logo, bg=SIDEBAR).pack(side='left', padx=(0, 9))
@@ -173,13 +180,17 @@ class Studio:
         self.archive.bind('<F2>', lambda _: self.rename_report())
         self.archive.bind('<Delete>', lambda _: self.remove_report())
         self.archive.bind('<F5>', lambda _: self.refresh())
-        body = tk.Frame(root, bg=PAPER, padx=22, pady=18); body.pack(side='left', fill='both', expand=True)
+        body = tk.Frame(self.workspace_panes, bg=PAPER, padx=22, pady=18)
+        self.workspace_panes.add(body, minsize=450, stretch='always')
         self.body=body; self.recorder_panel=None
         header = tk.Frame(body, bg=PAPER); header.pack(fill='x', pady=(0, 10))
         tk.Label(header, text='Çalışma alanı', bg=PAPER, fg=INK,
                  font=(self.family, 23, 'bold')).pack(side='left')
         self.help_button = self.button(header, 'Yardım (F1)', self.show_help)
         self.help_button.pack(side='right')
+        self.sidebar_button = self.button(header, 'Arşivi gizle', self.toggle_sidebar)
+        self.sidebar_button.pack(side='right', padx=(0, 5))
+        root.bind('<Control-b>', lambda _: self.toggle_sidebar())
         self.capture_area = tk.Frame(body,bg=PAPER)
         self.capture_area.pack(fill='x')
         self.analysis_area = tk.Frame(body, bg=PAPER)
@@ -560,6 +571,20 @@ class Studio:
             for path in report_index(self.home, trashed=self.in_trash)
         ]
         self.filter_archive(select, reload_report=True)
+
+    def toggle_sidebar(self):
+        panes = self.workspace_panes
+        if str(self.sidebar) in map(str, panes.panes()):
+            self.sidebar_width = max(self.sidebar_minimum, self.sidebar.winfo_width())
+            panes.forget(self.sidebar)
+            self.sidebar_button.configure(text='Arşivi göster')
+            self.sidebar_button.focus_set()
+        else:
+            panes.add(self.sidebar, before=self.body, width=self.sidebar_width,
+                      minsize=self.sidebar_minimum, stretch='never')
+            self.sidebar_button.configure(text='Arşivi gizle')
+            self.archive.focus_set()
+        return 'break'
 
     def filter_archive(self, select=None, *, reload_report=False):
         previous = select or self.archive_path()
