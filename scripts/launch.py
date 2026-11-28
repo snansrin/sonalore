@@ -11,9 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = 'https://github.com/snansrin/sonalore.git'
 
 
+def hidden_flags():
+    return getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.environ.get('SONALORE_WINDOWED') == '1' else 0
+
+
 def git(root, *args, timeout=15):
     return subprocess.run(['git', '-C', str(root), *args], text=True,
-                          capture_output=True, timeout=timeout,
+                          capture_output=True, timeout=timeout, creationflags=hidden_flags(),
                           env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GCM_INTERACTIVE': 'Never'})
 
 
@@ -79,10 +83,10 @@ def sync(root, speakers=False):
     profile = 'asr,speakers' if speakers or old.get('profile') == 'asr,speakers' else 'asr'
     signature = fingerprint(root, profile)
     if not python.is_file():
-        subprocess.run([sys.executable, '-m', 'venv', str(env)], check=True)
+        subprocess.run([sys.executable, '-m', 'venv', str(env)], check=True, creationflags=hidden_flags())
         old = {}
     if old.get('fingerprint') != signature:
-        subprocess.run([str(python), '-m', 'pip', '--disable-pip-version-check', 'install', '-e', f'.[{profile}]'], cwd=root, check=True)
+        subprocess.run([str(python), '-m', 'pip', '--disable-pip-version-check', 'install', '-e', f'.[{profile}]'], cwd=root, check=True, creationflags=hidden_flags())
         temporary = marker.with_suffix('.tmp')
         temporary.write_text(json.dumps({'profile': profile, 'fingerprint': signature}), encoding='utf-8')
         temporary.replace(marker)
@@ -107,10 +111,11 @@ def main(argv=None):
         with exclusive(ROOT):
             if not no_update:
                 print(update(ROOT), flush=True)
+            print("@startup Hazırlık ve bağımlılıklar kontrol ediliyor", flush=True)
             python = sync(ROOT, speakers)
             if update_only:
                 return 0
-            return subprocess.call([str(python), '-m', 'sonalore', *(args or ['desktop'])], cwd=Path.cwd())
+            return subprocess.call([str(python), '-m', 'sonalore', *(args or ['desktop'])], cwd=Path.cwd(), creationflags=hidden_flags())
     except (OSError, subprocess.SubprocessError) as exc:
         print(f'Başlatma başarısız: {exc}. Başka bir SonaLore işlemi açık olabilir; kurulum hatalarını kontrol edin.', file=sys.stderr)
         return 1

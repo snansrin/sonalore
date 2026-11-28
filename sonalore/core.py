@@ -9,6 +9,7 @@ import wave
 from pathlib import Path
 from importlib.metadata import version, PackageNotFoundError
 from .progress import stage
+from .runtime import check_cuda
 
 MEDIA = set('.wav .mp3 .m4a .aac .flac .ogg .opus .wma .aiff .mp4 .mkv .mov .webm .avi .mpeg .mpg .m4v .ts .3gp .mts .m2ts'.split())
 
@@ -88,7 +89,7 @@ def discover(inputs, manifests=()):
 
 
 def normalize(source, target):
-    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe,crypto', '-i', str(source), '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(target)], check=True, capture_output=True)
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe,crypto', '-i', str(source), '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(target)], check=True, capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.environ.get('SONALORE_WINDOWED') == '1' else 0)
 
 
 def speaker_at(start, end, turns):
@@ -130,6 +131,8 @@ class Engine:
         a = self.args
         if self.model is None:
             stage("Whisper modeli hazırlanıyor / ilk kullanımda indiriliyor")
+            if a.device == 'cuda':
+                check_cuda(a.compute_type)
             from faster_whisper import WhisperModel
             self.model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, local_files_only=a.offline)
         stage("Ses metne dönüştürülüyor", 0)
