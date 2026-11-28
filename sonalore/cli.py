@@ -12,7 +12,7 @@ from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, c
                    digest, discover, ffmpeg_signature, group_words, key, load,
                    model_signature, normalize, package, save, speaker_at, tracks)
 from .summary import Analyst, merge
-from .report import render, transcript, stamp, ai_template_report
+from .report import render, transcript, stamp, ai_template_report, write_bundle
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, parse_glossary, translate_report
 from .progress import stage
@@ -75,10 +75,8 @@ def report(a, directory, name, data, analyst):
     rows = data['rows']
     stage("Özet hazırlanıyor")
     notes, mode = analyst.summarize(rows)
-    save(directory/'transcript.json', data)
-    transcript(directory, rows)
     stage("Rapor yazılıyor")
-    render(directory, name, rows, notes, mode, analyst.overview(notes))
+    write_bundle(directory, name, data, notes, mode, analyst.overview(notes))
     print(f'OK: {directory / "report.html"}')
     return rows, notes, mode
 

@@ -7,8 +7,20 @@ from pathlib import Path
 from sonalore.core import cached, discover, group_words, normalize, tracks
 from sonalore.summary import valid_notes, extract, chunks
 from sonalore.cli import main
+from sonalore.report import write_bundle
 
 class Tests(unittest.TestCase):
+    def test_failed_report_render_preserves_published_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'transcript.json').write_text('old', encoding='utf-8')
+            data = {'rows': [{'start': 0, 'end': 1, 'speaker': 'A', 'text': 'new'}]}
+            with patch('sonalore.report.render', side_effect=OSError('disk full')):
+                with self.assertRaises(OSError):
+                    write_bundle(root, 'recording', data, {}, 'extractive', {})
+            self.assertEqual((root/'transcript.json').read_text(encoding='utf-8'), 'old')
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ['transcript.json'])
+
     def test_discover(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d); (p/'a WAV.wav').touch(); (p/'b.mp4').touch(); (p/'list.txt').write_text('a WAV.wav\nb.mp4\n')

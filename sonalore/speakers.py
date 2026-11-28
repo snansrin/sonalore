@@ -42,7 +42,7 @@ def labeled(data, names):
 
 
 def relabel(directory, names, analyst):
-    from .report import render, transcript
+    from .report import write_bundle
     directory = Path(directory)
     data = load(directory/'transcript.json')
     labels = {r.get('speaker_id', r['speaker']) for r in data['rows']}
@@ -53,8 +53,6 @@ def relabel(directory, names, analyst):
     data['report_language'] = analyst.a.report_language
     rows = data['rows']
     notes, mode = analyst.summarize(rows)
-    # Do not change existing reports until summarization succeeded.
-    save(directory/'transcript.json', data)
-    transcript(directory, rows)
-    render(directory, Path(data.get('source') or directory.name).name, rows, notes, mode, analyst.overview(notes))
+    name = Path(data.get('source') or directory.name).name
+    write_bundle(directory, name, data, notes, mode, analyst.overview(notes))
     return data

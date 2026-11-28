@@ -1,9 +1,7 @@
 """Local transcript corrections: keep evidence IDs, timecodes and raw ASR text."""
-import os
-import tempfile
 from pathlib import Path
-from .core import load, save
-from .report import render, transcript
+from .core import load
+from .report import write_bundle
 
 
 def validate_text(value):
@@ -59,13 +57,6 @@ def revise(directory, changes, analyst):
     data['report_language'] = analyst.a.report_language
     rows = data['rows']
     notes, mode = analyst.summarize(rows)
-    # Prepare all outputs before replacing any existing report. Original audio,
-    # word timestamps, source IDs and task-status.json are not changed.
-    with tempfile.TemporaryDirectory(prefix='.review-', dir=directory) as tmp:
-        target = Path(tmp)
-        transcript(target, rows)
-        render(target, Path(data.get('source') or directory.name).name, rows, notes, mode, analyst.overview(notes))
-        save(target/'transcript.json', data)
-        for name in ('transcript.txt','transcript.srt','transcript.vtt','overview.md','summary.md','notes.json','report.html','transcript.json'):
-            os.replace(target/name, directory/name)
+    name = Path(data.get('source') or directory.name).name
+    write_bundle(directory, name, data, notes, mode, analyst.overview(notes))
     return data

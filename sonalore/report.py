@@ -1,4 +1,6 @@
 import html
+import os
+from pathlib import Path
 from collections import Counter
 from .core import write, save, load, key
 from .report_profiles import PROFILES
@@ -173,3 +175,18 @@ def ai_template_report(directory, title, profile, analyst):
         stage('Şablona özel rapor kaydediliyor')
         write(target,(work/'report.html').read_text(encoding='utf-8'))
     return target
+
+
+def write_bundle(directory, name, data, notes, mode, overview):
+    """Render the full bundle before publishing any of its files."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.report-', dir=directory) as temporary:
+        target = Path(temporary)
+        transcript(target, data['rows'])
+        render(target, name, data['rows'], notes, mode, overview)
+        save(target/'transcript.json', data)
+        for filename in ('transcript.txt', 'transcript.srt', 'transcript.vtt',
+                         'overview.md', 'summary.md', 'notes.json', 'report.html',
+                         'transcript.json'):
+            os.replace(target/filename, directory/filename)
