@@ -36,3 +36,13 @@ class BrandAssetTests(unittest.TestCase):
         data=files('sonalore').joinpath('logo.png').read_bytes()
         self.assertEqual(data[:8],b'\x89PNG\r\n\x1a\n')
         self.assertEqual(struct.unpack_from('>II',data,16),(32,32))
+        self.assertEqual(data[25],6) # RGBA
+        pos=8; payload=b''
+        while pos<len(data):
+            n=struct.unpack_from('>I',data,pos)[0]
+            if data[pos+4:pos+8]==b'IDAT': payload+=data[pos+8:pos+8+n]
+            pos+=12+n
+        pixels=zlib.decompress(payload)
+        self.assertEqual(pixels[4],0) # transparent upper-left, no black frame
+        stride=1+32*4
+        self.assertEqual(pixels[16*stride+1+16*4+3],255)
