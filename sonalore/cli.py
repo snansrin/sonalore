@@ -149,6 +149,11 @@ def doctor(a):
 
 
 def main(argv=None):
+    # Redirected Windows consoles can otherwise reject Turkish characters.
+    if os.name == 'nt':
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, 'reconfigure'):
+                stream.reconfigure(encoding='utf-8', errors='replace')
     configure()
     a = parser().parse_args(argv)
     try:

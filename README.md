@@ -1,8 +1,14 @@
 # SonaLore
 
-**Turn conversations into knowledge.** Yerel, çoklu medya transkripsiyonu ve toplantı analizi. CLI + çevrimdışı HTML raporu. Sürüm: 0.2.0 (masaüstü MVP).
+**Turn conversations into knowledge.** Yerel, çoklu medya transkripsiyonu ve toplantı analizi. CLI + çevrimdışı HTML raporu. Sürüm: 0.2.1 (masaüstü MVP).
 
-## SonaLore Studio — masaüstü uygulaması (v0.2.0)
+## v0.2.1 — Net masaüstü tasarımı
+
+Windows DPI farkındalığı pencere oluşturulmadan etkinleştirilir; başlangıçta ekran DPI değerine göre Tk ölçeği ayarlanır. Açık nötr zemin, yüksek kontrastlı yazı, sade mavi vurgu, büyük rapor yazısı, katlanabilir gelişmiş ayarlar, Ctrl+O ve Ctrl+F kısayolları ve metin kopyalama eklendi. Toplu transkript JSON yerine okunabilir satırlar halinde gösterilir. Ekran çözünürlüğü ve DPI değişiklikleri donanıma göre farklılık gösterebilir; Windows'ta farklı monitörler arasında taşıma görsel olarak ayrıca test edilmelidir.
+
+CI içinde gerçek Tk penceresi, ayar açma/kapatma, kuyruk, gerçek alt süreçle sentetik rapor üretimi, arşiv, arama ve pano testleri çalışır. Gerçek ASR/Ollama/diarization doğruluk testleri bu smoke testin kapsamı değildir.
+
+## SonaLore Studio — masaüstü uygulaması (v0.2.1)
 
 Windows: mevcut kurulum klasöründeki `SonaLore.vbs` veya `sonalore.cmd` dosyasına çift tıklayın. Mevcut sürümden ilk geçişte PowerShell ile `git pull --ff-only` ardından `.\sonalore.cmd desktop` çalıştırın. Linux/macOS: `python3 scripts/launch.py desktop` (Tk desteği gerekir; Debian/Ubuntu için `python3-tk`). Başlatıcı GitHub güncellemelerini alır, aynı `.venv` ve mevcut Whisper/Ollama model önbelleğini kullanır. CLI komutları geriye uyumludur.
 
@@ -10,7 +16,7 @@ Studio içinde çoklu dosya/klasör seçimi, Whisper model/dil/CPU-CUDA seçimi,
 
 **Windows gizlilik düzeltmesi:** Önceki `SonaLore` veri klasörü, `sonalore` repo klasörüyle Windows üzerinde aynı konuma denk gelebiliyordu. Yeni veri kökü `%LOCALAPPDATA%/SonaLoreData` ayrı bir klasördür. Eski `reports` ve `cache` klasörleri, hedef yoksa taşınır; taşınamayan eski raporlar arşivden okunur. Çakışan dosyalar üzerine yazılmaz; eski cache silinmez. Repo kökünde kalan eski `reports/` ve `cache/` Git tarafından yok sayılır. Hiçbir kullanıcı verisi push edilmez.
 
-## Tek kurulum ve otomatik güncelleme (v0.2.0)
+## Tek kurulum ve otomatik güncelleme (v0.2.1)
 
 Git ve Python 3.10+ gereklidir (3.12 önerilir). İlk kez resmi repoyu klonlayın:
 

@@ -1,4 +1,6 @@
 import os
+import sys
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,10 +42,42 @@ class DesktopTests(unittest.TestCase):
     def test_window(self):
         import tkinter as tk
         from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
         with tempfile.TemporaryDirectory() as d:
-            root=tk.Tk()
+            root=create_root()
             try:
                 app=Studio(root, Path(d)); root.update(); self.assertEqual(len(app.views),4)
                 app.add([Path(d)/'a.wav']); self.assertEqual(len(app.paths),1)
                 app.replace('Transkript','Merhaba dünya'); self.assertIn('Merhaba',app.views['Transkript'].get('1.0','end'))
             finally: root.destroy()
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_desktop_workflow(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            root = create_root()
+            try:
+                app = Studio(root, home); root.update()
+                self.assertGreater(app.views['Tek bakışta'].winfo_width(), 100)
+                app.toggle_advanced(); root.update(); self.assertTrue(app.advanced.winfo_ismapped())
+                app.toggle_advanced(); root.update(); self.assertFalse(app.advanced.winfo_ismapped())
+                app.add([home/'kayıt #1 (1).m4a', home/'ikinci.wav']); app.add([home/'ikinci.wav'])
+                self.assertEqual(len(app.paths), 2)
+                app.files.selection_set(1); app.remove(); self.assertEqual(len(app.paths), 1)
+                # Actual child process, synthetic transcript only. No model download or user data.
+                sample = Path(__file__).resolve().parents[1] / 'examples' / 'transcript.json'
+                app.spawn([sys.executable, '-u', '-m', 'sonalore', 'notes', str(sample), '--out', str(home/'reports'), '--cache', str(home/'cache')], cwd=sample.parent.parent, kind='analysis')
+                deadline = time.monotonic() + 20
+                while app.job and time.monotonic() < deadline:
+                    root.update(); time.sleep(.02)
+                self.assertIsNone(app.job, 'Desktop worker did not finish')
+                self.assertEqual(app.status.get(), 'Tamamlandı')
+                self.assertEqual(len(app.reports), 1)
+                self.assertIsNotNone(app.selected)
+                app.tabs.select(2); app.find.set('Atlas'); app.search_text(); root.update()
+                self.assertTrue(app.views['Transkript'].tag_ranges('match'))
+                app.copy_text(); self.assertIn('Atlas', root.clipboard_get())
+            finally:
+                root.destroy()
