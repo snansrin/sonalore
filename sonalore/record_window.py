@@ -41,7 +41,7 @@ def open_recorder(app):
                 status.set('● KAYIT AÇIK · mikrofon dosyası oluşturuldu')
             timer[0]=w.after(200,tick); return
         if r.process.stdin: r.process.stdin.close()
-        session[0]=None
+        session[0]=None; app.recording_session=None
         stop.configure(state='disabled'); choice.configure(state='readonly'); start.configure(state='normal')
         if r.usable():
             app.add([r.path]); status.set('Kayıt kaydedildi ve analiz kuyruğuna eklendi.')
@@ -53,6 +53,7 @@ def open_recorder(app):
         if session[0] is not None or choice.current()<0: return
         try:
             session[0]=Recording(app.home,devices[choice.current()][1])
+            app.recording_session=session[0]
         except (OSError,ValueError) as exc:
             messagebox.showerror('Mikrofon',str(exc),parent=w); return
         app.stop_player()
