@@ -9,6 +9,27 @@ from sonalore.recorder import capture_command,Recording
 
 
 class LivePreviewTests(unittest.TestCase):
+    def test_capture_reader_queues_partial_final_frame(self):
+        import queue
+        import threading
+        from collections import deque
+        from sonalore.live_preview import LivePreview, CHUNK
+
+        reader = LivePreview.__new__(LivePreview)
+        tail = bytes(RATE)
+        reader.stream = io.BytesIO(bytes(CHUNK) + tail)
+        reader.process = SimpleNamespace(poll=lambda: None)
+        reader.pending = queue.Queue()
+        reader.closed = threading.Event()
+        reader.input_finished = threading.Event()
+        reader.levels = deque()
+        reader.level_lock = threading.Lock()
+        reader.sample_count = 0
+        reader.drain()
+        self.assertEqual(reader.pending.get_nowait(), (0, bytes(CHUNK)))
+        self.assertEqual(reader.pending.get_nowait(), (1, tail))
+        self.assertTrue(reader.input_finished.is_set())
+
     def test_framing_gaps_keep_source_time(self):
         data=b'\0\0'*RATE
         stream=io.BytesIO(frame(1,data)+frame(3,data))

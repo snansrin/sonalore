@@ -2,6 +2,7 @@
 import math
 import queue
 import threading
+from time import monotonic
 import tkinter as tk
 from tkinter import font, messagebox, ttk
 
@@ -28,6 +29,7 @@ class RecorderPanel:
         w = self.window
         self.events = queue.Queue()
         self.timer = self.session = self.saved = None
+        self.preview_deadline = None
         self.levels = []
         self.seconds = 0
         self.devices = []
@@ -175,6 +177,7 @@ class RecorderPanel:
             messagebox.showerror('Mikrofon', str(exc), parent=self.window)
             return
         self.app.recording_session = self.session
+        self.preview_deadline = None
         self.app.stop_player()
         self.saved = None
         self.levels.clear()
@@ -245,6 +248,17 @@ class RecorderPanel:
                 self.status.set('● Kayıt yapılıyor')
             self.timer = self.window.after(80, self.tick)
             return
+        preview = recording.preview
+        if self.live.get() and preview is not None and preview.process is not None:
+            if not preview.finished.is_set():
+                now = monotonic()
+                if self.preview_deadline is None:
+                    self.preview_deadline = now + 3
+                if now < self.preview_deadline:
+                    self.status.set('Önizlemenin son bölümü hazırlanıyor…')
+                    self.timer = self.window.after(80, self.tick)
+                    return
+            self.update_preview(preview)
         self.finish(recording)
 
     def finish(self, recording):

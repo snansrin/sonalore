@@ -85,6 +85,8 @@ class LivePreview:
         self.pending=queue.Queue(maxsize=2)
         self.events=queue.Queue(maxsize=64)
         self.closed=threading.Event()
+        self.input_finished=threading.Event()
+        self.finished=threading.Event()
         self.dropped=False
         self.process=None
         self.levels=deque(maxlen=METER_SECONDS*METER_HZ)
@@ -134,24 +136,34 @@ class LivePreview:
                 chunk.extend(data)
                 if len(chunk)>=CHUNK:
                     item=(index,bytes(chunk[:CHUNK])); del chunk[:CHUNK]; index+=1
-                    try: self.pending.put_nowait(item)
-                    except queue.Full:
-                        try: self.pending.get_nowait()
-                        except queue.Empty: pass
-                        try: self.pending.put_nowait(item)
-                        except queue.Full: pass
-                        if not self.dropped:
-                            self.dropped=True; self.emit(dict(kind='gap'))
+                    self.enqueue(item)
+            if len(chunk)>=RATE and not self.closed.is_set():
+                self.enqueue((index,bytes(chunk[:len(chunk)//2*2])))
         except (OSError,ValueError):
             if not self.closed.is_set(): self.emit(dict(kind='error'))
         finally:
+            self.input_finished.set()
             self.stream.close()
+
+    def enqueue(self, item):
+        try: self.pending.put_nowait(item)
+        except queue.Full:
+            try: self.pending.get_nowait()
+            except queue.Empty: pass
+            try: self.pending.put_nowait(item)
+            except queue.Full: pass
+            if not self.dropped:
+                self.dropped=True; self.emit(dict(kind='gap'))
 
     def send(self):
         try:
             while not self.closed.is_set() and self.process.poll() is None:
                 try: index,data=self.pending.get(timeout=.2)
-                except queue.Empty: continue
+                except queue.Empty:
+                    if self.input_finished.is_set() and self.pending.empty():
+                        self.process.stdin.close()
+                        return
+                    continue
                 self.process.stdin.write(frame(index,data)); self.process.stdin.flush()
         except (OSError,ValueError): pass
 
@@ -164,7 +176,9 @@ class LivePreview:
         except (OSError,ValueError): pass
         finally:
             self.process.stdout.close()
-            if not self.closed.is_set(): self.emit(dict(kind='error'))
+            if not self.closed.is_set() and not self.input_finished.is_set():
+                self.emit(dict(kind='error'))
+            self.finished.set()
 
     def close(self):
         self.closed.set()
