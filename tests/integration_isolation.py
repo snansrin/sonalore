@@ -1,7 +1,8 @@
 """Integration smoke with the pinned public SpeechBrain mixture; no user media."""
 import os
 import sys
-import wave
+import numpy as np
+from scipy.io import wavfile
 from pathlib import Path
 
 from huggingface_hub import hf_hub_download
@@ -11,9 +12,15 @@ from sonalore.isolation import MODEL,REVISION,RATE,ready,load_model,model_output
 def main(home):
     assert ready(home), 'Preparation did not complete the model smoke test'
     sample=Path(hf_hub_download(MODEL,'test_mixture16k.wav',revision=REVISION,token=False))
-    with wave.open(str(sample),'rb') as stream:
-        assert (stream.getframerate(),stream.getsampwidth(),stream.getnchannels())==(RATE,2,1)
-        pcm=stream.readframes(RATE*2)
+    rate, signal=wavfile.read(str(sample))
+    assert rate==RATE and signal.ndim==1 and len(signal)>=RATE*2
+    signal=signal[:RATE*2]
+    if np.issubdtype(signal.dtype,np.floating):
+        assert np.isfinite(signal).all()
+        pcm=np.clip(np.rint(signal*32767),-32768,32767).astype('<i2').tobytes()
+    else:
+        assert signal.dtype==np.int16
+        pcm=signal.astype('<i2').tobytes()
     assert len(pcm)==RATE*4
     os.environ['HF_HUB_OFFLINE']='1'
     model=load_model(home)
