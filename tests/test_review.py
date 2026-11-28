@@ -161,9 +161,11 @@ class ReviewTests(unittest.TestCase):
                 save(folder/'transcript.json',data)
                 app.selected=folder; edit=app.timeline(); root.update()
                 self.assertEqual(edit.current,'S1')
+                self.assertEqual(edit.waveform.interval,(0,1))
                 edit.text.delete('1.0','end'); edit.text.insert('1.0','Atlas')
                 edit.table.selection_set('S2'); edit.select()
                 self.assertEqual(edit.pending,{'S1':'Atlas'})
+                self.assertEqual(edit.waveform.interval,(1,2))
                 edit.low.set(True); edit.refresh(); root.update()
                 self.assertEqual(edit.table.get_children(),('S1',))
                 with patch.object(app,'spawn') as spawn:
