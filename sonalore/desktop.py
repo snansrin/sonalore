@@ -34,7 +34,7 @@ from .isolation import environment as isolation_python,ready as isolation_ready,
 from .memory_window import open_memory
 from .record_window import open_recorder
 from .workspace import read_vocabulary_profiles, read_workspace, save_vocabulary_profile, valid_paths, write_workspace, SETTING_NAMES
-from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, verify_playback_source
+from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, tasks_csv, verify_playback_source
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
 
@@ -273,7 +273,8 @@ class Studio:
         self.more_menu.add_command(label='İki sesi ayır (deneysel)',command=self.open_isolation)
         export_menu = tk.Menu(self.more_menu, tearoff=False)
         for label, filename in [('HTML raporu', 'report.html'), ('Metin', 'transcript.txt'),
-                                ('SRT altyazı', 'transcript.srt'), ('VTT altyazı', 'transcript.vtt')]:
+                                ('SRT altyazı', 'transcript.srt'), ('VTT altyazı', 'transcript.vtt'),
+                                ('Görev ve proje CSV', 'gorevler.csv')]:
             export_menu.add_command(label=label, command=lambda name=filename: self.export_report(name))
         self.more_menu.add_cascade(label='Dışa aktar', menu=export_menu)
         self.more_button.configure(menu=self.more_menu); self.more_button.grid(row=0,column=2,padx=(4,0))
@@ -961,7 +962,8 @@ class Studio:
         if not self.selected or self.job:
             return
         source = self.selected/filename
-        if not source.is_file():
+        is_tasks = filename == 'gorevler.csv'
+        if not (self.selected/'notes.json' if is_tasks else source).is_file():
             messagebox.showinfo('Dışa aktar', 'Bu çıktı seçili raporda bulunmuyor.', parent=self.root)
             return
         suffix = source.suffix
@@ -973,8 +975,11 @@ class Studio:
         if not result:
             return
         try:
-            write(Path(result), source.read_text(encoding='utf-8'))
-        except (OSError, ValueError) as error:
+            content = tasks_csv(self.selected) if is_tasks else source.read_text(encoding='utf-8')
+            if is_tasks:
+                content = content.replace('\r\n', '\n')
+            write(Path(result), content)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
             messagebox.showerror('Dışa aktar', str(error), parent=self.root)
             return
         self.status.set(f'{suffix[1:].upper()} dışa aktarıldı')

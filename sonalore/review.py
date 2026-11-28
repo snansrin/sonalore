@@ -1,4 +1,6 @@
 """Private review helpers: playback, task state, evidence retrieval and hardware advice."""
+import csv
+import io
 import re
 import math
 import shutil
@@ -98,6 +100,28 @@ def set_task(directory, note, state):
         raise ValueError('Geçersiz görev durumu.')
     states = task_states(directory); states[task_id(note)] = state
     save(directory/'task-status.json', states)
+
+
+def tasks_csv(directory):
+    sections = load(directory/'notes.json')['sections']
+    states = task_states(directory)
+    output = io.StringIO(newline='')
+    writer = csv.writer(output)
+    writer.writerow(('Tür', 'Metin', 'Sorumlu', 'Tarih', 'Durum', 'Kaynak bölümleri'))
+
+    def cell(value):
+        text = str(value) if value is not None else ''
+        if text.startswith(('\t', '\r', '\n')) or text.lstrip().startswith(('=', '+', '-', '@', '＝', '＋', '－', '＠')):
+            return "'" + text
+        return text
+
+    for category, label in (('actions', 'Görev'), ('projects', 'Proje')):
+        for note in sections.get(category, []):
+            refs = ', '.join(note.get('refs', ()))
+            row = (label, note['text'], note.get('owner'), note.get('due'),
+                   states.get(task_id(note), 'Açık'), refs)
+            writer.writerow(map(cell, row))
+    return '\ufeff' + output.getvalue()
 
 
 def recommended_model():

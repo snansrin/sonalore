@@ -1,3 +1,5 @@
+import csv
+import io
 import tempfile
 import unittest
 import wave
@@ -9,11 +11,25 @@ from sonalore.speakers import samples, relabel, labeled
 from sonalore.summary import Analyst
 from sonalore.review import (
     bookmark_for, bookmarks, citation_sources, evidence_search, set_bookmark,
-    set_task, task_states, task_id, playback_command,
+    set_task, task_states, task_id, tasks_csv, playback_command,
 )
 from sonalore.cli import main
 
 class ReviewTests(unittest.TestCase):
+    def test_tasks_csv_preserves_status_and_neutralizes_formula_cells(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            task = dict(text='  =1+1', owner='Ayşe, Deniz', due='2026-12-01', refs=['S00001'])
+            project = dict(text='Göksu', refs=['S00002'])
+            save(directory/'notes.json', dict(sections=dict(actions=[task], projects=[project])))
+            set_task(directory, task, 'Tamamlandı')
+            exported = tasks_csv(directory)
+            self.assertTrue(exported.startswith('\ufeff'))
+            rows = list(csv.reader(io.StringIO(exported[1:])))
+            self.assertEqual(rows[1], ['Görev', "'  =1+1", 'Ayşe, Deniz', '2026-12-01',
+                                       'Tamamlandı', 'S00001'])
+            self.assertEqual(rows[2], ['Proje', 'Göksu', '', '', 'Açık', 'S00002'])
+
     def test_bookmark_survives_text_edits_and_rejects_different_timestamps(self):
         with tempfile.TemporaryDirectory() as d:
             directory = Path(d)
