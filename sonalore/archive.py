@@ -61,7 +61,10 @@ def move_to_trash(home, directory):
     trash.mkdir(exist_ok=True)
     slot = Path(tempfile.mkdtemp(prefix='report-', dir=trash))
     try:
-        return directory.rename(slot/directory.name)
+        target=directory.rename(slot/directory.name)
+        # The semantic cache is disposable; remove it as soon as a source is trashed.
+        with suppress(OSError): (home/'memory-vectors.json').unlink(missing_ok=True)
+        return target
     except OSError:
         with suppress(OSError):
             slot.rmdir()
