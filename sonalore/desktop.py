@@ -17,6 +17,7 @@ from .core import MEDIA, package, load, save
 from .report import stamp
 from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, configure, create_root
 from .privacy import private_home, local_model_name
+from .runtime import cpu_retry, native_crash, failure_details
 from .review import playback_command, evidence_search, task_id, task_states, set_task, recommended_model
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
@@ -54,6 +55,9 @@ class Studio:
         self.status = tk.StringVar(value='Hazır · kayıt ekleyin'); self.filter = tk.StringVar(); self.find = tk.StringVar()
         self.family = configure(root)
         root.title('SonaLore Studio')
+        if sys.platform == 'win32':
+            try: root.iconbitmap(str(Path(__file__).resolve().parents[1] / 'SonaLore.ico'))
+            except tk.TclError: pass
         # Geometry uses device pixels; keep the window within the current display.
         scale = max(1.0, root.winfo_fpixels('1i') / 96)
         width = min(round(1160 * scale), int(root.winfo_screenwidth() * .93))
@@ -394,8 +398,9 @@ class Studio:
         self.spawn(command(self.paths,self.model.get(),self.language.get(),self.device.get(),self.llm.get(),self.diarize.get(),self.tracks.get(),self.offline.get(),self.quality.get(),self.vocabulary.get()), cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
+        self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False
         self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind=='analysis' else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
-        env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel)
+        env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
         if self.token.get(): env['HF_TOKEN'] = self.token.get()
         def worker():
             try:
@@ -418,6 +423,8 @@ class Studio:
                     if pct=='?': self.bar.configure(mode='indeterminate'); self.bar.start(12)
                     else: self.bar.stop(); self.bar.configure(mode='determinate',value=float(pct))
                 else:
+                    self.job_lines.append(value); self.job_lines = self.job_lines[-100:]
+                    if value.startswith('CUDA:'): self.gpu_failed = True
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
                 self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
@@ -425,12 +432,25 @@ class Studio:
                     i=self.reports.index(self.review_target) if self.kind=='review' and self.review_target in self.reports else 0
                     self.archive.selection_set(i); self.show_report()
                 elif value!=0: self.tabs.select(len(self.views)-1)
+                if value not in (0, 130): self.show_failure(value)
                 if self.kind=='question':
                     try:
                         if value==0:
                             result=load(self.answer_path); self.show_answer(result['rows'],result['answer'])
                     finally: self.question_temp.cleanup()
         self.poll_id = self.root.after(100,self.poll)
+    def show_failure(self, code):
+        detail = failure_details(self.job_lines, code)
+        retry = cpu_retry(self.job_args) if self.kind == 'analysis' else None
+        self.status.set('Hata · ' + detail.splitlines()[0][:140])
+        if retry and (self.gpu_failed or native_crash(code)):
+            self.status.set('GPU işlemi başarısız · CPU ile tekrar denenebilir')
+            if messagebox.askyesno('GPU analizi tamamlanamadı', detail + '\n\nAynı dosyalar ve model ile CPU (int8) üzerinden tekrar denensin mi? CPU daha yavaş olabilir. Mevcut raporlar silinmez.', parent=self.root):
+                self.device.set('cpu')
+                self.spawn(retry, self.job_cwd, 'analysis')
+        else:
+            messagebox.showerror('İşlem tamamlanamadı', detail + ('\n\nCUDA seçili. GPU uyumsuzluğundan şüpheleniyorsanız CPU seçip yeniden deneyebilirsiniz.' if retry else '') + '\n\nAyrıntılar İşlem günlüğü sekmesinde.', parent=self.root)
+
     def stop_poll(self, event):
         if event.widget is self.root and self.poll_id:
             self.root.after_cancel(self.poll_id)
@@ -445,4 +465,6 @@ def main():
     root = create_root()
     try: Studio(root, private_home())
     except (OSError, ValueError) as exc: messagebox.showerror('SonaLore',str(exc)); root.destroy(); return 1
+    if os.environ.get("SONALORE_WINDOWED") == "1":
+        print("@desktop-ready", flush=True)
     root.mainloop(); return 0

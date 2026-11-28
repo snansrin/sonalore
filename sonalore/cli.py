@@ -10,6 +10,7 @@ from .core import Engine, cached, digest, discover, key, load, normalize, packag
 from .summary import Analyst, merge
 from .report import render, transcript, stamp
 from .progress import stage
+from .runtime import cuda_problem, CUDAUnavailable
 from .speakers import samples, relabel, labeled
 from .review import evidence_search
 from .privacy import configure, data_home, private_home, local_model_name
@@ -109,6 +110,8 @@ def run(a, analyst):
         except Exception as exc:
             errors += 1
             print(f'HATA {source}: {exc}', file=sys.stderr)
+            if a.device == 'cuda' and (isinstance(exc, CUDAUnavailable) or cuda_problem(exc)):
+                print('CUDA: GPU çalıştırılamadı. CPU (int8) ile tekrar deneyebilir veya NVIDIA CUDA/cuDNN uyumunu kontrol edebilirsiniz.', file=sys.stderr)
     stage("İşlem tamamlanıyor")
     if len(batch) > 1:
         batch_report(a, batch, analyst)

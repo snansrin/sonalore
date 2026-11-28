@@ -1,0 +1,83 @@
+import os
+import subprocess
+import sys
+import time
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from sonalore.runtime import check_cuda, CUDAUnavailable, cuda_problem, cpu_retry, native_crash, failure_details
+from sonalore.desktop import command
+from scripts.windows_start import console_python, launch_command
+
+
+class RuntimeTests(unittest.TestCase):
+    def test_cuda_preflight(self):
+        fake = SimpleNamespace(get_cuda_device_count=lambda: 0)
+        with patch.dict(sys.modules, {'ctranslate2': fake}):
+            with self.assertRaises(CUDAUnavailable): check_cuda('float16')
+        fake = SimpleNamespace(get_cuda_device_count=lambda: 1, get_supported_compute_types=lambda _: {'float32', 'float16'})
+        with patch.dict(sys.modules, {'ctranslate2': fake}):
+            check_cuda('float16')
+            with self.assertRaises(CUDAUnavailable): check_cuda('int8')
+        self.assertTrue(cuda_problem('Library cublas64_12.dll is not found'))
+        self.assertFalse(cuda_problem('Model file not found'))
+        self.assertTrue(native_crash(-1073741819))
+        self.assertFalse(native_crash(1))
+
+    def test_retry_preserves_settings(self):
+        args = command([Path('kayıt #1 (1).m4a')], 'large-v3-turbo', 'tr', 'cuda', 'qwen2.5:3b', True, True, False, 'precision', 'Atlas')
+        retry = cpu_retry(args)
+        self.assertEqual(retry, command([Path('kayıt #1 (1).m4a')], 'large-v3-turbo', 'tr', 'cpu', 'qwen2.5:3b', True, True, False, 'precision', 'Atlas'))
+        self.assertIsNone(cpu_retry(retry))
+        self.assertEqual(args[args.index('--device')+1], 'cuda')
+        self.assertIn('DLL', failure_details(['HATA DLL\n','noise'], 1))
+        self.assertIn('1', failure_details([], 1))
+
+    def test_windowed_command(self):
+        p = Path('some folder') / 'pythonw.exe'
+        self.assertEqual(console_python(p), p.with_name('python.exe'))
+        self.assertEqual(launch_command(Path('repo path'), p), [str(p.with_name('python.exe')), '-u', str(Path('repo path/scripts/launch.py')), 'desktop'])
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows shortcut only')
+    def test_windows_shortcut(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as d:
+            dest = Path(d)
+            subprocess.run(['cscript.exe', '//nologo', str(root/'SonaLore.vbs'), '--shortcut-only', str(dest)], check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+            link = dest/'SonaLore Studio.lnk'
+            self.assertTrue(link.is_file())
+            env = dict(os.environ, SONALORE_TEST_LINK=str(link))
+            r = subprocess.run(['powershell.exe', '-NoProfile', '-Command', '$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:SONALORE_TEST_LINK); $s.TargetPath; $s.Arguments; $s.IconLocation'], env=env, capture_output=True, text=True, errors='replace', timeout=20, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertIn('wscript.exe', r.stdout.lower())
+            self.assertIn('SonaLore.vbs', r.stdout)
+            self.assertIn('SonaLore.ico', r.stdout)
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_gui_failure_and_retry(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d); root = create_root()
+            try:
+                app = Studio(root, home); root.update()
+                args = command([home/'record.wav'], 'small', 'tr', 'cuda')
+                app.job_args, app.job_cwd, app.kind = args, home, 'analysis'
+                app.job_lines, app.gpu_failed = ['HATA CUDA DLL missing', 'CUDA: GPU error'], True
+                with patch('sonalore.desktop.messagebox.askyesno', return_value=True), patch.object(app, 'spawn') as spawn:
+                    app.show_failure(1)
+                    spawn.assert_called_once_with(cpu_retry(args), home, 'analysis')
+                    self.assertEqual(app.device.get(), 'cpu')
+                app.gpu_failed = False; app.job_lines = ['HATA model missing']
+                with patch('sonalore.desktop.messagebox.showerror') as error, patch.object(app,'spawn') as spawn:
+                    app.show_failure(1); error.assert_called_once(); spawn.assert_not_called()
+                with patch('sonalore.desktop.messagebox.showerror') as error:
+                    app.spawn([sys.executable, '-c', 'import sys; print("HATA test failure"); sys.exit(1)'], home, 'analysis')
+                    deadline = time.monotonic()+15
+                    while app.job and time.monotonic()<deadline:
+                        root.update(); time.sleep(.02)
+                    self.assertIsNone(app.job); error.assert_called_once()
+                    self.assertIn('test failure', app.status.get())
+                    self.assertEqual(app.tabs.index('current'), 3)
+            finally: root.destroy()
