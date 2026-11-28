@@ -10,6 +10,7 @@ LANGUAGES = {
 QUALITIES = {'Hızlı': 'fast', 'Standart': 'standard', 'Hassas': 'precision'}
 
 GUIDE = (
+    ('Bağlama duyarlı çeviri', 'Tek kayıt seç, Diğer işlemler → Kaydı çevir. Hedef dili, konuyu ve özel terimleri gir. Dil çifti sözlüğü cihazda saklanır. Yerel Ollama modeli her kaynak satırını yakın konuşma bağlamıyla çevirir. Orijinal korunur; ayrı iki sütunlu raporda terim ve sayı uyarıları görülür. Bu ilk sürüm gerçek çeviri kalite ölçümü gerektirir.'),
     ('Otomatik konuşmacı modeli', 'Ayarlar → Konuşmacı kurulumu. İlk kurulum Pyannote/PyTorch ve Community-1 modelini hazırlar. Erişim koşullarını bir defa kabul et; okuma anahtarı yalnızca oturumda kullanılır. Model dosyaları yereldeyse çevrimdışı kullanım ve sonraki açılışlar için yeni anahtar gerekmez. Konuşmacı modeli CPU üzerinde çalışır. Konuşmacı etiketleri anonimdir; isimleri kullanıcı belirler.'),
     ('Bilgi hafızası', 'Ana ekrandan Bilgi hafızası aç. Geçmiş tekli raporların güncel transkriptlerinde terim ara; kaynak seçip ilgili kayıt ve zamanı aç. Çöpe taşınan kayıtlar dahil edilmez. Bu ilk sürüm kelime eşleşmesi yapar; anlamsal arama ve AI cevabı değildir.'),
     ('Toplantı kaydı', 'Windows ortamında Toplantı kaydı aç, mikrofonu seç ve katılımcıları bilgilendirdikten sonra Kaydı başlat. Kaydı bitir ile tamamlanan FLAC dosyası yerelde saklanıp analiz kuyruğuna eklenir. Sistem sesi ve çevrimiçi toplantıdaki uzak katılımcı sesi ayrıca yakalanmaz. Mikrofon izni ve FFmpeg DirectShow gerekir.'),
