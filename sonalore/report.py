@@ -61,7 +61,7 @@ def render(directory, title, rows, notes, mode, overview):
             people = speaker_badges(source[i]['speaker'] for i in n['refs'] if i in source)
             cards.append(f'<article><h3>{esc(n["title"])}</h3><p>{esc(n["text"])}</p>{meta}<div>{people}</div><footer>{refs}</footer></article>')
         sections.append(f'<section id="section-{f}"><div class="sectionhead"><h2>{LABELS[f]}</h2><span>{len(cards)} not</span></div><div class="cards">{"".join(cards) or "<p class=empty>Belirlenmedi.</p>"}</div></section>')
-    transcript_rows = ''.join(f'<article class="utterance" id="{esc(r["id"],quote=True)}"><div class="meta">{esc(r["id"])} · {stamp(r["start"])} {speaker_badges([r["speaker"]])} {"<span class=review>Dinleyerek kontrol edin</span>" if isinstance(r.get("confidence"),(int,float)) and r["confidence"]<.65 else ""}</div><p>{esc(r["text"])}</p></article>' for r in rows)
+    transcript_rows = ''.join(f'<article class="utterance" id="{esc(r["id"],quote=True)}"><div class="meta">{esc(r["id"])} · {stamp(r["start"])} {speaker_badges([r["speaker"]])} {"<span class=review>Düzeltilmiş</span>" if r.get("edited") else "<span class=review>Dinleyerek kontrol edin</span>" if isinstance(r.get("confidence"),(int,float)) and r["confidence"]<.65 else ""}</div><p>{esc(r["text"])}</p></article>' for r in rows)
     duration = max((r['end'] for r in rows), default=0)
     metrics = ''.join(f'<a class="metric" href="#section-{f}"><strong>{len(notes[f])}</strong><span>{LABELS[f]}</span></a>' for f in ('topics','projects','decisions','actions'))
     nav = ''.join(f'<a href="#section-{f}">{LABELS[f]}</a>' for f in FIELDS)

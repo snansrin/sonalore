@@ -12,6 +12,7 @@ from .report import render, transcript, stamp
 from .progress import stage
 from .runtime import cuda_problem, CUDAUnavailable
 from .speakers import samples, relabel, labeled
+from .corrections import revise, preserve_corrections
 from .review import evidence_search
 from .privacy import configure, data_home, private_home, local_model_name
 
@@ -29,9 +30,11 @@ def parser():
     notes.add_argument('transcript', type=Path)
     rename = sub.add_parser('rename-speakers', help='Konuşmacı adlarıyla raporu yeniden üret')
     rename.add_argument('directory', type=Path); rename.add_argument('names', type=Path)
+    edit = sub.add_parser('edit-transcript', help='Kaynak kimliklerini koruyarak metni düzelt ve raporu yenile')
+    edit.add_argument('directory', type=Path); edit.add_argument('changes', type=Path)
     ask = sub.add_parser('ask-recording', help='Yerel kanıtlarla kayıt hakkında soru sor')
     ask.add_argument('transcript', type=Path); ask.add_argument('question', type=Path); ask.add_argument('answer', type=Path)
-    for s in [run, notes, rename, ask]:
+    for s in [run, notes, rename, edit, ask]:
         s.add_argument('--out', type=Path, default=data_home() / 'reports'); s.add_argument('--cache', type=Path, default=data_home() / 'cache')
         s.add_argument('--llm', help='Ollama model adı; verilmezse sıfır LLM token ile alıntı modu')
         s.add_argument('--report-language', default='Turkish'); s.add_argument('--chunk-bytes', type=int, default=10000)
@@ -46,11 +49,12 @@ def parser():
 
 def report(a, directory, name, data, analyst):
     rows = [dict(r, id=f'S{i:05d}') for i,r in enumerate(data['rows'], 1)]
-    data = dict(data, rows=rows)
-    save(directory/'transcript.json', data)
-    transcript(directory, rows)
+    data = preserve_corrections(directory, dict(data, rows=rows))
+    rows = data['rows']
     stage("Özet hazırlanıyor")
     notes, mode = analyst.summarize(rows)
+    save(directory/'transcript.json', data)
+    transcript(directory, rows)
     stage("Rapor yazılıyor")
     render(directory, name, rows, notes, mode, analyst.overview(notes))
     print(f'OK: {directory / "report.html"}')
@@ -173,7 +177,7 @@ def main(argv=None):
     try:
         if getattr(a, 'llm', None):
             local_model_name(a.llm)
-        if a.command in ('run', 'notes', 'rename-speakers', 'ask-recording') and (a.out == data_home() / 'reports' or a.cache == data_home() / 'cache'):
+        if a.command in ('run', 'notes', 'rename-speakers', 'edit-transcript', 'ask-recording') and (a.out == data_home() / 'reports' or a.cache == data_home() / 'cache'):
             private_home()
         if a.command == 'doctor':
             return doctor(a)
@@ -199,8 +203,11 @@ def main(argv=None):
             rows = evidence_search(load(a.transcript)['rows'], question)
             save(a.answer, dict(question=question, rows=rows, answer=analyst.answer(question, rows)))
             status = 0
-        elif a.command == 'rename-speakers':
-            relabel(a.directory, load(a.names), analyst)
+        elif a.command in ('rename-speakers', 'edit-transcript'):
+            if a.command == 'rename-speakers':
+                relabel(a.directory, load(a.names), analyst)
+            else:
+                revise(a.directory, load(a.changes), analyst)
             # Refresh existing batch reports built from this exact recording folder.
             for sources_path in a.directory.parent.glob('batch-*/sources.json'):
                 sources = load(sources_path)

@@ -19,6 +19,7 @@ from .ui_theme import INK, PAPER, WHITE, MUTED, ACCENT as TEAL, LINE, SELECT, co
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
+from .transcript_editor import TranscriptEditor
 from .review import playback_command, evidence_search, task_id, task_states, set_task, recommended_model
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
@@ -124,7 +125,7 @@ class Studio:
         self.title = tk.StringVar(value='Kayıt ayrıntıları'); tk.Label(top, textvariable=self.title, bg=PAPER, fg=INK, font=(self.family, 13, 'bold'), anchor='w').pack(side='left', fill='x', expand=True)
         self.button(top, 'HTML raporu', self.open_report, light=True).pack(side='right'); self.button(top, 'Klasör', self.open_folder, light=True).pack(side='right', padx=4)
         review = tk.Frame(body,bg=PAPER); review.pack(fill='x',pady=(5,0))
-        for text, fn in [('Konuşmacılar',self.speaker_dialog),('Dinle / zaman çizelgesi',self.timeline),('Görevler',self.tasks),('Kayda sor',self.ask_recording)]:
+        for text, fn in [('Konuşmacılar',self.speaker_dialog),('Dinle / düzelt',self.timeline),('Görevler',self.tasks),('Kayda sor',self.ask_recording)]:
             self.button(review,text,fn).pack(side='left',padx=(0,4))
         search = tk.Frame(body, bg=PAPER); search.pack(fill='x', pady=(6, 8)); self.search_entry = ttk.Entry(search, textvariable=self.find); self.search_entry.pack(side='left', fill='x', expand=True); self.search_entry.bind('<Return>', lambda _: self.search_text()); self.button(search, 'Bul', self.search_text).pack(side='right', padx=(5,0)); self.button(search, 'Metni kopyala', self.copy_text).pack(side='right', padx=(5,0))
         self.tabs = ttk.Notebook(body); self.tabs.pack(fill='both', expand=True)
@@ -308,30 +309,16 @@ class Studio:
             label=r['speaker']; colors.setdefault(label,len(colors)%len(palette)); tag=f'speaker-color-{colors[label]}'
             w.tag_configure(tag,foreground=palette[colors[label]],font=(self.family,11,'bold'))
             w.insert('end',f'{stamp(r["start"])[:8]}  {label}\n',tag)
-            if isinstance(r.get('confidence'),(int,float)) and r['confidence']<.65: w.insert('end','[Dinleyerek kontrol edin] ')
+            if r.get('edited'): w.insert('end','[Düzeltilmiş] ')
+            elif isinstance(r.get('confidence'),(int,float)) and r['confidence']<.65: w.insert('end','[Dinleyerek kontrol edin] ')
             w.insert('end',r['text']+'\n\n')
         w.configure(state='disabled')
 
     def timeline(self):
+        if self.job: return
         data=self.selected_data()
         if data is None: return
-        source=data.get('source'); rows=data['rows']
-        if not source or not Path(source).is_file(): messagebox.showinfo('Ses oynatıcı','Orijinal kayıt taşınmış veya bulunamıyor.'); return
-        window=tk.Toplevel(self.root); window.title('Konuşma zaman çizelgesi'); window.geometry('860x580'); window.transient(self.root)
-        ttk.Label(window,text='Konuşma zaman çizelgesi',font=(self.family,16,'bold')).pack(anchor='w',padx=18,pady=12)
-        ttk.Label(window,text='Bir konuşmayı seçip oynatın; çift tıklama ilgili bölümü çalar.').pack(anchor='w',padx=18)
-        frame=ttk.Frame(window); frame.pack(fill='both',expand=True,padx=18,pady=12)
-        table=ttk.Treeview(frame,columns=('time','speaker','text'),show='headings',selectmode='browse'); scroll=ttk.Scrollbar(frame,command=table.yview); table.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); table.pack(fill='both',expand=True)
-        for col,label,width in [('time','Zaman',95),('speaker','Konuşmacı',140),('text','Konuşma',520)]: table.heading(col,text=label); table.column(col,width=width,stretch=col=='text')
-        for i,r in enumerate(rows): table.insert('', 'end',iid=str(i),values=(stamp(r['start'])[:8],r['speaker'],r['text']))
-        def segment(_=None):
-            sel=table.selection()
-            if sel:
-                r=rows[int(sel[0])]; self.play(source,r['start'],max(.1,r['end']-r['start']))
-        table.bind('<Double-1>',segment)
-        footer=ttk.Frame(window); footer.pack(fill='x',padx=18,pady=12)
-        ttk.Button(footer,text='Tüm kaydı oynat',command=lambda:self.play(source)).pack(side='left'); ttk.Button(footer,text='Seçili bölümü oynat',command=segment).pack(side='left',padx=6); ttk.Button(footer,text='Durdur',command=self.stop_player).pack(side='right')
-        window.protocol('WM_DELETE_WINDOW',lambda:(self.stop_player(),window.destroy()))
+        return TranscriptEditor(self,data)
 
     def tasks(self):
         if not self.selected: return
