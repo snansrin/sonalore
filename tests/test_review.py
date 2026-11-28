@@ -54,3 +54,54 @@ class ReviewTests(unittest.TestCase):
             p=Path(d); save(p/'t.json',dict(rows=[dict(id='S1',speaker='A',start=0,end=1,text='Atlas')])); (p/'q.txt').write_text('Atlas',encoding='utf-8')
             self.assertEqual(main(['ask-recording',str(p/'t.json'),str(p/'q.txt'),str(p/'a.json'),'--out',str(p/'out'),'--cache',str(p/'cache')]),0)
             self.assertEqual(load(p/'a.json')['rows'][0]['id'],'S1')
+
+    def test_transcript_correction_roundtrip(self):
+        from sonalore.corrections import corrected, preserve_corrections, revise
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)
+            raw=dict(rows=[dict(id='S1',speaker='Ayşe',speaker_id='A',start=1,end=3,text='Atlaş projesi',confidence=.4)], words=[{'text':'Atlaş'}])
+            save(p/'transcript.json',raw)
+            save(p/'task-status.json',{'old':'Tamamlandı'})
+            analyst=Analyst(SimpleNamespace(llm=None,report_language='Turkish'),p/'cache')
+            with patch.object(analyst,'summarize',side_effect=ValueError('model error')):
+                with self.assertRaises(ValueError): revise(p,{'S1':'Atlas projesi'},analyst)
+            self.assertEqual(load(p/'transcript.json'),raw)
+            result=revise(p,{'S1':'Atlas projesi'},analyst)
+            r=result['rows'][0]
+            self.assertEqual((r['id'],r['speaker'],r['start'],r['end']),('S1','Ayşe',1,3))
+            self.assertEqual(r['original_text'],'Atlaş projesi'); self.assertTrue(r['edited'])
+            self.assertEqual(result['words'],raw['words'])
+            self.assertIn('Atlas projesi',(p/'transcript.srt').read_text(encoding='utf-8'))
+            self.assertIn('Düzeltilmiş',(p/'report.html').read_text(encoding='utf-8'))
+            self.assertIn('Atlas projesi',(p/'summary.md').read_text(encoding='utf-8'))
+            self.assertEqual(load(p/'task-status.json'),{'old':'Tamamlandı'})
+            self.assertEqual(preserve_corrections(p,raw)['rows'][0]['text'],'Atlas projesi')
+            with self.assertRaises(ValueError): preserve_corrections(p,dict(rows=[dict(raw['rows'][0],start=2)]))
+            self.assertFalse(revise(p,{'S1':'Atlaş projesi'},analyst)['rows'][0]['edited'])
+            with self.assertRaises(ValueError): corrected(raw,{'S2':'wrong'})
+            with self.assertRaises(ValueError): corrected(raw,{'S1':' '})
+
+    @unittest.skipUnless(__import__('os').environ.get('DISPLAY') or __import__('os').name=='nt','desktop display needed')
+    def test_transcript_editor_gui(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d); root=create_root()
+            try:
+                app=Studio(root,p)
+                folder=p/'reports'/'record'; folder.mkdir(parents=True)
+                data=dict(rows=[dict(id='S1',speaker='Ayşe',start=0,end=1,text='Atlaş',confidence=.4),dict(id='S2',speaker='Deniz',start=1,end=2,text='Merhaba',confidence=.9)])
+                save(folder/'transcript.json',data)
+                app.selected=folder; edit=app.timeline(); root.update()
+                self.assertEqual(edit.current,'S1')
+                edit.text.delete('1.0','end'); edit.text.insert('1.0','Atlas')
+                edit.table.selection_set('S2'); edit.select()
+                self.assertEqual(edit.pending,{'S1':'Atlas'})
+                edit.low.set(True); edit.refresh(); root.update()
+                self.assertEqual(edit.table.get_children(),('S1',))
+                with patch.object(app,'spawn') as spawn:
+                    edit.apply()
+                    spawn.assert_called_once()
+                    self.assertIn('edit-transcript',spawn.call_args.args[0])
+                self.assertEqual(load(folder/'transcript-edits.pending.json'),{'S1':'Atlas'})
+            finally: root.destroy()
