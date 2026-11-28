@@ -10,6 +10,7 @@ LANGUAGES = {
 QUALITIES = {'Hızlı': 'fast', 'Standart': 'standard', 'Hassas': 'precision'}
 
 GUIDE = (
+    ('Çalışma alanı', 'Sol sütunda kayıtları içe aktar, toplantı kaydını aç veya arşivden kayıt seç. Raporun yanında Ara ya da Ctrl+F ile metin arayabilir ve kopyalayabilirsin.'),
     ('Terim profilleri', 'Ayarlar → Terim profilleri bölümünde projeye özel ad ve terim listesi kaydet. Analizde kullan ile seçili liste konuşma tanıma modeline ipucu olarak verilir.'),
     ('İşlem kuyruğu', 'Bir dosya hata verirse diğer kayıtlar işlenmeye devam eder. Hata etiketli öğeyi seçip Yeniden dene’ye bas. Analizi iptal edersen tamamlanmış rapor arşivde, bekleyen öğeler kuyrukta kalır.'),
     ('Bağlama duyarlı çeviri', 'Tek kayıt seç, Diğer işlemler → Kaydı çevir. Hedef dili, konuyu ve özel terimleri gir. Dil çifti sözlüğü cihazda saklanır. Yerel Ollama modeli her kaynak satırını yakın konuşma bağlamıyla çevirir. Orijinal korunur; ayrı iki sütunlu raporda terim ve sayı uyarıları görülür. Bu ilk sürüm gerçek çeviri kalite ölçümü gerektirir.'),

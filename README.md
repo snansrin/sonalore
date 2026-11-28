@@ -2,6 +2,12 @@
 
 Yerel ses ve video transkripsiyonu, masaüstünde kayıt inceleme ve çevrimdışı HTML raporları.
 
+## Studio 0.3.8
+
+- Çalışma alanı arşiv, analiz ve rapor olarak düzenlendi. Seçili raporda kayıt süresi ve konuşma bölümü sayısı başlıkta görünür. **Ara** veya **Ctrl+F** ile metin arama ve kopyalama alanı açılır.
+- Açık ve koyu tema aynı yerleşimi kullanır. Toplantı kaydı sırasında rapor ve arşiv erişilebilir.
+- Altın kuş tüyü ve dalga, masaüstü simgesinde koyu mavi zemin üzerinde görünür. [Tasarım planı ve akış diyagramı](TASARIM.md).
+
 ## Studio 0.3.7
 
 - Windows masaüstü simgesinin küçük boyutlarında altın tüy ve ses çizgisi daha belirgin. Açık lavanta arka planı ve şeffaf köşeler korunur.

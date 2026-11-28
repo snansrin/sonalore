@@ -6,12 +6,20 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from sonalore.desktop import command, report_index
+from sonalore.desktop import command, report_index, report_metadata
 from sonalore.progress import stage
 from sonalore.core import pcm_input
 import wave
 
 class DesktopTests(unittest.TestCase):
+    def test_report_header_uses_real_duration_and_batch_count(self):
+        rows = [dict(end=8),dict(end=11)]
+        self.assertEqual(report_metadata(dict(rows=rows,duration=80), {'mode':'ollama'}),
+                         '00:01:20 · 2 konuşma bölümü · Yerel özet')
+        self.assertEqual(report_metadata(dict(rows=rows), {}),
+                         '00:00:11 · 2 konuşma bölümü')
+        self.assertEqual(report_metadata(dict(rows=rows,sources=[{},{}]), {'mode':'extractive'}, True),
+                         '2 kayıt · 2 konuşma bölümü · Alıntı notları')
     def test_pcm_input(self):
         try:
             import numpy
@@ -222,8 +230,13 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(app.status.get(), 'Tamamlandı')
                 self.assertEqual(len(app.reports), 1)
                 self.assertIsNotNone(app.selected)
+                self.assertIn('konuşma bölümü', app.report_meta.get())
                 app.tabs.select(2); app.find.set('Atlas'); app.search_text(); root.update()
                 self.assertTrue(app.views['Transkript'].tag_ranges('match'))
+                self.assertFalse(app.report_search.winfo_ismapped())
+                app.show_report_search()
+                root.update()
+                self.assertTrue(app.report_search.winfo_ismapped())
                 app.copy_text(); self.assertIn('Atlas', root.clipboard_get())
                 original = app.selected
                 with patch('sonalore.desktop.simpledialog.askstring', return_value='Atlas ekip toplantısı'):
@@ -238,6 +251,7 @@ class DesktopTests(unittest.TestCase):
                 self.assertFalse(original.exists())
                 self.assertIsNone(app.selected)
                 app.trash_button.invoke()
+                self.assertEqual(app.report_meta.get(), '')
                 self.assertEqual(app.archive.get(0), 'Atlas ekip toplantısı')
                 app.archive.selection_set(0); app.show_report()
                 app.remove_button.invoke()

@@ -9,7 +9,7 @@ from .help_guide import LANGUAGES
 from .live_preview import METER_HZ, METER_SECONDS
 from .recorder import Recording, microphones
 from .report import stamp
-from .ui_theme import ACCENT, INK, LINE, MUTED, WHITE
+from .ui_theme import ACCENT, DARK, INK, LINE, MUTED, PAPER, WHITE
 
 
 def wave_geometry(width, height, levels):
@@ -90,14 +90,15 @@ class RecorderPanel:
 
     def button(self, parent, text, command, primary=False):
         # Use the same button treatment as the rest of the workspace.
-        parent.configure(bg='#17212b' if getattr(self.app, 'dark', False) else WHITE)
+        parent.configure(bg=DARK[WHITE] if getattr(self.app, 'dark', False) else WHITE)
         if hasattr(self.app, 'button'):
             return self.app.button(parent, text, command, primary=primary)
         return ttk.Button(parent, text=text, command=command)
 
     def draw(self, event=None):
         dark = getattr(self.app, 'dark', False)
-        surface, ink, muted, border = ('#17212b', '#eaf0f6', '#b8c5d2', '#455361') if dark else (WHITE, INK, MUTED, LINE)
+        colors = DARK if dark else {}
+        surface, ink, muted, border = (colors.get(color, color) for color in (WHITE, INK, MUTED, LINE))
         self.window.configure(background=surface)
         if self.embedded:
             self.window.configure(highlightbackground=border)
@@ -111,7 +112,7 @@ class RecorderPanel:
         self.level_label.configure(bg=surface, fg=muted)
         self.active_mic.configure(bg=surface, fg=ink)
         canvas = self.canvas
-        canvas.configure(bg='#101820' if dark else '#f5f6f8')
+        canvas.configure(bg=colors.get(PAPER,PAPER))
         canvas.delete('all')
         width, height = canvas.winfo_width(), canvas.winfo_height()
         plot_height = max(1, height-17)
