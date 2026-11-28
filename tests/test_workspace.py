@@ -1,0 +1,22 @@
+import tempfile
+import unittest
+from pathlib import Path
+from sonalore.core import save,load
+from sonalore.workspace import read_workspace,write_workspace
+
+
+class WorkspaceTests(unittest.TestCase):
+    def test_validation_and_no_credentials(self):
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d); path=home/'kayıt.wav'
+            write_workspace(home,[path,path,Path('relative.wav')],{'model':'small','llm':'example-cloud','motion':False,'token':'secret','unknown':'x'},True)
+            state=read_workspace(home)
+            self.assertEqual(state['paths'],[path])
+            self.assertEqual(state['settings'],{'model':'small','motion':False})
+            self.assertTrue(state['dark'])
+            self.assertNotIn('secret',str(load(home/'workspace.json')))
+            save(home/'workspace.json',{'paths':[None,7,'relative.wav',str(path)],'settings':{'quality':[], 'offline':'yes'}})
+            self.assertEqual(read_workspace(home)['settings'],{})
+            self.assertEqual(read_workspace(home)['paths'],[path])
+            (home/'workspace.json').write_text('{broken',encoding='utf-8')
+            self.assertEqual(read_workspace(home),dict(paths=[],settings={},dark=False))

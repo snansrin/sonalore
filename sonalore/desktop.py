@@ -22,6 +22,8 @@ from .runtime import cpu_retry, native_crash, failure_details
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
 from .transcript_editor import TranscriptEditor
 from .quality_dialog import quality_dialog
+from .interaction import hover_motion, system_motion_enabled
+from .workspace import read_workspace, write_workspace, SETTING_NAMES
 from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, recommended_model
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
@@ -48,12 +50,15 @@ class Studio:
         self.root, self.home = root, home
         self.paths, self.reports, self.events = [], [], queue.Queue()
         self.job = None
+        self.active_paths = ()
         self.player = None
         self.citations = {}
         self.batch_review = False
         self.dark = False
         self.in_trash = False
-        self.quality = tk.StringVar(value="Hassas"); self.vocabulary = tk.StringVar()
+        self.quality = tk.StringVar(value="Standart"); self.vocabulary = tk.StringVar()
+        self.motion = tk.BooleanVar(value=system_motion_enabled())
+        self.setting_hint = tk.StringVar(); self.queue_hint = tk.StringVar(value="Henüz kayıt eklenmedi")
         self.model = tk.StringVar(value='small'); self.language = tk.StringVar(value='TÜRKÇE (TR)'); self.device = tk.StringVar(value='cpu')
         self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(value=True); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
         self.cleanup = tk.BooleanVar()
@@ -104,15 +109,38 @@ class Studio:
         self.archive.bind('<Delete>', lambda _: self.remove_report())
         self.archive.bind('<F5>', lambda _: self.refresh())
         body = tk.Frame(root, bg=PAPER, padx=22, pady=18); body.pack(side='left', fill='both', expand=True)
-        tk.Label(body, text='Kayıtları analiz et', bg=PAPER, fg=INK, font=(self.family, 23, 'bold')).pack(anchor='w')
-        tk.Frame(body, bg=PAPER, height=8).pack(fill='x')
+        header = tk.Frame(body, bg=PAPER); header.pack(fill='x', pady=(0, 12))
+        tk.Label(header, text='STUDIO  /  ÇALIŞMA ALANI', bg=PAPER, fg=MUTED,
+                 font=(self.family, 9, 'bold')).pack(anchor='w')
+        tk.Label(header, text='Kayıtların, düzenli bilgiler.', bg=PAPER, fg=INK,
+                 font=(self.family, 24, 'bold')).pack(anchor='w')
+        tk.Label(header, text='Ses veya video ekle. SonaLore metni ve raporu hazırlasın.',
+                 bg=PAPER, fg=MUTED, font=(self.family, 11)).pack(anchor='w', pady=(2,0))
+        hero = tk.Frame(body, bg=WHITE, highlightthickness=1, highlightbackground=LINE, padx=15, pady=12)
+        hero.pack(fill='x', pady=(0, 8))
+        left = tk.Frame(hero,bg=WHITE); left.pack(side='left',fill='both',expand=True)
+        tk.Label(left,text='YENİ ANALİZ',bg=WHITE,fg=MUTED,font=(self.family,9,'bold')).pack(anchor='w')
+        tk.Label(left,textvariable=self.queue_hint,bg=WHITE,fg=INK,font=(self.family,15,'bold')).pack(anchor='w',pady=(4,0))
+        self.start_button = self.button(hero,'Dosya seç',self.primary_action,primary=True)
+        self.start_button.pack(side='right',padx=(8,0),ipady=4)
+        self.cancel_button = self.button(hero,'İptal',self.cancel,light=True)
+        self.cancel_button.configure(state='disabled')
         opts = tk.Frame(body, bg=PAPER); opts.pack(fill='x')
-        for i, (label, var, values) in enumerate([('Transkript modeli', self.model, ('tiny','base','small','medium','large-v3-turbo','large-v3')), ('Kayıt dili', self.language, tuple(LANGUAGES)), ('İşlemci', self.device, ('cpu','cuda'))]):
-            tk.Label(opts, text=label, bg=PAPER, fg=MUTED).grid(row=0, column=i, sticky='w', padx=(0, 12))
-            ttk.Combobox(opts, textvariable=var, values=values, state='readonly', width=15).grid(row=1, column=i, sticky='ew', padx=(0, 12), pady=(2, 8)); opts.columnconfigure(i, weight=1)
+        opts.columnconfigure(0,weight=1)
+        tk.Label(opts,textvariable=self.setting_hint,bg=PAPER,fg=MUTED,anchor='w',
+                 font=(self.family,10)).grid(row=0,column=0,sticky='ew',padx=(0,5))
+        for variable in (self.model,self.language,self.device,self.quality,self.llm):
+            variable.trace_add('write',lambda *_: self.update_setting_hint())
+        self.update_setting_hint()
         self.advanced = tk.Frame(opts, bg=PAPER)
         for i in range(3): self.advanced.columnconfigure(i, weight=1)
         advanced = self.advanced
+        for i, (label,var,values) in enumerate([('Transkript modeli',self.model,('tiny','base','small','medium','large-v3-turbo','large-v3')), ('Kayıt dili',self.language,tuple(LANGUAGES)), ('İşlemci',self.device,('cpu','cuda'))]):
+            tk.Label(advanced,text=label,bg=PAPER,fg=MUTED).grid(row=7,column=i,sticky='w',pady=(8,0))
+            ttk.Combobox(advanced,textvariable=var,values=values,state='readonly',width=12).grid(row=8,column=i,sticky='ew',padx=(0,6))
+        tk.Label(advanced,text='Transkript profili',bg=PAPER,fg=MUTED).grid(row=9,column=0,sticky='w',pady=(8,0))
+        ttk.Combobox(advanced,textvariable=self.quality,values=tuple(QUALITIES),state='readonly',width=12).grid(row=10,column=0,sticky='ew',padx=(0,6))
+        ttk.Checkbutton(advanced,text='Hafif arayüz animasyonları',variable=self.motion).grid(row=10,column=1,columnspan=2,sticky='w')
         tk.Label(advanced, text='Yerel Ollama modeli (boş = alıntı modu)', bg=PAPER, fg=MUTED).grid(row=0, column=0, columnspan=3, sticky='w')
         ttk.Entry(advanced, textvariable=self.llm).grid(row=1, column=0, columnspan=2, sticky='ew', padx=(0, 12), pady=(2, 8))
         self.button(advanced, 'Özet modeli hazırla', self.prepare_llm, light=True).grid(row=1, column=2, sticky='ew', pady=(2,8))
@@ -120,20 +148,15 @@ class Studio:
             ttk.Checkbutton(advanced, text=label, variable=var).grid(row=2, column=i, sticky='w')
         tk.Label(advanced, text='* Zaman aralıklarına göre, fiziksel ses izolasyonu değil.', bg=PAPER, fg=MUTED, font=(self.family, 9)).grid(row=3, column=0, columnspan=3, sticky='w')
         self.advanced_visible = False
-        self.advanced_button = self.button(opts, 'Gelişmiş ayarlar +', self.toggle_advanced)
-        self.advanced_button.grid(row=2, column=0, columnspan=2, sticky='w', pady=(0, 4))
-        self.help_button = self.button(opts, 'Yardım rehberi (F1)', self.show_help)
-        self.help_button.grid(row=2, column=2, sticky='e', pady=(0, 4))
+        self.advanced_button = self.button(opts, 'Ayarlar +', self.toggle_advanced)
+        self.advanced_button.grid(row=0, column=1, sticky='e', pady=(0, 4),padx=4)
+        self.help_button = self.button(opts, 'Yardım (F1)', self.show_help)
+        self.help_button.grid(row=0, column=2, sticky='e', pady=(0, 4))
         self.button(advanced, 'Konuşmacı kurulumu', self.setup).grid(row=4, column=0, sticky='w', pady=(4, 0))
         self.button(advanced, 'Donanım önerisi', self.recommend).grid(row=4, column=1, sticky='w')
         ttk.Checkbutton(advanced, text='Hafif ses temizleme', variable=self.cleanup).grid(row=4,column=2,sticky='w')
         tk.Label(advanced, text='Özel kelimeler / proje adları (isteğe bağlı)', bg=PAPER, fg=MUTED).grid(row=5,column=0,columnspan=3,sticky='w')
         ttk.Entry(advanced,textvariable=self.vocabulary).grid(row=6,column=0,columnspan=3,sticky='ew')
-        controls = tk.Frame(body, bg=PAPER); controls.pack(fill='x', pady=8)
-        self.start_button = self.button(controls, 'Analizi başlat', self.start, primary=True); self.start_button.pack(side='left')
-        self.cancel_button = self.button(controls, 'İptal iste', self.cancel, light=True); self.cancel_button.pack(side='left', padx=8); self.cancel_button.configure(state='disabled')
-        ttk.Combobox(controls, textvariable=self.quality, values=tuple(QUALITIES), state='readonly', width=10).pack(side='right')
-        tk.Label(controls, text='Transkript profili', bg=PAPER, fg=MUTED).pack(side='right', padx=(0, 7))
         tk.Label(body, textvariable=self.status, bg=PAPER, fg=TEAL, anchor='w', wraplength=740).pack(fill='x')
         self.bar = ttk.Progressbar(body, mode='determinate', maximum=100); self.bar.pack(fill='x', pady=(4, 12))
         top = tk.Frame(body, bg=PAPER); top.pack(fill='x')
@@ -141,11 +164,14 @@ class Studio:
         self.title = tk.StringVar(value='Kayıt ayrıntıları')
         tk.Label(top, textvariable=self.title, bg=PAPER, fg=INK, font=(self.family, 13, 'bold'),
                  anchor='w', width=1).grid(row=0, column=0, sticky='ew')
-        for i, (label, action) in enumerate([('Sesi durdur', self.stop_player), ('Klasör', self.open_folder),
-                                             ('HTML raporu', self.open_report), ('Kalite', self.show_quality)], 1):
-            self.button(top, label, action).grid(row=0, column=i, padx=(4, 0))
+        self.button(top,'Raporu aç',self.open_report).grid(row=0,column=1,padx=(4,0))
+        self.more_button = ttk.Menubutton(top,text='Diğer işlemler')
+        self.more_menu = tk.Menu(self.more_button,tearoff=False)
+        for label,action in [('Kalite ölçümü',self.show_quality),('Klasörü aç',self.open_folder),('Sesi durdur',self.stop_player),('Görevler',self.tasks)]:
+            self.more_menu.add_command(label=label,command=action)
+        self.more_button.configure(menu=self.more_menu); self.more_button.grid(row=0,column=2,padx=(4,0))
         review = tk.Frame(body,bg=PAPER); review.pack(fill='x',pady=(5,0))
-        for text, fn in [('Konuşmacılar',self.speaker_dialog),('Dinle / düzelt',self.timeline),('Görevler',self.tasks),('Kayda sor',self.ask_recording)]:
+        for text, fn in [('Dinle / düzelt',self.timeline),('Konuşmacılar',self.speaker_dialog),('Kayda sor',self.ask_recording)]:
             self.button(review,text,fn).pack(side='left',padx=(0,4))
         search = tk.Frame(body, bg=PAPER); search.pack(fill='x', pady=(6, 8)); self.search_entry = ttk.Entry(search, textvariable=self.find); self.search_entry.pack(side='left', fill='x', expand=True); self.search_entry.bind('<Return>', lambda _: self.search_text()); self.button(search, 'Bul', self.search_text).pack(side='right', padx=(5,0)); self.button(search, 'Metni kopyala', self.copy_text).pack(side='right', padx=(5,0))
         self.tabs = ttk.Notebook(body); self.tabs.pack(fill='both', expand=True)
@@ -159,20 +185,68 @@ class Studio:
             text.tag_bind('source-link', '<Leave>', lambda event: event.widget.configure(cursor='xterm'))
             text.tag_bind('source-link', '<Button-1>', self.click_citation)
         self.selected = None; self.refresh()
-        self.replace('Tek bakışta', '# İlk kaydınızı ekleyin\n\nSol taraftan bir ses veya video dosyası seçin. Birden fazla kaydı aynı anda işleyebilirsiniz.\n\nAnaliz tamamlandığında ana konular, projeler, kararlar, yapılacaklar ve kaynak metin burada görünecek.\n\nKayıtlarınız bu cihazda kalır.')
+        self.restore_workspace()
+        self.replace('Tek bakışta', '# İlk kaydınızı ekleyin\n\n1. Dosya veya klasör ekle.\n\n2. Analizi başlat.\n\n3. Özetini, konuşmacılarını ve kaynak metni incele.\n\nKayıtlarınız bu cihazda kalır. Ayarları yalnızca ihtiyaç duyduğunuzda açın.')
         self.poll_id = root.after(100, self.poll)
         root.bind("<Destroy>", self.stop_poll, add="+")
 
+    def restore_workspace(self):
+        state = read_workspace(self.home)
+        for name, value in state['settings'].items():
+            getattr(self,name).set(value)
+        for path in state['paths']:
+            self.paths.append(path); self.files.insert('end',path.name)
+        self.update_queue_hint()
+        if state.get('dark'): self.toggle_theme()
+
+    def save_workspace(self):
+        try:
+            write_workspace(self.home,self.paths,{name:getattr(self,name).get() for name in SETTING_NAMES},self.dark)
+            return True
+        except (OSError,ValueError) as exc:
+            self.status.set('Çalışma alanı kaydedilemedi: '+str(exc))
+            return False
+
+    def complete_queue(self):
+        if not self.active_paths: return
+        completed = set(self.active_paths)
+        self.paths[:] = [p for p in self.paths if p not in completed]
+        self.active_paths = ()
+        self.files.delete(0,'end')
+        for path in self.paths: self.files.insert('end',path.name)
+        self.update_queue_hint()
+        self.save_workspace()
+
+    def update_setting_hint(self):
+        language=self.language.get().split(' (')[0]
+        summary='Yerel AI' if self.llm.get().strip() else 'Alıntı notları'
+        self.setting_hint.set(f'{language}  ·  {self.quality.get()}  ·  {summary}')
+
+    def update_queue_hint(self):
+        count=len(self.paths)
+        self.queue_label.set(f'İşlem kuyruğu · {count}')
+        self.queue_hint.set(f'{count} öğe analize hazır' if count else 'Henüz kayıt eklenmedi')
+        if hasattr(self,'start_button'):
+            self.start_button.configure(text='Analizi başlat' if count else 'Dosya seç')
+
+    def primary_action(self):
+        if self.job: return
+        if self.paths: self.start()
+        else: self.add_files()
+
     def button(self, parent, text, fn, primary=False, light=False):
-        return tk.Button(parent, text=text, command=fn, bg=TEAL if primary else WHITE, fg=WHITE if primary else INK, activebackground='#17478f' if primary else SELECT, activeforeground=WHITE if primary else INK, disabledforeground=MUTED, relief='flat', highlightthickness=1, highlightbackground=TEAL if primary else LINE, highlightcolor=TEAL, padx=12, pady=6, cursor='hand2', font=(self.family, 10, 'bold'))
+        button = tk.Button(parent, text=text, command=fn, bg=TEAL if primary else WHITE, fg=WHITE if primary else INK, activebackground='#17478f' if primary else SELECT, activeforeground=WHITE if primary else INK, disabledforeground=MUTED, relief='flat', highlightthickness=1, highlightbackground=TEAL if primary else LINE, highlightcolor=TEAL, padx=12, pady=6, cursor='hand2', font=(self.family, 10, 'bold'))
+        button._sonalore_primary = primary
+        if primary: hover_motion(button,TEAL,'#17478f',lambda:self.motion.get())
+        return button
 
     def toggle_advanced(self):
         self.advanced_visible = not self.advanced_visible
         if self.advanced_visible:
-            self.advanced.grid(row=3, column=0, columnspan=3, sticky='ew')
+            self.advanced.grid(row=1, column=0, columnspan=3, sticky='ew',pady=(4,8))
         else:
             self.advanced.grid_remove()
-        self.advanced_button.configure(text='Gelişmiş ayarlar −' if self.advanced_visible else 'Gelişmiş ayarlar +')
+        self.advanced_button.configure(text='Ayarlar −' if self.advanced_visible else 'Ayarlar +')
 
     def show_help(self):
         existing = getattr(self, 'help_window', None)
@@ -205,14 +279,16 @@ class Studio:
         for p in paths:
             p = Path(p).resolve()
             if p not in self.paths: self.paths.append(p); self.files.insert('end', p.name)
-        self.queue_label.set(f'İşlem kuyruğu · {len(self.paths)}')
+        self.update_queue_hint()
+        self.save_workspace()
     def add_files(self): self.add(filedialog.askopenfilenames(filetypes=[('Ses ve video', ' '.join('*'+x for x in sorted(MEDIA))), ('Tüm dosyalar','*')]))
     def add_folder(self):
         p = filedialog.askdirectory()
         if p: self.add([p])
     def remove(self):
         for i in reversed(self.files.curselection()): self.files.delete(i); self.paths.pop(i)
-        self.queue_label.set(f'İşlem kuyruğu · {len(self.paths)}')
+        self.update_queue_hint()
+        self.save_workspace()
     def archive_path(self):
         selected = self.archive.curselection()
         return self.reports[selected[0]] if selected else None
@@ -584,8 +660,8 @@ class Studio:
             if not isinstance(w, ttk.Widget):
                 for attr in ('background','foreground','highlightbackground','selectbackground','selectforeground'):
                     try:
-                        old=w.cget(attr)
-                        if old in mapping and not (attr=='foreground' and isinstance(w,tk.Button) and w.cget('background')==TEAL): w.configure(**{attr:mapping[old]})
+                        old=str(w.cget(attr))
+                        if old in mapping and not (attr=='foreground' and isinstance(w,tk.Button) and getattr(w,'_sonalore_primary',False)): w.configure(**{attr:mapping[old]})
                     except tk.TclError: pass
             for child in w.winfo_children(): visit(child)
         visit(self.root)
@@ -637,13 +713,20 @@ class Studio:
         if tracks and (not self.diarize.get() or self.offline.get() or package('pyannote.audio') == 'not-installed'):
             messagebox.showinfo('Ayrı sesler', 'Ayrı sesler için konuşmacı kurulumu ve otomatik konuşmacı ayrımı açık, Çevrimdışı ASR kapalı olmalı.')
             return
-        self.spawn(command(self.paths, self.model.get(), self.language.get(), self.device.get(),
+        missing = [p.name for p in self.paths if not p.exists()]
+        if missing:
+            messagebox.showinfo('Kayıt bulunamadı','Kuyruktaki taşınmış veya silinmiş öğeleri kaldırıp tekrar deneyin:\n'+ '\n'.join(missing[:8]),parent=self.root)
+            return
+        self.active_paths = tuple(self.paths)
+        self.save_workspace()
+        self.spawn(command(self.active_paths, self.model.get(), self.language.get(), self.device.get(),
                            self.llm.get(), tracks, tracks, self.offline.get(), self.quality.get(),
                            self.vocabulary.get(), cleanup=self.cleanup.get(), auto_diarize=self.diarize.get()),
                    cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
         self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False
+        if kind=='analysis': self.cancel_button.pack(side='right',padx=(4,0))
         self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind=='analysis' else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
         if self.token.get(): env['HF_TOKEN'] = self.token.get()
@@ -673,7 +756,8 @@ class Studio:
                     if value.startswith('UYARI:'): self.speaker_warning = True
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
-                self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
+                self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.cancel_button.pack_forget(); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
+                if value==0 and self.kind=='analysis': self.complete_queue()
                 if value==0 and self.kind in ('analysis','review'):
                     if self.in_trash:
                         self.toggle_trash()
@@ -710,6 +794,8 @@ class Studio:
             self.poll_id = None
     def close(self):
         if self.job: messagebox.showinfo('İşlem sürüyor','Analiz için iptal isteyin veya kurulumun tamamlanmasını bekleyin.'); return
+        if not self.save_workspace():
+            if not messagebox.askyesno('Çalışma alanı','Tercihler kaydedilemedi. Yine de kapatılsın mı?',parent=self.root): return
         self.stop_player()
         self.root.destroy()
 

@@ -47,7 +47,7 @@ class DesktopTests(unittest.TestCase):
             try:
                 app = Studio(root, Path(d)); root.update()
                 self.assertEqual(app.language.get(), 'TÜRKÇE (TR)')
-                self.assertEqual(app.quality.get(), 'Hassas')
+                self.assertEqual(app.quality.get(), 'Standart')
                 self.assertEqual(app.brand_logo.width(), 32)
                 self.assertTrue(app.diarize.get())
                 self.assertFalse(app.cleanup.get())
@@ -133,11 +133,29 @@ class DesktopTests(unittest.TestCase):
             try:
                 app = Studio(root, home); root.update()
                 self.assertGreater(app.views['Tek bakışta'].winfo_width(), 100)
+                self.assertFalse(app.advanced.winfo_ismapped())
+                self.assertFalse(app.cancel_button.winfo_ismapped())
+                self.assertEqual(app.start_button.cget('text'),'Dosya seç')
+                with patch.object(app,'add_files') as choose:
+                    app.start_button.invoke(); choose.assert_called_once()
+                self.assertIn('Standart',app.setting_hint.get())
+                app.quality.set('Hassas'); self.assertIn('Hassas',app.setting_hint.get())
+                app.quality.set('Standart')
+                app.motion.set(False)
+                app.start_button.event_generate('<Enter>'); root.update()
+                self.assertEqual(app.start_button.cget('background'),'#17478f')
+                app.start_button.event_generate('<Leave>'); root.update()
+                self.assertEqual(app.start_button.cget('background'),'#2158b4')
                 app.toggle_advanced(); root.update(); self.assertTrue(app.advanced.winfo_ismapped())
                 app.toggle_advanced(); root.update(); self.assertFalse(app.advanced.winfo_ismapped())
                 app.add([home/'kayıt #1 (1).m4a', home/'ikinci.wav']); app.add([home/'ikinci.wav'])
                 self.assertEqual(len(app.paths), 2)
+                self.assertEqual(app.queue_hint.get(),'2 öğe analize hazır')
+                self.assertEqual(app.start_button.cget('text'),'Analizi başlat')
+                with patch.object(app,'start') as start:
+                    app.start_button.invoke(); start.assert_called_once()
                 app.files.selection_set(1); app.remove(); self.assertEqual(len(app.paths), 1)
+                self.assertEqual(app.queue_hint.get(),'1 öğe analize hazır')
                 # Actual child process, synthetic transcript only. No model download or user data.
                 sample = Path(__file__).resolve().parents[1] / 'examples' / 'transcript.json'
                 app.spawn([sys.executable, '-u', '-m', 'sonalore', 'notes', str(sample), '--out', str(home/'reports'), '--cache', str(home/'cache')], cwd=sample.parent.parent, kind='analysis')
@@ -172,3 +190,37 @@ class DesktopTests(unittest.TestCase):
                 self.assertTrue((original/'report.html').exists())
             finally:
                 root.destroy()
+
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_workspace_reopens_queue_and_preferences(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        from sonalore.core import load
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d).resolve(); path=home/'kayıt.wav'; path.touch()
+            root=create_root()
+            try:
+                app=Studio(root,home); root.update()
+                app.add([path]); app.language.set('İNGİLİZCE (EN)')
+                app.quality.set('Hassas'); app.token.set('never-save-this')
+                app.toggle_theme(); self.assertTrue(app.save_workspace())
+                state=load(home/'workspace.json')
+                self.assertNotIn('never-save-this',str(state))
+            finally: root.destroy()
+            root=create_root()
+            try:
+                app=Studio(root,home); root.update()
+                self.assertEqual(app.paths,[path])
+                self.assertEqual(app.language.get(),'İNGİLİZCE (EN)')
+                self.assertEqual(app.quality.get(),'Hassas')
+                self.assertTrue(app.dark)
+                self.assertEqual(app.token.get(),'')
+                self.assertEqual(app.start_button.cget('text'),'Analizi başlat')
+                with patch.object(app,'spawn') as spawn:
+                    app.start(); spawn.assert_called_once()
+                second=home/'yeni.wav'; second.touch(); app.add([second])
+                app.complete_queue()
+                self.assertEqual(app.paths,[second])
+                self.assertEqual(load(home/'workspace.json')['paths'],[str(second)])
+            finally: root.destroy()
