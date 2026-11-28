@@ -81,8 +81,8 @@ class DesktopTests(unittest.TestCase):
                 title='Çok uzun toplantı kaydı başlığı ' * 8
                 app.title.set(title)
                 root.update()
-                self.assertGreater(int(app.title_label.cget('wraplength')),20)
-                self.assertEqual(int(app.title_label.cget('height')),2)
+                self.assertGreater(app.title_label.winfo_pixels(str(app.title_label.cget('wraplength'))),20)
+                self.assertEqual(int(str(app.title_label.cget('height'))),2)
                 self.assertEqual(str(app.title_label.cget('takefocus')),'1')
                 with patch('sonalore.desktop.messagebox.showinfo') as info:
                     app.show_full_title()
