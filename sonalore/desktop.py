@@ -17,7 +17,8 @@ from datetime import datetime
 
 from .core import MEDIA, package, load, save, write
 from .archive import archive_title, move_to_trash, report_index, restore, set_title
-from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, REVISION_DIRECTORY, recover_report, stamp, template_report
+from .report import (LABELS, NOTE_WARNINGS, REPORT_ORDER, REVISION_DIRECTORY,
+                     recover_report, restore_report_revision, stamp, template_report)
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, read_glossary, remember_glossary
 from .ui_theme import (ACTIVE_LINK, CONTROL_BORDER, DARK, INK, PAPER, SIDEBAR, WHITE, MUTED, ACCENT as TEAL,
@@ -1024,9 +1025,10 @@ class Studio:
         self.status.set(f'{suffix[1:].upper()} dışa aktarıldı')
 
     def show_report_history(self):
-        if not self.selected:
+        if not self.selected or self.job:
             return
-        history = self.selected/REVISION_DIRECTORY
+        directory = self.selected
+        history = directory/REVISION_DIRECTORY
         reports = sorted(history.glob('*/report.html'), reverse=True)
         if not reports:
             messagebox.showinfo('Rapor sürümleri', 'Bu raporun önceki sürümü yok.', parent=self.root)
@@ -1051,7 +1053,27 @@ class Studio:
             if selected:
                 webbrowser.open(reports[selected[0]].resolve().as_uri())
 
-        ttk.Button(frame, text='Önceki raporu aç', command=open_previous).pack(anchor='e', pady=(8, 0))
+        def restore_previous():
+            selected = items.curselection()
+            if not selected or self.job:
+                return
+            if not messagebox.askyesno('Rapor sürümünü geri yükle',
+                                       'Seçili sürüm etkinleşecek. Güncel rapor sürüm geçmişinde saklanacak.',
+                                       parent=window):
+                return
+            try:
+                restore_report_revision(directory, reports[selected[0]].parent.name)
+            except (OSError, ValueError) as error:
+                messagebox.showerror('Rapor sürümleri', str(error), parent=window)
+                return
+            window.destroy()
+            self.refresh(directory)
+            self.status.set('Önceki rapor sürümü geri yüklendi')
+
+        controls = ttk.Frame(frame)
+        controls.pack(fill='x', pady=(8, 0))
+        ttk.Button(controls, text='Bu sürümü geri yükle', command=restore_previous).pack(side='right')
+        ttk.Button(controls, text='Önceki raporu aç', command=open_previous).pack(side='right', padx=(0, 6))
         items.bind('<Return>', open_previous)
         window.bind('<Escape>', lambda _: window.destroy())
         items.selection_set(0)

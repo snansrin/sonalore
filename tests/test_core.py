@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from sonalore.core import cached, cached_with_status, discover, group_words, key, normalize, save, tracks
 from sonalore.summary import Analyst, valid_notes, extract, chunks
 from sonalore.cli import main
-from sonalore.report import recover_report, report_publish_lock, write_bundle
+from sonalore.report import recover_report, report_publish_lock, restore_report_revision, write_bundle
 from sonalore.review import verify_playback_source
 
 class Tests(unittest.TestCase):
@@ -30,6 +30,11 @@ class Tests(unittest.TestCase):
             with patch('builtins.print') as output:
                 self.assertEqual(main(['search', 'Eski', '--out', str(root)]), 0)
                 output.assert_not_called()
+            restore_report_revision(target, archived.parent.name)
+            self.assertEqual(json.loads((target/'transcript.json').read_text(encoding='utf-8')), first)
+            snapshots = [json.loads(path.read_text(encoding='utf-8'))
+                         for path in (target/'.revisions').glob('*/transcript.json')]
+            self.assertIn(second, snapshots)
 
     def test_recovers_interrupted_report_publication(self):
         with tempfile.TemporaryDirectory() as directory:

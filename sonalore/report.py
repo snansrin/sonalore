@@ -236,6 +236,25 @@ def recover_report(directory):
         return recover_pending_reports(directory)
 
 
+def restore_report_revision(directory, revision):
+    directory = Path(directory)
+    history = directory/REVISION_DIRECTORY
+    if Path(revision).name != revision or revision in ('', '.', '..'):
+        raise ValueError('Geçersiz rapor sürümü.')
+    source = history/revision
+    with report_publish_lock(directory):
+        recover_pending_reports(directory)
+        if history.is_symlink() or source.is_symlink() or any(
+            not (source/name).is_file() or (source/name).is_symlink() for name in _BUNDLE_FILES
+        ):
+            raise ValueError('Önceki sürümün rapor dosyaları eksik.')
+        with tempfile.TemporaryDirectory(prefix='.report-', dir=directory) as temporary:
+            stage = Path(temporary)
+            for name in _BUNDLE_FILES:
+                shutil.copy2(source/name, stage/name)
+            publish_bundle(stage, directory)
+
+
 def recover_pending_reports(directory):
     recovered = False
     for marker in directory.glob('.report-backup-*/pending.json'):
