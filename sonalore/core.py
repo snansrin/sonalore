@@ -238,11 +238,13 @@ class Engine:
     def transcribe(self, wav, *, quality=None, language=None, progress=True):
         a = self.args
         if self.model is None:
-            stage("Whisper modeli hazırlanıyor / ilk kullanımda indiriliyor")
+            from .model_setup import prepare_whisper
             if a.device == 'cuda':
                 check_cuda(a.compute_type)
             from faster_whisper import WhisperModel
-            self.model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, local_files_only=a.offline or getattr(a,'smart_cached',False))
+            path = prepare_whisper(a.model, offline=a.offline or getattr(a,'smart_cached',False))
+            stage("Yerel Whisper modeli belleğe yükleniyor")
+            self.model = WhisperModel(str(path), device=a.device, compute_type=a.compute_type, local_files_only=True)
         if progress: stage("Ses metne dönüştürülüyor", 0)
         selected_language=language or a.language
         segments, info = self.model.transcribe(
