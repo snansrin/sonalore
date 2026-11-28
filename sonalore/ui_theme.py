@@ -1,5 +1,6 @@
 """Native typography and Windows DPI awareness, without extra GUI dependencies."""
 import sys
+from pathlib import Path
 import tkinter as tk
 from tkinter import font, ttk
 
@@ -33,7 +34,38 @@ def enable_dpi_awareness():
         pass
 
 
+APP_ID = 'SonaLore.Studio.Desktop'
+APP_ICON = Path(__file__).resolve().parents[1] / 'SonaLore.ico'
+
+
+def set_windows_app_identity():
+    """Give Windows Shell a stable identity independent of python.exe."""
+    if sys.platform != 'win32':
+        return False
+    import ctypes
+    try:
+        setter = ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID
+        setter.argtypes = [ctypes.c_wchar_p]
+        setter.restype = ctypes.c_long
+        return setter(APP_ID) == 0
+    except (AttributeError, OSError):
+        return False
+
+
+def set_window_icon(root):
+    """Set both the Tk default for child windows and this window's icon."""
+    if sys.platform != 'win32':
+        return
+    try:
+        root.iconbitmap(default=str(APP_ICON))
+        root.iconbitmap(str(APP_ICON))
+    except tk.TclError:
+        # An unavailable icon must not prevent the app from opening.
+        pass
+
+
 def create_root():
+    set_windows_app_identity()
     enable_dpi_awareness()
     root = tk.Tk()
     if sys.platform == 'win32':
@@ -45,6 +77,7 @@ def create_root():
                 root.tk.call('tk', 'scaling', dpi / 72.0)
         except (AttributeError, OSError, tk.TclError):
             pass
+    set_window_icon(root)
     return root
 
 
