@@ -13,6 +13,18 @@ from scripts.windows_start import console_python, launch_command
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_shortcut_refresh_on_first_launch_after_icon_change(self):
+        from sonalore import ui_theme
+        with (patch.object(ui_theme.sys, 'platform', 'win32'),
+              patch.dict(os.environ, {'SONALORE_SHORTCUT_ICON': 'SonaLore-quill-v3.ico'}),
+              patch.object(ui_theme.subprocess, 'Popen') as popen):
+            ui_theme.refresh_windows_shortcut()
+            self.assertEqual(popen.call_args.args[0][-1], '--shortcut-only')
+            with patch.dict(os.environ, {'SONALORE_SHORTCUT_ICON': ui_theme.APP_ICON.name}):
+                popen.reset_mock()
+                ui_theme.refresh_windows_shortcut()
+                popen.assert_not_called()
+
     def test_cuda_preflight(self):
         fake = SimpleNamespace(get_cuda_device_count=lambda: 0)
         with patch.dict(sys.modules, {'ctranslate2': fake}):
@@ -106,7 +118,7 @@ class RuntimeTests(unittest.TestCase):
             r = subprocess.run(['powershell.exe', '-NoProfile', '-Command', '$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:SONALORE_TEST_LINK); $s.TargetPath; $s.Arguments; $s.IconLocation'], env=env, capture_output=True, text=True, errors='replace', timeout=20, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
             self.assertIn('wscript.exe', r.stdout.lower())
             self.assertIn('SonaLore.vbs', r.stdout)
-            self.assertIn('SonaLore-quill-v3.ico', r.stdout)
+            self.assertIn('SonaLore-quill-v4.ico', r.stdout)
 
     @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
     def test_gui_failure_and_retry(self):

@@ -1,4 +1,6 @@
 """Native typography and Windows DPI awareness, without extra GUI dependencies."""
+import os
+import subprocess
 import sys
 from pathlib import Path
 import tkinter as tk
@@ -35,7 +37,21 @@ def enable_dpi_awareness():
 
 
 APP_ID = 'SonaLore.Studio.Desktop'
-APP_ICON = Path(__file__).resolve().parents[1] / 'SonaLore-quill-v3.ico'
+APP_ICON = Path(__file__).resolve().parents[1] / 'SonaLore-quill-v4.ico'
+
+
+def refresh_windows_shortcut():
+    """Apply a newer icon on the first launch after a fast-forward update."""
+    if sys.platform != 'win32' or os.environ.get('SONALORE_SHORTCUT_ICON') == APP_ICON.name:
+        return
+    root = APP_ICON.parent
+    host = Path(os.environ.get('SystemRoot', r'C:\Windows'))/'System32'/'wscript.exe'
+    try:
+        subprocess.Popen([str(host), '//B', '//Nologo', str(root/'SonaLore.vbs'), '--shortcut-only'],
+                         cwd=root, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except OSError:
+        # Older shortcuts still load the current app and can refresh on the next launch.
+        pass
 
 
 def set_windows_app_identity():
@@ -86,9 +102,20 @@ def set_window_icon(root):
         metrics = user.GetSystemMetrics
         metrics.argtypes = [ctypes.c_int]
         metrics.restype = ctypes.c_int
+        metrics_for_dpi = getattr(user, 'GetSystemMetricsForDpi', None)
+        window_dpi = getattr(user, 'GetDpiForWindow', None)
+        if metrics_for_dpi and window_dpi:
+            metrics_for_dpi.argtypes = [ctypes.c_int, wintypes.UINT]
+            metrics_for_dpi.restype = ctypes.c_int
+            window_dpi.argtypes = [wintypes.HWND]
+            window_dpi.restype = wintypes.UINT
+            dpi = window_dpi(hwnd)
+        else:
+            dpi = 0
         icons = {}
         for kind, x, y in ((0, 49, 50), (1, 11, 12)):
-            handle = load(None, str(APP_ICON), 1, metrics(x), metrics(y), 0x0010)
+            width, height = (metrics_for_dpi(x, dpi), metrics_for_dpi(y, dpi)) if dpi else (metrics(x), metrics(y))
+            handle = load(None, str(APP_ICON), 1, width, height, 0x0010)
             if handle:
                 previous = send(hwnd, 0x0080, kind, handle)
                 icons[kind] = (handle, previous)

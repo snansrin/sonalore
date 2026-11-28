@@ -2,10 +2,21 @@ import tempfile
 import unittest
 from pathlib import Path
 from sonalore.core import save,load
-from sonalore.workspace import read_workspace,write_workspace
+from sonalore.workspace import read_vocabulary_profiles, read_workspace, save_vocabulary_profile, write_workspace
 
 
 class WorkspaceTests(unittest.TestCase):
+    def test_project_vocabulary_is_local_and_reusable(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            self.assertEqual(read_vocabulary_profiles(home), {})
+            save_vocabulary_profile(home, ' Saha ', 'Göksu\nDikmen, Göksu')
+            save_vocabulary_profile(home, 'Sürüm', 'CTranslate2')
+            self.assertEqual(read_vocabulary_profiles(home), {'Saha': 'Göksu, Dikmen', 'Sürüm': 'CTranslate2'})
+            with self.assertRaises(ValueError):
+                save_vocabulary_profile(home, ' ', 'Geçerli terim')
+            self.assertEqual(read_vocabulary_profiles(home)['Saha'], 'Göksu, Dikmen')
+
     def test_validation_and_no_credentials(self):
         with tempfile.TemporaryDirectory() as d:
             home=Path(d); path=home/'kayıt.wav'

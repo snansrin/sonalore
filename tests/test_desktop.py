@@ -35,6 +35,39 @@ class DesktopTests(unittest.TestCase):
         self.assertIn('--cleanup',command([p],'small','tr','cpu',cleanup=True))
         self.assertIn('qwen2.5:7b', args)
         self.assertNotIn('--speaker-tracks', command([p], 'small', 'tr', 'cpu', tracks=True))
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_project_profile_can_be_saved_and_applied_to_analysis(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        from sonalore.workspace import read_workspace
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d).resolve()
+            root = create_root()
+            try:
+                app = Studio(root, home)
+                app.add([home/'kayit.wav'])
+                app.diarize.set(False)
+                app.toggle_advanced()
+                self.assertIn('Terim profilleri', app.vocabulary_button.cget('text'))
+                window = app.open_vocabulary_profiles()
+                frame, = window.winfo_children()
+                combo = next(w for w in frame.winfo_children() if isinstance(w, ttk.Combobox))
+                terms = next(w for w in frame.winfo_children() if isinstance(w, tk.Text))
+                footer = frame.winfo_children()[-1]
+                combo.set('Saha')
+                terms.insert('1.0', 'Göksu\nDikmen')
+                footer.winfo_children()[0].invoke()
+                footer.winfo_children()[1].invoke()
+                self.assertEqual(read_workspace(home)['settings']['vocabulary'], 'Göksu, Dikmen')
+                with patch.object(app, 'spawn') as spawn:
+                    app.start()
+                    args = spawn.call_args.args[0]
+                self.assertEqual(args[args.index('--vocabulary')+1], 'Göksu, Dikmen')
+            finally:
+                root.destroy()
     def test_display_language_codes(self):
         from sonalore.help_guide import LANGUAGES, QUALITIES
         for label, code in LANGUAGES.items():
