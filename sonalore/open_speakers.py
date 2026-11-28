@@ -62,7 +62,7 @@ def fetch(url,path,expected,max_size):
             size+=len(block)
             if size>max_size: raise ValueError('Model boyutu beklenenden büyük.')
             h.update(block); out.write(block)
-    if h.hexdigest()!=expected: raise ValueError('Model doğrulama toplamı uyuşmadı.')
+    if h.hexdigest()!=expected: raise ValueError(f'Model doğrulama toplamı uyuşmadı. SHA256={h.hexdigest()} · bytes={size}')
 
 
 def build(home=None,num_speakers=None):
