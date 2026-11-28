@@ -43,7 +43,7 @@ def command(paths, model, language, device, llm='', diarize=False, tracks=False,
     elif auto_diarize: args += ['--auto-diarize']
     if tracks and diarize: args += ['--speaker-tracks']
     if offline: args += ['--offline']
-    if cleanup: args += ['--cleanup']
+    if cleanup: args += ['--adaptive-cleanup']
     return args
 
 
@@ -63,7 +63,7 @@ class Studio:
         self.setting_hint = tk.StringVar(); self.queue_hint = tk.StringVar(value="Henüz kayıt eklenmedi")
         self.model = tk.StringVar(value='auto'); self.language = tk.StringVar(value='TÜRKÇE (TR)'); self.device = tk.StringVar(value='cpu')
         self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(value=True); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
-        self.cleanup = tk.BooleanVar()
+        self.cleanup = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value='Hazır · kayıt ekleyin'); self.filter = tk.StringVar(); self.find = tk.StringVar()
         self.family = configure(root)
         root.title('SonaLore Studio')
@@ -156,7 +156,7 @@ class Studio:
         self.help_button.grid(row=0, column=2, sticky='e', pady=(0, 4))
         self.button(advanced, 'Konuşmacı kurulumu', self.setup).grid(row=4, column=0, sticky='w', pady=(4, 0))
         self.button(advanced, 'Akıllı model seçimi', self.recommend).grid(row=4, column=1, sticky='w')
-        ttk.Checkbutton(advanced, text='Hafif ses temizleme', variable=self.cleanup).grid(row=4,column=2,sticky='w')
+        ttk.Checkbutton(advanced, text='Akıllı ses temizleme', variable=self.cleanup).grid(row=4,column=2,sticky='w')
         tk.Label(advanced, text='Özel kelimeler / proje adları (isteğe bağlı)', bg=PAPER, fg=MUTED).grid(row=5,column=0,columnspan=3,sticky='w')
         ttk.Entry(advanced,textvariable=self.vocabulary).grid(row=6,column=0,columnspan=3,sticky='ew')
         tk.Label(body, textvariable=self.status, bg=PAPER, fg=TEAL, anchor='w', wraplength=740).pack(fill='x')
