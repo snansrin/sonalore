@@ -77,3 +77,20 @@ class NewWindowTests(unittest.TestCase):
                 button(window,'Kapat').invoke(); root.update()
             self.assertFalse(window.winfo_exists())
         finally: root.destroy()
+
+
+    def test_recording_can_be_embedded_in_main_body(self):
+        root=create_root()
+        try:
+            body=tk.Frame(root); body.pack(fill='both',expand=True)
+            app=SimpleNamespace(root=root,job=None,family='Arial',dark=False)
+            with patch('sonalore.record_window.microphones',return_value=[('Test microphone','dev')]):
+                panel=open_recorder(app,body)
+                wait(root,lambda:not button(panel,'Kaydı başlat').instate(['disabled']))
+                self.assertIs(panel.master,body)
+                self.assertFalse(isinstance(panel,tk.Toplevel))
+                canvas=next(w for w in widgets(panel) if isinstance(w,tk.Canvas))
+                self.assertEqual(canvas.find_withtag('audio'),())
+                button(panel,'Kapat').invoke(); root.update()
+                self.assertIsNone(app.recorder_panel)
+        finally: root.destroy()
