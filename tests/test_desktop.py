@@ -198,7 +198,7 @@ class DesktopTests(unittest.TestCase):
         from sonalore.ui_theme import create_root
         from sonalore.core import load
         with tempfile.TemporaryDirectory() as d:
-            home=Path(d); path=home/'kayıt.wav'; path.touch()
+            home=Path(d).resolve(); path=home/'kayıt.wav'; path.touch()
             root=create_root()
             try:
                 app=Studio(root,home); root.update()
