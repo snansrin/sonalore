@@ -33,7 +33,7 @@ def transcript(directory, rows):
         write(directory/f'transcript.{ext}', ('WEBVTT\n\n' if ext=='vtt' else '')+'\n\n'.join(blocks)+'\n')
 
 
-def render(directory, title, rows, notes, mode, overview, *, profile=None):
+def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_profile=False):
     view = PROFILES.get(profile) if profile else None
     if profile and view is None: raise ValueError('Geçersiz rapor şablonu.')
     html_order = view['order'] if view else REPORT_ORDER
@@ -110,7 +110,8 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None):
     css += MAP_CSS
     mode_label = 'Yerel AI' if mode == 'ollama' else 'Alıntı modu'
     speaker_count = f' · {len(known_speakers)} konuşmacı etiketi' if known_speakers else ''
-    profile_intro = (f'<p class="meta">{esc(view["label"])} · {esc(view["intro"])}. Mevcut kaynaklı notların farklı görünümü; yeni AI özeti değildir.</p>' if view else '')
+    profile_description = 'Transkript üzerinden bu şablona özel yerel AI notları oluşturuldu.' if ai_profile else 'Mevcut kaynaklı notların farklı görünümü; yeni AI özeti değildir.'
+    profile_intro = (f'<p class="meta">{esc(view["label"])} · {esc(view["intro"])}. {profile_description}</p>' if view else '')
     write(directory/'report.html', f"""<!doctype html>
 <html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -142,5 +143,33 @@ def template_report(directory, title, profile):
         from pathlib import Path
         work=Path(tmp)
         render(work,title,rows,notes,stored['mode'],overview,profile=profile)
+        write(target,(work/'report.html').read_text(encoding='utf-8'))
+    return target
+
+
+def ai_template_report(directory, title, profile, analyst):
+    """Keep AI variants separate from the original notes and all prior versions."""
+    if profile not in PROFILES:
+        raise ValueError('Geçersiz rapor şablonu.')
+    data_path = directory/'transcript.json'
+    if not data_path.is_file(): data_path = directory/'batch-transcript.json'
+    data = load(data_path)
+    rows = data['rows']
+    notes, mode = analyst.summarize_profile(rows, profile)
+    if mode != 'ollama':
+        raise ValueError('Yerel AI raporu oluşturulamadı.')
+    if not any(notes.values()):
+        raise ValueError('AI kaynaklı not üretemedi; önceki raporlar korundu.')
+    model = analyst.a.llm
+    ident = key(['report-ai-v1', title, profile, rows, notes, model, analyst.a.report_language])[:16]
+    target = directory/f'report-ai-{profile}-{ident}.html'
+    if target.exists(): return target
+    from .progress import stage
+    from pathlib import Path
+    stage('Şablona özel rapor hazırlanıyor')
+    with tempfile.TemporaryDirectory(prefix='.template-ai-',dir=directory) as tmp:
+        work = Path(tmp)
+        render(work,title,rows,notes,mode,analyst.overview(notes),profile=profile,ai_profile=True)
+        stage('Şablona özel rapor kaydediliyor')
         write(target,(work/'report.html').read_text(encoding='utf-8'))
     return target
