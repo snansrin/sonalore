@@ -1,5 +1,6 @@
 """User-started Windows microphone capture; never records in the background."""
 import queue
+import math
 import threading
 import time
 import tkinter as tk
@@ -8,16 +9,40 @@ from .recorder import microphones,Recording
 from .help_guide import LANGUAGES
 
 
-def open_recorder(app):
+def open_recorder(app,parent=None):
     if app.job: return
-    w=tk.Toplevel(app.root); w.title('SonaLore · Toplantı kaydı'); w.transient(app.root)
+    embedded=parent is not None
+    if embedded:
+        if getattr(app,'recorder_panel',None) is not None: return app.recorder_panel
+        w=tk.Frame(parent,bg='#101820' if app.dark else '#f5f6f8'); w.place(relwidth=1,relheight=1); w.lift(); app.recorder_panel=w
+    else:
+        w=tk.Toplevel(app.root); w.title('SonaLore · Toplantı kaydı'); w.transient(app.root)
     frame=ttk.Frame(w,padding=22); frame.pack(fill='both',expand=True)
-    ttk.Label(frame,text='Toplantı kaydı',font=(app.family,19,'bold')).pack(anchor='w')
+    dark=getattr(app,'dark',False)
+    bg='#17212b' if dark else '#ffffff'
+    ink='#eaf0f6' if dark else '#17212b'
+    ttk.Label(frame,text='STUDIO / CANLI KAYIT',font=(app.family,10,'bold')).pack(anchor='w')
+    ttk.Label(frame,text='Toplantı kaydı',font=(app.family,24,'bold')).pack(anchor='w',pady=(2,0))
     ttk.Label(frame,text='Mikrofon kaydını başlatmadan önce katılımcıları bilgilendir ve gerekli izni al.',wraplength=460).pack(anchor='w',pady=(6,12))
     status=tk.StringVar(master=w,value='Mikrofonlar aranıyor…')
     elapsed=tk.StringVar(master=w,value='00:00:00')
-    ttk.Label(frame,textvariable=elapsed,font=(app.family,29,'bold')).pack(pady=8)
-    ttk.Label(frame,textvariable=status,wraplength=460).pack(anchor='w',pady=6)
+    card=tk.Frame(frame,bg=bg,padx=14,pady=12); card.pack(fill='x',pady=(4,12))
+    tk.Label(card,textvariable=elapsed,font=(app.family,32,'bold'),bg=bg,fg=ink).pack(anchor='center')
+    meter=tk.Canvas(card,height=108,bg=bg,highlightthickness=0); meter.pack(fill='x',pady=6)
+    level_label=tk.StringVar(master=w,value='Mikrofon bekleniyor · gerçek PCM')
+    tk.Label(card,textvariable=level_label,bg=bg,fg=ink,font=(app.family,10)).pack(anchor='w')
+    ttk.Label(frame,textvariable=status,wraplength=580).pack(anchor='w',pady=6)
+    values=[]
+    def draw(event=None):
+        meter.delete('all'); width=max(1,meter.winfo_width()); height=max(1,meter.winfo_height()); mid=height/2
+        for frac in (.25,.5,.75): meter.create_line(0,height*frac,width,height*frac,fill='#344255' if dark else '#e4e9f2')
+        step=width/80
+        for i,(peak,rms) in enumerate(values[-80:]):
+            x=(80-len(values[-80:])+i+.5)*step; h=max(.5,peak*(mid-5))
+            color='#e59565' if peak>.98 else '#8676e8' if dark else '#6651bf'
+            meter.create_line(x,mid-h,x,mid+h,fill=color,width=max(1,int(step*.65)),tags=('audio',))
+        if not values: meter.create_text(width/2,mid-10,text='Ses geldiğinde burada görünecek',fill=ink,font=(app.family,10))
+    meter.bind('<Configure>',draw)
     choice=ttk.Combobox(frame,state='disabled',width=42); choice.pack(fill='x',pady=8)
     live=tk.BooleanVar(master=w,value=False)
     preview_status=tk.StringVar(master=w,value='Geçici metin · kayıt bittikten sonra tam analiz yapılır.')
@@ -47,6 +72,10 @@ def open_recorder(app):
         r=session[0]
         if r is None: return
         if r.preview is not None:
+            values[:]=r.preview.snapshot(); draw()
+            if values:
+                peak,rms=values[-1]; db=20*math.log10(max(rms,1e-6))
+                level_label.set(f'Gerçek mikrofon · {max(-120,db):.0f} dBFS RMS' + (' · Tepe seviyesi yüksek' if peak>.98 else ''))
             for _ in range(30):
                 try: event=r.preview.events.get_nowait()
                 except queue.Empty: break
@@ -64,7 +93,7 @@ def open_recorder(app):
             sec=int(time.monotonic()-r.started); elapsed.set(f'{sec//3600:02d}:{sec//60%60:02d}:{sec%60:02d}')
             if r.stop_at is None and r.path.exists():
                 status.set('● KAYIT AÇIK · mikrofon dosyası oluşturuldu')
-            timer[0]=w.after(200,tick); return
+            timer[0]=w.after(80,tick); return
         if r.preview is not None: r.preview.close()
         if r.process.stdin: r.process.stdin.close()
         session[0]=None; app.recording_session=None
@@ -78,6 +107,7 @@ def open_recorder(app):
     def begin():
         if session[0] is not None or choice.current()<0: return
         try:
+            values.clear(); draw(); level_label.set('Mikrofon bekleniyor · gerçek PCM')
             session[0]=Recording(app.home,devices[choice.current()][1],live=live.get(),language=LANGUAGES.get(app.language.get(),'auto'))
             if live.get():
                 preview_text.configure(state='normal'); preview_text.delete('1.0','end'); preview_text.configure(state='disabled')
@@ -95,11 +125,15 @@ def open_recorder(app):
         if session[0] is not None:
             messagebox.showinfo('Kayıt açık','Önce Kaydı bitir düğmesine bas.',parent=w); return
         if timer[0] is not None: w.after_cancel(timer[0]); timer[0]=None
+        if embedded: app.recorder_panel=None
         w.destroy()
-    controls=ttk.Frame(frame); controls.pack(fill='x',pady=(12,0))
-    start=ttk.Button(controls,text='Kaydı başlat',command=begin,state='disabled'); start.pack(side='left',fill='x',expand=True)
-    stop=ttk.Button(controls,text='Kaydı bitir',command=end,state='disabled'); stop.pack(side='left',fill='x',expand=True,padx=6)
-    ttk.Button(controls,text='Kapat',command=close).pack(side='right')
-    w.protocol('WM_DELETE_WINDOW',close); w.bind('<Escape>',close); w.grab_set()
+    controls=tk.Frame(frame,bg=bg,padx=6,pady=6); controls.pack(fill='x',pady=(12,0))
+    def action(text,command,primary=False):
+        return app.button(controls,text,command,primary=primary) if hasattr(app,'button') else ttk.Button(controls,text=text,command=command)
+    start=action('Kaydı başlat',begin,True); start.configure(state='disabled'); start.pack(side='left',fill='x',expand=True)
+    stop=action('Kaydı bitir',end); stop.configure(state='disabled'); stop.pack(side='left',fill='x',expand=True,padx=6)
+    action('Kapat',close).pack(side='right')
+    if not embedded: w.protocol('WM_DELETE_WINDOW',close)
+    w.bind('<Escape>',close); w.grab_set(); w.focus_set()
     threading.Thread(target=device_worker,daemon=True).start(); timer[0]=w.after(100,discover_poll)
     return w

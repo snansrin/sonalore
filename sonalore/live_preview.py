@@ -5,6 +5,8 @@ The full FLAC remains authoritative; dropped preview chunks are never lost
 from the recording. No network, credentials or preview text logs.
 """
 import json
+from collections import deque
+import math
 import os
 import queue
 import struct
@@ -17,6 +19,13 @@ RATE=16000
 SECONDS=8
 CHUNK=RATE*SECONDS*2
 HEADER=struct.Struct('<II')
+METER_BYTES=RATE//20*2
+
+
+def pcm_levels(data):
+    samples=[x[0] for x in struct.iter_unpack('<h',data[:len(data)//2*2])]
+    if not samples: return 0.,0.
+    return min(1.,max(abs(x) for x in samples)/32768), min(1.,math.sqrt(sum(x*x for x in samples)/len(samples))/32768)
 
 
 def frame(index,data):
@@ -69,18 +78,21 @@ def infer(stream,emit,language,model=None,converter=decode_pcm):
 
 
 class LivePreview:
-    def __init__(self,stream,language):
+    def __init__(self,stream,language,*,enabled=True):
         self.stream=stream
         self.pending=queue.Queue(maxsize=2)
         self.events=queue.Queue(maxsize=64)
         self.closed=threading.Event()
         self.dropped=False
         self.process=None
+        self.levels=deque(maxlen=80); self.level_lock=threading.Lock()
         try:
+            if not enabled: raise StopIteration
             self.process=subprocess.Popen([sys.executable,'-u','-m','sonalore.live_preview',language],
                 stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                 env=dict(os.environ,HF_HUB_OFFLINE='1',HF_HUB_DISABLE_TELEMETRY='1',PYTHONIOENCODING='utf-8'),
                 creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        except StopIteration: pass
         except OSError: self.emit(dict(kind='error'))
         # Even if the model process fails, the capture reader must stay alive.
         threading.Thread(target=self.drain,daemon=True).start()
@@ -96,25 +108,29 @@ class LivePreview:
             try: self.events.put_nowait(event)
             except queue.Full: pass
 
+    def snapshot(self):
+        with self.level_lock: return list(self.levels)
+
     def drain(self):
-        index=0
+        index=0; chunk=bytearray()
         try:
             while True:
-                data=self.stream.read(CHUNK)
+                data=self.stream.read(METER_BYTES)
                 if not data: break
-                if not self.closed.is_set() and self.process is not None and self.process.poll() is None:
-                    item=(index,data[:len(data)//2*2])
-                    if item[1]:
+                with self.level_lock: self.levels.append(pcm_levels(data))
+                if self.closed.is_set() or self.process is None or self.process.poll() is not None:
+                    chunk.clear(); continue
+                chunk.extend(data)
+                if len(chunk)>=CHUNK:
+                    item=(index,bytes(chunk[:CHUNK])); del chunk[:CHUNK]; index+=1
+                    try: self.pending.put_nowait(item)
+                    except queue.Full:
+                        try: self.pending.get_nowait()
+                        except queue.Empty: pass
                         try: self.pending.put_nowait(item)
-                        except queue.Full:
-                            # Drop stale preview work; do not block capture.
-                            try: self.pending.get_nowait()
-                            except queue.Empty: pass
-                            try: self.pending.put_nowait(item)
-                            except queue.Full: pass
-                            if not self.dropped:
-                                self.dropped=True; self.emit(dict(kind='gap'))
-                index+=1
+                        except queue.Full: pass
+                        if not self.dropped:
+                            self.dropped=True; self.emit(dict(kind='gap'))
         except (OSError,ValueError):
             if not self.closed.is_set(): self.emit(dict(kind='error'))
         finally:

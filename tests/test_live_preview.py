@@ -36,3 +36,20 @@ class LivePreviewTests(unittest.TestCase):
             r.process=SimpleNamespace(poll=lambda:0)
             self.assertTrue(r.usable())
             self.assertNotIn('pipe:1',capture_command('ffmpeg','test',path))
+
+
+    def test_meter_measures_real_pcm_even_without_preview_model(self):
+        import struct
+        import time
+        from sonalore.live_preview import LivePreview,pcm_levels,METER_BYTES
+        silence=b'\0'*METER_BYTES
+        loud=struct.pack('<h',16384)*(METER_BYTES//2)
+        self.assertEqual(pcm_levels(silence),(0.,0.))
+        self.assertEqual(pcm_levels(loud),(.5,.5))
+        reader=LivePreview(io.BytesIO(silence+loud),'tr',enabled=False)
+        deadline=time.monotonic()+2
+        while len(reader.snapshot())<2 and time.monotonic()<deadline: time.sleep(.01)
+        self.assertEqual(reader.snapshot(),[(0.,0.),(.5,.5)])
+        self.assertIsNone(reader.process)
+        reader.close()
+        self.assertIn('pipe:1',capture_command('ffmpeg','test',Path('a.flac'),meter=True))

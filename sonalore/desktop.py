@@ -125,6 +125,7 @@ class Studio:
         self.archive.bind('<Delete>', lambda _: self.remove_report())
         self.archive.bind('<F5>', lambda _: self.refresh())
         body = tk.Frame(root, bg=PAPER, padx=22, pady=18); body.pack(side='left', fill='both', expand=True)
+        self.body=body; self.recorder_panel=None
         header = tk.Frame(body, bg=PAPER); header.pack(fill='x', pady=(0, 12))
         tk.Label(header, text='STUDIO  /  ÇALIŞMA ALANI', bg=PAPER, fg=MUTED,
                  font=(self.family, 9, 'bold')).pack(anchor='w')
@@ -307,7 +308,7 @@ class Studio:
         self.status.set('Metin panoya kopyalandı.')
 
     def record_meeting(self):
-        if not self.job: return open_recorder(self)
+        if not self.job: return open_recorder(self,self.body)
 
     def show_memory(self):
         if not self.job: return open_memory(self)

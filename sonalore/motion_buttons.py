@@ -74,6 +74,7 @@ class MotionButtons:
         paper=str(parent.cget('background')) in ('#f5f6f8','#101820')
         widget=ttk.Button(parent,text=text,command=command,takefocus=True,
                           cursor='hand2',style=self.name(self.dark,primary,0,paper))
+        self.buttons=[w for w in self.buttons if w.winfo_exists()]
         self.buttons.append(widget)
         widget.motion_step=0
         widget.motion_target=0
