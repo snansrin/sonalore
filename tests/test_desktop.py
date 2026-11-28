@@ -237,6 +237,11 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(len(app.reports), 1)
                 self.assertIsNotNone(app.selected)
                 self.assertIn('konuşma bölümü', app.report_meta.get())
+                destination = home/'export.html'
+                with patch('sonalore.desktop.filedialog.asksaveasfilename', return_value=str(destination)):
+                    app.export_report('report.html')
+                self.assertEqual(destination.read_text(encoding='utf-8'),
+                                 (app.selected/'report.html').read_text(encoding='utf-8'))
                 app.tabs.select(2); app.find.set('Atlas'); app.search_text(); root.update()
                 self.assertTrue(app.views['Transkript'].tag_ranges('match'))
                 self.assertFalse(app.report_search.winfo_ismapped())

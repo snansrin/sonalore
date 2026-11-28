@@ -14,7 +14,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 import webbrowser
 
-from .core import MEDIA, package, load, save
+from .core import MEDIA, package, load, save, write
 from .archive import archive_title, move_to_trash, report_index, restore, set_title
 from .report import LABELS, NOTE_WARNINGS, REPORT_ORDER, stamp, template_report
 from .report_profiles import PROFILES
@@ -271,6 +271,11 @@ class Studio:
         self.more_menu.add_cascade(label='AI ile yeniden özetle',menu=self.ai_template_menu)
         self.more_menu.add_command(label='Kaydı çevir',command=self.open_translation)
         self.more_menu.add_command(label='İki sesi ayır (deneysel)',command=self.open_isolation)
+        export_menu = tk.Menu(self.more_menu, tearoff=False)
+        for label, filename in [('HTML raporu', 'report.html'), ('Metin', 'transcript.txt'),
+                                ('SRT altyazı', 'transcript.srt'), ('VTT altyazı', 'transcript.vtt')]:
+            export_menu.add_command(label=label, command=lambda name=filename: self.export_report(name))
+        self.more_menu.add_cascade(label='Dışa aktar', menu=export_menu)
         self.more_button.configure(menu=self.more_menu); self.more_button.grid(row=0,column=2,padx=(4,0))
         review = tk.Frame(report_card,bg=WHITE); review.pack(fill='x',padx=12)
         for text, fn in [('Dinle / düzelt',self.timeline),('Konuşmacılar',self.speaker_dialog),('Kayda sor',self.ask_recording)]:
@@ -951,6 +956,28 @@ class Studio:
             return path
         except (OSError,ValueError,KeyError,TypeError) as exc:
             messagebox.showerror('Rapor şablonları',str(exc),parent=self.root)
+
+    def export_report(self, filename):
+        if not self.selected or self.job:
+            return
+        source = self.selected/filename
+        if not source.is_file():
+            messagebox.showinfo('Dışa aktar', 'Bu çıktı seçili raporda bulunmuyor.', parent=self.root)
+            return
+        suffix = source.suffix
+        result = filedialog.asksaveasfilename(
+            parent=self.root, title='Rapor çıktısını kaydet',
+            defaultextension=suffix, initialfile=filename,
+            filetypes=[(suffix[1:].upper(), f'*{suffix}')],
+        )
+        if not result:
+            return
+        try:
+            write(Path(result), source.read_text(encoding='utf-8'))
+        except (OSError, ValueError) as error:
+            messagebox.showerror('Dışa aktar', str(error), parent=self.root)
+            return
+        self.status.set(f'{suffix[1:].upper()} dışa aktarıldı')
 
     def open_report(self):
         if self.selected: webbrowser.open((self.selected/'report.html').resolve().as_uri())
