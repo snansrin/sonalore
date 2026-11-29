@@ -29,6 +29,10 @@ Paket adları yayın biçimini gösterir; yalnızca [Releases](https://github.co
 
 Paketli kurulum Git gerektirmez. Aynı kullanıcı için tek çalışma ortamını kullanır. Kurulum tamamlandıktan sonra indirilen ZIP ve çıkarılan geçici kurulum klasörü silinebilir. Uygulama Windows'ta masaüstü kısayolundan, Linux'ta kurulum sonunda gösterilen `SonaLore.sh` başlatıcısından açılır. Yeni paket aynı çalışma ortamına yüklenir; eski raporlar ve model dosyaları korunur. Paketli kurulum kendiliğinden Git güncellemesi yapmaz. İmzalı yükleyici ve otomatik geri alma henüz yoktur.
 
+## Çalışma alanı
+
+Ana sayfa, Kayıtlar, Hafıza, Bilgi ağı, Görevler, Kişiler ve Projeler görünümü aynı yerel arşivi kullanır. Ctrl+K hafıza aramasını açar. Kaynak ve görev adayları birbirinden ayrılır; ilgili kayda ve zaman damgasına geçilebilir. Kişiler kayıt içi konuşmacı etiketleridir, otomatik kimlik eşleştirmesi yapılmaz. [Arayüz ilkeleri ve kapsamı](docs/WORKSPACE_DESIGN.md).
+
 ## Neler yapabilir?
 
 - Ses/video dosyalarını ve klasörleri işleme, yerel mikrofon kaydı, bekleyen dosya kuyruğu.
