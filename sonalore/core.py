@@ -230,6 +230,42 @@ def group_words(words, turns):
     return [dict(r, text=r['text'].strip()) for r in rows if r['text'].strip()]
 
 
+def group_segments(data, turns):
+    """Recover valid word-level alignment per segment, without dropping text.
+
+    Old ASR caches remain usable. If an individual segment has incomplete or
+    ambiguous word timing, retain its exact text and segment-level attribution.
+    """
+    import bisect
+    import math
+    rows=data['rows']
+    words=data.get('words') or []
+    if data.get('words_complete') and words:
+        return group_words(words,turns)
+    if not rows or not words:
+        return [dict(r,**attribution(r['start'],r['end'],turns)) for r in rows]
+    starts=[r['start'] for r in rows]
+    if starts!=sorted(starts) or any(rows[i]['end']>rows[i+1]['start'] for i in range(len(rows)-1)):
+        return [dict(r,**attribution(r['start'],r['end'],turns)) for r in rows]
+    groups=[[] for _ in rows]
+    for word in words:
+        start,end=word['start'],word['end']
+        if not (math.isfinite(start) and math.isfinite(end) and start<=end):
+            continue
+        index=bisect.bisect_right(starts,(start+end)/2)-1
+        if index>=0 and start>=rows[index]['start']-.05 and end<=rows[index]['end']+.05:
+            groups[index].append(word)
+    result=[]
+    for row,group in zip(rows,groups):
+        if group and ''.join(w['text'] for w in group).split()==row['text'].split():
+            aligned=group_words(group,turns)
+            if ' '.join(' '.join(r['text'].split()) for r in aligned).split()==row['text'].split():
+                result.extend(aligned)
+                continue
+        result.append(dict(row,**attribution(row['start'],row['end'],turns)))
+    return result
+
+
 def pcm_input(wav):
     """Use normalized PCM directly; bypass incompatible PyAV decoding APIs."""
     import numpy as np

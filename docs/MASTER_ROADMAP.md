@@ -143,3 +143,7 @@ Kayda sor işinde de iptal düğmesi etkin. İptal işareti oluşturulduktan son
 ### 0.3.17 adayı — model yanıtı beklerken iptal
 
 Yerel AI chat yanıtı, iptal işareti olan CLI işleminde yalnız ağ okuyan daemon işçisiyle beklenir. Ana işçi 100 ms aralıkla iptali kontrol eder; iptalde yanıtı işleme/önbelleğe yazma/yayımlama yapılmaz. CLI çıkışında soket kapanır; ortak Ollama sunucusu zorla durdurulmaz. Model sunucusunun kendi üretimini anında durdurduğu garanti edilmez. Model hazırlığı ve ASR iptali bu değişiklik kapsamında değildir. Bloklanmış yanıtı taklit eden regresyon ve hata iletimi testi eklendi.
+
+### Ses ve hafıza kalite programı
+
+[Ölçülebilir plan ve kabul kapıları](VOICE_MEMORY_QUALITY.md). 0.3.18 adayı: kısmi kelime hizalama, yerel DER skoru, hassas CPU modeli seçimi, kaynaklı hatırlama kartları ve çelişkili görevlerin korunması. Gerçek Türkçe benchmark ve ses izolasyonu kabulü açık.

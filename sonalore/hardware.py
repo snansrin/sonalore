@@ -20,7 +20,8 @@ def choose(cached, cuda=False, vram=0, quality='standard', offline=False):
             if model in cached and vram >= VRAM_MB[model]:
                 return dict(model=model,device='cuda',compute='float16',cached=True)
     cpu_order = ('base','tiny','small','medium','large-v3-turbo','large-v3') if quality=='fast' else (
-        'small','base','tiny','medium','large-v3-turbo','large-v3')
+        ('medium','small','base','tiny','large-v3','large-v3-turbo') if quality=='precision' else
+        ('small','base','tiny','medium','large-v3-turbo','large-v3'))
     for model in cpu_order:
         if model in cached:
             return dict(model=model,device='cpu',compute='int8',cached=True)

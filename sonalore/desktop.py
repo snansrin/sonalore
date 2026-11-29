@@ -971,16 +971,23 @@ class Studio:
             widget.tag_delete(*source_tags)
 
     def replace_notes(self, name, report):
+        from .recall import recall_overview, RECALL_ORDER, RECALL_LABELS
         w = self.views[name]
         preview = name == 'Tek bakışta'
         self.clear_review_text(w)
         w.insert('end', NOTE_WARNINGS.get(report['mode'], NOTE_WARNINGS['extractive']) + '\n', 'report-note')
-        for section in REPORT_ORDER[:-1] if preview else REPORT_ORDER:
-            items = report['sections'].get(section, [])
+        sections=recall_overview(report['sections'],[row for row,_ in self.citations.values()]) if preview else report['sections']
+        if preview:
+            w.insert('end','Hatırlama kartları · tüm kayıttaki kaynaklı notlardan seçim\n','title')
+        for section in RECALL_ORDER if preview else REPORT_ORDER:
+            items = sections.get(section, [])
             if not items:
+                if preview:
+                    w.insert('end', RECALL_LABELS[section] + '\n', 'heading')
+                    w.insert('end','Kaynaklı not bulunamadı.\n','report-note')
                 continue
-            w.insert('end', LABELS[section] + '\n', 'heading')
-            for note in items[:5] if preview else items:
+            w.insert('end', (RECALL_LABELS[section] if preview else LABELS[section]) + '\n', 'heading')
+            for note in items:
                 if report['mode'] != 'extractive':
                     w.insert('end', note['title'] + '\n', 'bullet')
                 w.insert('end', note['text'] + '\n', 'bullet')

@@ -11,7 +11,7 @@
   <a href="https://github.com/snansrin/sonalore/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/snansrin/sonalore/actions/workflows/ci.yml/badge.svg?branch=main"></a>
 </p>
 
-<!-- release-downloads:v0.3.17 -->
+<!-- release-downloads:v0.3.18 -->
 <p align="center">
   <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.16/SonaLore-0.3.16-windows.zip"><img src="docs/assets/download-windows.svg" width="340" alt="Windows indir"></a>
   <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.16/SonaLore-0.3.16-linux.zip"><img src="docs/assets/download-linux.svg" width="340" alt="Linux indir"></a>

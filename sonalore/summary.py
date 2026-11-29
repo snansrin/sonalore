@@ -125,7 +125,9 @@ def merge(parts):
         seen = {}
         for p in parts:
             for n in p[f]:
-                k = n['text'].casefold().strip()
+                k = (n['text'].casefold().strip(), n.get('title','').startswith('Kaynak alıntısı ·'))
+                if f=='actions':
+                    k+=(n.get('owner'),n.get('due'))  # Same task with conflicting owner/date is not the same claim.
                 if k not in seen:
                     seen[k] = dict(n, refs=list(n['refs']))
                 else:
