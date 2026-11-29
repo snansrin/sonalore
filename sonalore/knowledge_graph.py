@@ -34,6 +34,7 @@ def graph_data(hits,limit=6):
 def open_graph(parent,hits,query,choose,family,dark=False):
     nodes,edges=graph_data(hits)
     if not nodes: return None
+    previous_grab=parent.grab_current()
     w=tk.Toplevel(parent); w.title('SonaLore · Görsel bilgi ağı'); w.transient(parent)
     w.geometry(f'{min(850,int(w.winfo_screenwidth()*.9))}x{min(650,int(w.winfo_screenheight()*.88))}')
     frame=ttk.Frame(w,padding=16); frame.pack(fill='both',expand=True)
@@ -49,7 +50,7 @@ def open_graph(parent,hits,query,choose,family,dark=False):
     bg='#233851' if dark else '#ffffff'; ink='#eaf0f6' if dark else '#17212b'; line='#8297b3' if dark else '#99acc5'
     def close(event=None):
         w.destroy()
-        if parent.winfo_exists(): parent.grab_set()
+        if previous_grab is not None and previous_grab.winfo_exists(): previous_grab.grab_set()
     def activate(i):
         selected[0]=i
         node=nodes[i]
