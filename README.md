@@ -13,21 +13,12 @@
 
 <!-- release-downloads:v0.3.9 -->
 <p align="center">
-  <a href="https://github.com/snansrin/sonalore/raw/main/install/SonaLore-0.3.9-windows-bootstrap.zip"><img src="docs/assets/download-windows.svg" width="340" alt="Windows kurulum bilgileri"></a>
-  <a href="https://github.com/snansrin/sonalore/raw/main/install/SonaLore-0.3.9-linux-bootstrap.zip"><img src="docs/assets/download-linux.svg" width="340" alt="Linux kurulum bilgileri"></a>
+  <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.9/SonaLore-0.3.9-windows.zip"><img src="docs/assets/download-windows.svg" width="340" alt="Windows indir"></a>
+  <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.9/SonaLore-0.3.9-linux.zip"><img src="docs/assets/download-linux.svg" width="340" alt="Linux indir"></a>
 </p>
 
-<p align="center"><strong>v0.3.9 · Kaynak kurulum araçları (ön sürüm). Test edilmiş Release hazırlanıyor.</strong></p>
-<p align="center"><a href="https://github.com/snansrin/sonalore/actions/workflows/ci.yml">Test ve yayın durumu</a> · <a href="SUPPORT.md">Destek ve sorun giderme</a></p>
-
-<details><summary>Kaynak kurulum ZIP dosyalarının SHA-256 değerleri</summary>
-
-| Platform | SHA-256 |
-| --- | --- |
-| Windows | `25e4805df6fc66b5fad06cc46212fb47e388dd3a9e332039506debe1d1d1f678` |
-| Linux | `7501726b63fcd0efd1e90b733d52de6e406bd249effcff595ffcdd61f622c10a` |
-
-</details>
+<p align="center"><strong>v0.3.9 · Windows ve Linux ön sürümü</strong></p>
+<p align="center"><a href="https://github.com/snansrin/sonalore/releases/tag/v0.3.9">Sürüm ve SHA-256 doğrulama dosyaları</a> · <a href="SUPPORT.md">Destek ve sorun giderme</a></p>
 <!-- /release-downloads -->
 
 ---
