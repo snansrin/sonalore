@@ -49,6 +49,53 @@ def capture_command(exe,device,path,live=False,*,meter=False):
 
 
 RECORDING_DISK_RESERVE = 32 * 1024**2
+CAPTURE_PENDING = 'capture-pending-v1.json'
+
+
+def flac_sample_count(path):
+    """Read finalized STREAMINFO only; this is not a full decode integrity check."""
+    try:
+        with Path(path).open('rb') as stream:
+            header=stream.read(42)
+        if len(header)!=42 or header[:4]!=b'fLaC' or header[4]&127!=0 or int.from_bytes(header[5:8],'big')!=34:
+            return 0
+        return int.from_bytes(header[18:26],'big') & ((1<<36)-1)
+    except OSError:
+        return 0
+
+
+def capture_pending(home):
+    """Only marked, application-owned captures. Never discover arbitrary media."""
+    from .core import load
+    parent=Path(home)/'recordings'
+    if not parent.is_dir() or parent.is_symlink() or parent.resolve()!=Path(home).resolve()/'recordings':
+        return []
+    found=[]
+    for marker in parent.glob('*/'+CAPTURE_PENDING):
+        folder=marker.parent
+        try:
+            if folder.is_symlink() or folder.resolve()!=parent.resolve()/folder.name or marker.is_symlink():
+                continue
+            if not marker.is_file() or marker.stat().st_size>4096:
+                continue
+            if load(marker)!={'version':1,'filename':'toplanti.flac'}:
+                continue
+            path=folder/'toplanti.flac'
+            if path.is_symlink() or (path.exists() and path.resolve()!=folder.resolve()/path.name):
+                continue
+            found.append((path,path.is_file() and flac_sample_count(path)>0))
+        except (OSError,ValueError):
+            continue
+    return sorted(found,key=lambda item:item[0].parent.name,reverse=True)
+
+
+def mark_capture_queued(path):
+    """Clear only the recovery marker, never any original audio."""
+    try:
+        (Path(path).parent/CAPTURE_PENDING).unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
 
 
 class Recording:
@@ -63,6 +110,8 @@ class Recording:
         folder=Path(tempfile.mkdtemp(prefix=datetime.now().strftime('%Y-%m-%d_%H-%M-%S-'),dir=parent))
         self.path=folder/'toplanti.flac'
         self.log=folder/'capture.log'
+        from .core import save
+        save(folder/CAPTURE_PENDING,{'version':1,'filename':self.path.name})
         self.started=time.monotonic(); self.stop_at=None
         self.next_disk_check = self.started + 2
         self.low_disk = False
@@ -103,11 +152,4 @@ class Recording:
 
     def usable(self):
         if self.process.poll()!=0 or self.stop_at is None or not self.path.is_file(): return False
-        # FLAC STREAMINFO includes the actual encoded sample count after a clean close.
-        try:
-            with self.path.open('rb') as f: header=f.read(42)
-            if len(header)!=42 or header[:4]!=b'fLaC' or header[4]&127!=0 or int.from_bytes(header[5:8],'big')!=34:
-                return False
-            samples=int.from_bytes(header[18:26],'big') & ((1<<36)-1)
-            return samples>0
-        except OSError: return False
+        return flac_sample_count(self.path)>0

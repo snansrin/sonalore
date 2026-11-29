@@ -8,7 +8,7 @@ from tkinter import font, messagebox, ttk
 
 from .help_guide import LANGUAGES
 from .live_preview import METER_HZ, METER_SECONDS
-from .recorder import Recording, microphones
+from .recorder import Recording, microphones, capture_pending, mark_capture_queued
 from .report import stamp
 from .ui_theme import ACCENT, DARK, INK, LINE, MUTED, PAPER, WHITE
 
@@ -87,7 +87,11 @@ class RecorderPanel:
         w.bind('<Destroy>', self.destroyed, add='+')
         self.draw()
         self.choice.focus_set()
-        threading.Thread(target=self.find_devices, daemon=True).start()
+        events=self.events
+        def find_devices():
+            try: events.put((microphones(),None))
+            except Exception as exc: events.put(([],str(exc)))
+        threading.Thread(target=find_devices, daemon=True).start()
         self.timer = w.after(50, self.poll_devices)
 
     def button(self, parent, text, command, primary=False):
@@ -138,12 +142,6 @@ class RecorderPanel:
                 canvas.create_line(x, plot_height, x, plot_height+3, fill=border)
                 canvas.create_text(x, height-6, text=stamp(second)[:8], fill=muted, font=(self.app.family, 8))
         canvas.create_line(width-1, 0, width-1, plot_height, fill=accent)
-
-    def find_devices(self):
-        try:
-            self.events.put((microphones(), None))
-        except Exception as exc:
-            self.events.put(([], str(exc)))
 
     def poll_devices(self):
         self.timer = None
@@ -279,17 +277,19 @@ class RecorderPanel:
         self.close_button.pack(side='right', before=self.clock)
         if recording.usable():
             self.saved = recording.path
-            self.app.add([recording.path])
-            if getattr(recording, 'low_disk', False):
-                self.status.set('Disk alanı azaldı · kayıt kaydedildi ve kuyruğa eklendi')
-            else:
+            persisted=self.app.add([recording.path])
+            if persisted and mark_capture_queued(recording.path):
                 self.status.set('Kaydedildi · analiz kuyruğuna eklendi')
+            else:
+                self.status.set('Ses kaydedildi · kuyruk onayı alınamadı; kurtarma listesinde korunuyor')
+            if persisted and getattr(recording, 'low_disk', False):
+                self.status.set('Disk alanı azaldı · kayıt kaydedildi ve kuyruğa eklendi')
             self.level.set('Son 6 saniye')
             self.play.pack(side='right', padx=(5, 0))
             if self.embedded:
                 self.close_button.configure(text='Analize dön')
         else:
-            self.status.set('Kayıt tamamlanamadı.')
+            self.status.set('Kayıt tamamlanamadı · kurtarma listesine bakın.')
             self.level.set('')
             messagebox.showwarning('Kayıt tamamlanamadı', f'Kayıt klasörü: {recording.path.parent}\nGünlük: {recording.log.name}',
                                    parent=self.window)
@@ -334,3 +334,72 @@ def open_recorder(app, parent=None):
     if parent is not None:
         app.recorder_panel = panel
     return panel
+
+
+def open_capture_recovery(app):
+    """Explicit recovery; incomplete files remain on disk and are never overwritten."""
+    if app.job or app.recording_session is not None:
+        messagebox.showinfo('Kayıt kurtarma','Önce mevcut işlemi tamamlayın.',parent=app.root)
+        return None
+    pending=capture_pending(app.home)
+    if not pending:
+        messagebox.showinfo('Kayıt kurtarma','Bekleyen kayıt bulunamadı.',parent=app.root)
+        return None
+    win=tk.Toplevel(app.root)
+    win.title('SonaLore · Kayıt kurtarma')
+    win.transient(app.root)
+    win.geometry('600x330')
+    body=ttk.Frame(win,padding=12)
+    body.pack(fill='both',expand=True)
+    ttk.Label(body,text='Kuyruğa eklenemeyen mikrofon kayıtları',font=(app.family,13,'bold')).pack(anchor='w')
+    ttk.Label(body,text='Özgün ses dosyaları korunur. FLAC başlığı tamamlanmış kayıtlar kuyruğa eklenebilir; ses bütünlüğü analiz sırasında ayrıca kontrol edilir.',wraplength=550).pack(anchor='w',pady=6)
+    items=ttk.Treeview(body,columns=('record','state'),show='headings',selectmode='browse',height=6)
+    items.heading('record',text='Kayıt klasörü')
+    items.heading('state',text='Durum')
+    items.column('record',width=235)
+    items.column('state',width=220)
+    for index,(path,ready) in enumerate(pending):
+        items.insert('','end',iid=str(index),values=(path.parent.name,'Başlık tamamlanmış' if ready else 'Eksik / tamamlanmamış'))
+    items.pack(fill='both',expand=True)
+    detail=tk.StringVar(master=win,value='Bir kayıt seçin.')
+    ttk.Label(body,textvariable=detail,wraplength=550).pack(anchor='w',pady=6)
+    actions=ttk.Frame(body); actions.pack(fill='x')
+    def selected():
+        ids=items.selection()
+        return pending[int(ids[0])][0] if ids else None
+    def choose(event=None):
+        path=selected()
+        ready=path is not None and dict(capture_pending(app.home)).get(path,False)
+        detail.set(str(path.parent) if path is not None else 'Bir kayıt seçin.')
+        recover.configure(state='normal' if ready else 'disabled')
+    def queue_recording():
+        path=selected()
+        if app.job or app.recording_session is not None or path is None or not dict(capture_pending(app.home)).get(path,False):
+            choose()
+            return
+        if not app.add([path]):
+            detail.set('Kuyruk kaydedilemedi. Özgün kayıt ve kurtarma işareti korunuyor.')
+            return
+        if not mark_capture_queued(path):
+            detail.set('Kayıt kuyrukta; kurtarma işareti temizlenemedi.')
+            return
+        items.delete(*items.selection())
+        choose()
+        app.status.set('Kurtarılan kayıt analiz kuyruğuna eklendi.')
+    recover=ttk.Button(actions,text='Kuyruğa ekle',style='WorkspacePrimary.TButton',command=queue_recording,state='disabled')
+    recover.pack(side='left')
+    def folder():
+        path=selected()
+        if path is None: return
+        try:
+            import os,sys,subprocess
+            if sys.platform=='win32': os.startfile(path.parent)
+            else: subprocess.Popen(['xdg-open',str(path.parent)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            messagebox.showerror('Kayıt klasörü',str(exc),parent=win)
+    ttk.Button(actions,text='Klasörü aç',command=folder).pack(side='left',padx=6)
+    ttk.Button(actions,text='Kapat',command=win.destroy).pack(side='right')
+    items.bind('<<TreeviewSelect>>',choose)
+    win.bind('<Escape>',lambda event:win.destroy())
+    win.grab_set()
+    return win

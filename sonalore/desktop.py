@@ -39,7 +39,7 @@ from .interaction import system_motion_enabled
 from .motion_buttons import MotionButtons
 from .isolation import environment as isolation_python,ready as isolation_ready,interval as isolation_interval
 from .memory_window import open_memory
-from .record_window import open_recorder
+from .record_window import open_recorder, open_capture_recovery
 from .workspace import read_vocabulary_profiles, read_workspace, save_vocabulary_profile, valid_paths, write_workspace, SETTING_NAMES
 from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, tasks_csv, verify_playback_source, playback_start, recording_playback_source, filter_citation_ids
 
@@ -413,6 +413,7 @@ class Studio:
         self.more_menu.add_command(label='Kaydı çevir',command=self.open_translation)
         self.more_menu.add_command(label='Rapor sürümleri', command=self.show_report_history)
         self.more_menu.add_command(label='Depolama ve modeller', command=self.show_storage)
+        self.more_menu.add_command(label='Yarım kalan kayıtları kurtar', command=lambda:open_capture_recovery(self))
         self.more_menu.add_command(label='Kaynağı yeniden bağla',command=self.relink_source)
         self.more_menu.add_command(label='İki sesi ayır (deneysel)',command=self.open_isolation)
         export_menu = tk.Menu(self.more_menu, tearoff=False)
@@ -599,7 +600,7 @@ class Studio:
         self.failed_paths.difference_update(paths)
         for path in paths: self.audio_tracks.pop(path,None)
         self.refresh_queue(selection)
-        self.save_workspace()
+        return self.save_workspace()
 
     def handle_queue_event(self, event):
         if not self.active_paths or not isinstance(event, dict):
@@ -2066,13 +2067,14 @@ class Studio:
         if kind in ('analysis','template','translation','isolation'): self.cancel_button.pack(side='right',padx=(4,0))
         self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template','translation','isolation') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
+        events=self.events
         def worker():
             try:
                 with subprocess.Popen(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as proc:
-                    for line in proc.stdout: self.events.put(('line',line))
+                    for line in proc.stdout: events.put(('line',line))
                     code = proc.wait()
-            except OSError as exc: self.events.put(('line',str(exc)+'\n')); code = 1
-            self.events.put(('done',code))
+            except OSError as exc: events.put(('line',str(exc)+'\n')); code = 1
+            events.put(('done',code))
         threading.Thread(target=worker,daemon=True).start()
     def cancel(self):
         if self.job and self.kind in ('analysis','template','translation','isolation'):

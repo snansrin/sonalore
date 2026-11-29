@@ -46,3 +46,31 @@ class MemoryRecordingTests(unittest.TestCase):
             r.stop_at=0
             path.write_bytes(b'not a FLAC')
             self.assertFalse(r.usable())
+
+
+    def test_capture_recovery_only_marked_finalized_flac_and_preserves_audio(self):
+        import subprocess
+        from sonalore.recorder import capture_pending, mark_capture_queued, CAPTURE_PENDING
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            folder=home/'recordings'/'interrupted'
+            folder.mkdir(parents=True)
+            path=folder/'toplanti.flac'
+            save(folder/CAPTURE_PENDING,{'version':1,'filename':'toplanti.flac'})
+            self.assertEqual(capture_pending(home),[(path,False)])
+            path.write_bytes(b'incomplete')
+            self.assertEqual(capture_pending(home),[(path,False)])
+            path.unlink()
+            subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i',
+                            'sine=frequency=400:duration=0.3','-c:a','flac',str(path)],
+                            check=True,capture_output=True)
+            original=path.read_bytes()
+            self.assertEqual(capture_pending(home),[(path,True)])
+            other=home/'recordings'/'unrelated'
+            other.mkdir()
+            (other/'toplanti.flac').write_bytes(original)
+            save(other/CAPTURE_PENDING,{'version':1,'filename':'../outside.flac'})
+            self.assertEqual(capture_pending(home),[(path,True)])
+            self.assertTrue(mark_capture_queued(path))
+            self.assertEqual(capture_pending(home),[])
+            self.assertEqual(path.read_bytes(),original)

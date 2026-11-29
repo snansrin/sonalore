@@ -112,6 +112,44 @@ class DesktopTests(unittest.TestCase):
             finally:
                 root.destroy()
 
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name=='nt','desktop display needed')
+    def test_capture_recovery_keeps_marker_until_queue_persists(self):
+        from sonalore.desktop import Studio
+        from sonalore.record_window import open_capture_recovery
+        from sonalore.recorder import CAPTURE_PENDING
+        from sonalore.core import save
+        from sonalore.ui_theme import create_root
+        from tkinter import ttk
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            folder=home/'recordings'/'unfinished'; folder.mkdir(parents=True)
+            path=folder/'toplanti.flac'
+            subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','sine=duration=0.2',
+                            '-c:a','flac',str(path)],check=True,capture_output=True)
+            marker=folder/CAPTURE_PENDING
+            save(marker,{'version':1,'filename':path.name})
+            root=create_root()
+            try:
+                app=Studio(root,home)
+                win=open_capture_recovery(app)
+                root.update()
+                body=win.winfo_children()[0]
+                items=next(w for w in body.winfo_children() if isinstance(w,ttk.Treeview))
+                items.selection_set('0'); root.update()
+                actions=body.winfo_children()[-1]
+                button=next(w for w in actions.winfo_children() if w.cget('text')=='Kuyruğa ekle')
+                with patch.object(app,'save_workspace',return_value=False):
+                    button.invoke()
+                self.assertTrue(marker.exists())
+                button.invoke()
+                self.assertFalse(marker.exists())
+                self.assertEqual(app.paths,[path.resolve()])
+                self.assertTrue(path.is_file())
+                win.destroy()
+            finally:
+                root.destroy()
+
     def test_report_header_uses_real_duration_and_batch_count(self):
         rows = [dict(end=8),dict(end=11)]
         self.assertEqual(report_metadata(dict(rows=rows,duration=80), {'mode':'ollama'}),
