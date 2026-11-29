@@ -58,3 +58,24 @@ class WorkspaceLayoutTests(unittest.TestCase):
                 self.assertTrue(app.workspace_panes.winfo_ismapped())
             finally:
                 root.destroy()
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name=='nt','desktop display needed')
+    def test_archive_worker_does_not_retain_destroyed_tk_widgets(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root=create_root()
+            try:
+                app=Studio(root,Path(tmp))
+                with patch('sonalore.workspace_ui.threading.Thread') as thread:
+                    app.navigation.switch('home')
+                    worker=thread.call_args.kwargs['target']
+                self.assertNotIn('self',worker.__code__.co_freevars)
+                events=app.navigation.events
+            finally:
+                root.destroy()
+            # A delayed worker must safely finish even after the GUI is gone.
+            with patch('sonalore.workspace_ui.snapshot',return_value={'hits':[]}):
+                worker()
+            self.assertEqual(events.get_nowait()[1],{'hits':[]})
