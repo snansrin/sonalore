@@ -1775,8 +1775,9 @@ class Studio:
         ttk.Label(window,text='Ses örneklerini dinle, isimleri kendin doğrula.',font=(self.family,15,'bold')).pack(anchor='w',padx=18,pady=12)
         ttk.Label(window,text='İsimler bu kayıtla sınırlıdır; sesler otomatik kimlik olarak tanınmaz.').pack(anchor='w',padx=18)
         review=data.get('voice_review',{})
-        if isinstance(review,dict) and review.get('pairs'):
-            pairs=[p for p in review['pairs'] if isinstance(p,dict) and p.get('first') in labels and p.get('second') in labels]
+        if isinstance(review,dict) and isinstance(review.get('pairs'),list):
+            pairs=[p for p in review['pairs'] if isinstance(p,dict) and p.get('first') in labels and p.get('second') in labels
+                   and isinstance(p.get('similarity'),(int,float)) and math.isfinite(p['similarity']) and -1<=p['similarity']<=1]
             flagged=[p for p in pairs if p.get('review')]
             lines=['Benzer sesler · kayıt içi karşılaştırma (olasılık değildir).']
             for p in (flagged or pairs)[:3]:

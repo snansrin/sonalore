@@ -62,16 +62,20 @@ def synthesis_payload(notes,rows,limit):
                 continue
             note=ranked[category][i]
             refs=list(dict.fromkeys(note['refs']))
-            # Retain at least one complete cited source, never pretend an
-            # omitted reference was read by the synthesizer.
+            # A multi-source claim must keep all its references or be omitted.
+            # Never shrink a source row or erase uncertainty to fit the budget.
+            evidence=list(payload['evidence'])
             for ident in refs:
+                if ident in added:
+                    continue
                 row=source[ident]
                 compact=dict(id=ident,speaker=row.get('speaker','UNKNOWN'),text=row['text'])
-                candidate=dict(category=category,text=note['text'],refs=[ident])
-                evidence=payload['evidence']+([] if ident in added else [compact])
-                proposal=dict(notes=payload['notes']+[candidate],evidence=evidence)
-                if len(json.dumps(proposal,ensure_ascii=False).encode('utf-8'))<=limit:
-                    payload=proposal
-                    added.add(ident)
-                    break
+                if row.get('speaker_status'):
+                    compact['speaker_status']=row['speaker_status']
+                evidence.append(compact)
+            candidate=dict(category=category,text=note['text'],refs=refs)
+            proposal=dict(notes=payload['notes']+[candidate],evidence=evidence)
+            if len(json.dumps(proposal,ensure_ascii=False).encode('utf-8'))<=limit:
+                payload=proposal
+                added.update(refs)
     return payload

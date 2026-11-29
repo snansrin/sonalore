@@ -10,8 +10,23 @@ def sample_spans(turns, max_speakers=12, clips=3):
         if turn['end']-turn['start']>=2:
             groups.setdefault(turn['speaker'],[]).append(turn)
     ranked=sorted(groups,key=lambda k:(-sum(t['end']-t['start'] for t in groups[k]),k))[:max_speakers]
-    return {k:[(t['start'],min(t['end'],t['start']+6)) for t in
-               sorted(groups[k],key=lambda t:(-(t['end']-t['start']),t['start']))[:clips]] for k in ranked}
+    result={}
+    for label in ranked:
+        ordered=sorted(groups[label],key=lambda t:(-(t['end']-t['start']),t['start']))
+        chosen=[]
+        # Prefer independent turns, then non-overlapping samples within a long turn.
+        for t in ordered[:clips]:
+            first=t['start']
+            last=min(t['end'],first+6)
+            chosen.append((first,last))
+        for t in ordered[:clips]:
+            first=min(t['end'],t['start']+6)
+            while t['end']-first>=2 and len(chosen)<clips:
+                last=min(t['end'],first+6)
+                chosen.append((first,last))
+                first=last
+        result[label]=chosen
+    return result
 
 
 def unit(vector):

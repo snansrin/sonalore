@@ -101,7 +101,7 @@ class QualityProgramTests(unittest.TestCase):
         self.assertNotIn('embeddings',review)
         self.assertEqual(len(groups['A']),2)
         spans=sample_spans([dict(start=0,end=10,speaker='A'),dict(start=8,end=12,speaker='B')])
-        self.assertEqual(spans,{'A':[(0,6)],'B':[(10,12)]})
+        self.assertEqual(spans,{'A':[(0,6),(6,8)],'B':[(10,12)]})
 
     def test_voice_review_uses_pcm_and_local_embedding_stream_without_persisting_vectors(self):
         import tempfile,wave
@@ -129,3 +129,15 @@ class QualityProgramTests(unittest.TestCase):
             result=review_recording(wav,turns,Extractor())
             self.assertTrue(result['pairs'][0]['review'])
             self.assertEqual(list(Path(tmp).iterdir()),[wav])
+
+
+    def test_synthesis_never_strips_required_references(self):
+        from sonalore.recall import synthesis_payload
+        rows=[dict(id='S1',speaker='A',text='ilk'),dict(id='S2',speaker='UNKNOWN',text='uzun '*300,speaker_status='overlap')]
+        notes={f:[] for f in FIELDS}
+        notes['topics']=[dict(title='Birleşik',text='iki kaynaklı iddia',refs=['S1','S2'])]
+        small=synthesis_payload(notes,rows,500)
+        self.assertEqual(small,{'notes':[],'evidence':[]})
+        full=synthesis_payload(notes,rows,4000)
+        self.assertEqual(full['notes'][0]['refs'],['S1','S2'])
+        self.assertEqual(full['evidence'][1]['speaker_status'],'overlap')
