@@ -133,3 +133,51 @@ class SummaryLimitsTests(unittest.TestCase):
             with patch.object(analyst,'call',side_effect=ValueError('model unavailable')):
                 with self.assertRaisesRegex(ValueError,'model unavailable'):
                     analyst.answer('Bölüm?',rows)
+
+
+    def test_summary_progress_tracks_real_source_rows_across_retries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            analyst=self.make(Path(tmp))
+            def fake(group,allowed):
+                if len(group)>2:
+                    raise OutputLimit('length')
+                return extract(group)
+            with patch.object(analyst,'call',side_effect=fake), patch('sonalore.summary.stage') as stage:
+                analyst.summarize(self.rows())
+            pct=[call.args[1] for call in stage.call_args_list]
+            self.assertEqual(pct[0],0)
+            self.assertEqual(pct[-1],100)
+            self.assertEqual(pct,sorted(pct))
+            self.assertEqual(set(pct),{0,25,50,75,100})
+            self.assertIsNone(analyst._evidence_progress)
+
+    def test_cancel_after_successful_group_does_not_publish_partial_report(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            analyst=self.make(root,500)
+            rows=[dict(id=f'S{i}',speaker='A',text='Atlas '*45) for i in range(4)]
+            cancel=root/'cancel'
+            def fake(group,allowed):
+                cancel.touch()
+                return extract(group)
+            with patch.dict(os.environ,{'SONALORE_CANCEL_FILE':str(cancel)}), patch.object(analyst,'call',side_effect=fake) as call:
+                with self.assertRaises(KeyboardInterrupt):
+                    analyst.summarize(rows)
+            self.assertEqual(call.call_count,1)
+            self.assertIsNone(analyst._evidence_progress)
+
+    def test_question_progress_includes_limited_group_without_fake_answer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            analyst=self.make(Path(tmp))
+            def fake(data,allowed,instruction):
+                if 'S7' in allowed:
+                    raise OutputLimit('length')
+                return {'details':[dict(text=r['text'],refs=[r['id']]) for r in data['evidence']]}
+            with patch.object(analyst,'call',side_effect=fake),patch('sonalore.summary.stage') as stage:
+                result=analyst.answer('Bölüm?',self.rows())
+            pct=[call.args[1] for call in stage.call_args_list]
+            self.assertEqual(pct,sorted(pct))
+            self.assertEqual(pct[-1],100)
+            self.assertEqual(analyst.answer_limited,1)
+            self.assertEqual({r for n in result for r in n['refs']},{f'S{i}' for i in range(7)})
