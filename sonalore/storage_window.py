@@ -41,6 +41,7 @@ def open_storage(app):
     buttons.pack(fill='x')
     events = queue.Queue()
     active = [False]
+    timer = [None]
 
     def worker(action=None):
         try:
@@ -53,10 +54,11 @@ def open_storage(app):
             events.put((None, str(exc)))
 
     def poll():
+        timer[0] = None
         try:
             result, error = events.get_nowait()
         except queue.Empty:
-            window.after(100, poll)
+            timer[0] = window.after(100, poll)
             return
         active[0] = False
         for button in (refresh, clean, memory):
@@ -77,7 +79,7 @@ def open_storage(app):
             button.configure(state='disabled')
         status.set('Disk kullanımı ölçülüyor…')
         threading.Thread(target=worker, args=(action,), daemon=True).start()
-        window.after(100, poll)
+        timer[0] = window.after(100, poll)
 
     def confirm(action):
         if app.job or app.recording_session is not None:
@@ -91,7 +93,12 @@ def open_storage(app):
     memory = ttk.Button(buttons, text='Hafıza indeksini temizle', command=lambda: confirm('memory'))
     for button in (refresh, clean, memory):
         button.pack(side='left', padx=(0, 6))
-    ttk.Button(buttons, text='Kapat', command=window.destroy).pack(side='right')
+    def close():
+        if timer[0] is not None:
+            window.after_cancel(timer[0])
+        window.destroy()
+    window.protocol('WM_DELETE_WINDOW', close)
+    ttk.Button(buttons, text='Kapat', command=close).pack(side='right')
     window.grab_set()
     run()
     return window
