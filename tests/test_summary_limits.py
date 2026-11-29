@@ -1,0 +1,76 @@
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from sonalore.summary import Analyst, OutputLimit, FIELDS, extract
+from sonalore.report import render, NOTE_WARNINGS
+from sonalore.core import load
+
+
+class SummaryLimitsTests(unittest.TestCase):
+    def make(self,root,chunk=10000):
+        return Analyst(SimpleNamespace(llm='local',chunk_bytes=chunk,report_language='Turkish'),root/'cache')
+
+    def rows(self):
+        return [dict(id=f'S{i}',speaker='A',text=f'Bölüm {i}',start=i,end=i+1) for i in range(8)]
+
+    def test_truncated_group_is_split_without_losing_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            analyst=self.make(Path(tmp))
+            rows=self.rows()
+            def fake(group,allowed):
+                self.assertEqual(allowed,{r['id'] for r in group})
+                if len(group)>2: raise OutputLimit('length')
+                return extract(group)
+            with patch.object(analyst,'call',side_effect=fake) as call:
+                notes,mode=analyst.summarize(rows)
+            self.assertEqual(call.call_count,7)
+            self.assertEqual(mode,'ollama')
+            self.assertEqual({i for n in notes['details'] for i in n['refs']},{r['id'] for r in rows})
+
+    def test_irreducible_truncation_preserves_transcript_and_labels_mixed_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            analyst=self.make(root)
+            rows=self.rows()
+            def fake(group,allowed):
+                if 'S7' in allowed: raise OutputLimit('length')
+                return extract(group)
+            with patch.object(analyst,'call',side_effect=fake):
+                notes,mode=analyst.summarize(rows)
+            self.assertEqual(mode,'mixed')
+            self.assertEqual({i for n in notes['details'] for i in n['refs']},{r['id'] for r in rows})
+            self.assertTrue(any(n['refs']==['S7'] and 'AI sınırı' in n['title'] for n in notes['details']))
+            render(root,'Test',rows,notes,mode,analyst.overview(notes))
+            self.assertEqual(load(root/'notes.json')['mode'],'mixed')
+            self.assertIn(NOTE_WARNINGS['mixed'],(root/'report.html').read_text(encoding='utf-8'))
+
+    def test_retry_budget_and_other_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            analyst=self.make(Path(tmp))
+            rows=[dict(id=f'S{i}',speaker='A',text=str(i)) for i in range(60)]
+            with patch.object(analyst,'call',side_effect=OutputLimit('length')) as call:
+                notes,mode=analyst.summarize(rows)
+            self.assertLessEqual(call.call_count,15)
+            self.assertEqual(mode,'extractive')
+            self.assertEqual(len({i for n in notes['details'] for i in n['refs']}),60)
+            with patch.object(analyst,'call',side_effect=ValueError('model unavailable')):
+                with self.assertRaisesRegex(ValueError,'model unavailable'):
+                    analyst.summarize(rows)
+            with patch.object(analyst,'call',side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    analyst.summarize(rows)
+            with patch.object(analyst,'call',side_effect=OutputLimit('length')):
+                with self.assertRaises(OutputLimit):
+                    analyst.summarize_profile(rows,'meeting')
+
+    def test_single_oversized_row_is_preserved_without_overbudget_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            analyst=self.make(Path(tmp),500)
+            rows=[dict(id='S1',speaker='A',text='uzun metin '*300)]
+            with patch.object(analyst,'call') as call:
+                notes,mode=analyst.summarize(rows)
+            call.assert_not_called()
+            self.assertEqual(mode,'extractive')
+            self.assertEqual(notes['details'][0]['text'],rows[0]['text'].strip())

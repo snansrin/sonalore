@@ -125,3 +125,7 @@ Yayın iş akışı: sürüm numarası değişmeden main ilerlediğinde mevcut d
 ### AUDIO-05 — 0.3.14 mikrofon kurtarma adayı
 
 Kayıt başlamadan yerel kurtarma işareti oluşturulur. Kayıt analiz kuyruğuna kalıcı yazılmadan işaret kaldırılmaz. Yarım kalan kayıtlar ekranında yalnız uygulamaya ait işaretli FLAC'lar listelenir; tamamlanmış STREAMINFO başlığı olanlar kullanıcı seçimiyle yeniden kuyruğa eklenebilir. Eksik dosyalar silinmez ve otomatik onarılmaz; tam decode ve fiziksel mikrofon/kesinti kabulü açık. Mikrofon aygıtı arama ve analiz işçileri Tk nesnelerini tutmaz. Otomatik güncelleme, model ve kayıt dizinleri değişmez.
+
+### 0.3.14 — LLM çıktı sınırı kullanıcı regresyonu
+
+Ollama done_reason=length tamamlanmamış yanıtı önbelleğe yazmadan reddeder. Normal rapor üretiminde yalnız taşan kanıt grupları özgün kaynak kimlikleri korunarak ikiye bölünür; başlangıç grubu başına en çok 15 deneme ve 6 bölme derinliği. Kalan parçalar açık kaynak alıntısı olarak korunur; karma mod ve uyarı raporda görünür. Başarılı mevcut not önbelleği anahtarları değiştirilmez. Şablon raporu sınır aşımı devam ederse özgün raporu koruyarak başarısız olur. Model erişim hataları ve iptal gizlenmez. Kullanıcının özel MP3'ü ile kabul açık; sentetik regresyonlar eklendi.

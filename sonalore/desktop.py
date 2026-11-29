@@ -108,7 +108,7 @@ def report_metadata(transcript, notes, batch=False):
             parts.insert(0, stamp(duration)[:8])
     mode = notes.get('mode')
     if isinstance(mode, str) and mode in NOTE_WARNINGS:
-        parts.append('Yerel özet' if mode == 'ollama' else 'Alıntı notları')
+        parts.append({'ollama':'Yerel özet','extractive':'Alıntı notları','mixed':'Yerel özet + alıntılar'}[mode])
     return ' · '.join(parts)
 
 
@@ -1614,7 +1614,7 @@ class Studio:
                 description.set('')
                 restore_button.configure(state='disabled')
                 return
-            mode = {'ollama':'Yerel AI', 'extractive':'Alıntı notları'}.get(item['mode'], 'Bilinmiyor')
+            mode = {'ollama':'Yerel AI', 'extractive':'Alıntı notları','mixed':'Yerel AI + alıntılar'}.get(item['mode'], 'Bilinmiyor')
             count = str(item['rows']) if item['rows'] is not None else 'Bilinmiyor'
             description.set(f'Konuşma bölümü: {count} · Özet: {mode}\n' +
                             ('Rapor dosyaları mevcut.' if item['complete'] else 'Eksik sürüm yalnızca görüntülenebilir.'))
@@ -1785,7 +1785,7 @@ class Studio:
             if not model:
                 try: old=load(directory/'notes.json')
                 except (OSError,ValueError): old={}
-                if old.get('mode')=='ollama': messagebox.showinfo('Yerel model','Önce raporun Ollama modelini gelişmiş ayarlarda belirtin.',parent=window); return
+                if old.get('mode') in ('ollama','mixed'): messagebox.showinfo('Yerel model','Önce raporun Ollama modelini gelişmiş ayarlarda belirtin.',parent=window); return
             path=directory/'speaker-names.pending.json'; save(path,mapping)
             args=[sys.executable,'-u','-m','sonalore','rename-speakers',str(directory),str(path),'--cache',str(self.home/'cache'),'--out',str(self.home/'reports'),'--report-language',data.get('report_language','Turkish')]
             if model: args+=['--llm',model]
@@ -2059,7 +2059,7 @@ class Studio:
                    cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
-        self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False
+        self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False; self.summary_warning = False
         self.completed_count = 0
         self.update_queue_hint()
         self.progress_value.set('')
@@ -2118,6 +2118,7 @@ class Studio:
                     self.job_lines.append(value); self.job_lines = self.job_lines[-100:]
                     if value.startswith('CUDA:'): self.gpu_failed = True
                     if value.startswith('UYARI:'): self.speaker_warning = True
+                    if value.startswith('ÖZET UYARISI:'): self.summary_warning = True
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
                 self.bar.pack_forget()
@@ -2148,6 +2149,8 @@ class Studio:
                     self.show_failure(value, pending=pending if self.kind == 'analysis' else None)
                 if value == 0 and self.speaker_warning:
                     self.status.set('Tamamlandı · konuşmacı ayrımı yok. Konuşmacılar düğmesinden kurulumu kontrol edin.')
+                if value == 0 and self.summary_warning:
+                    self.status.set('Tamamlandı · bazı AI bölümleri kaynak alıntılarıyla korundu' + (' · konuşmacı ayrımı yok' if self.speaker_warning else ''))
                 if self.kind == 'local-model-setup':
                     model = self.model_setup_pending
                     self.model_setup_pending = None

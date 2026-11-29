@@ -286,7 +286,8 @@ def batch_report(a, batch, analyst):
     identity = [{k: v for k, v in source.items() if k not in ('source_signature','audio_index','recording_id','sha256')} for source in sources]
     directory = a.out / ('batch-' + key(identity)[:12])
     notes = merge(parts)
-    mode = 'ollama' if all(b[4]=='ollama' for b in batch) else 'extractive'
+    modes={b[4] for b in batch}
+    mode=next(iter(modes)) if len(modes)==1 else 'mixed'
     save(directory/'sources.json', sources)
     save(directory/'batch-transcript.json', dict(rows=rows, sources=sources))
     render(directory, 'Toplu analiz — '+str(len(batch))+' kayıt', rows, notes, mode, analyst.overview(notes))
