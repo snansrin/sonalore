@@ -38,3 +38,7 @@ Bütün kaynak açma eylemleri arşivde mevcut kayıt ve kaynak kimliğine yönl
 Arşiv görünümlerinde dört gerçek metrik kartı (kayıt, konuşma bölümü, karar ve görev adayları), görünüm başlığı, arama temizleme, seçili kaynak için birincil açma eylemi ve boş/yükleniyor/sonuç bulunamadı durumları kullanılır. Anlamsal arama yalnız Hafıza görünümünde gösterilir. Bilgi ağı henüz gönderilmemiş metni değil tamamlanmış arama sorgusunu kullanır. Yeni GUI bağımlılığı ve kalıcı arşiv kopyası eklenmez. CI ve fiziksel DPI/görsel denetim sonuçlanmadan UI-01/UI-05 tamamlanmış sayılmaz.
 
 Ana sayfadaki metrik kartları diğer görünümlerde gizlenerek içerik alanı genişletilir. Görevler görünümünde mevcut Açık / Devam ediyor / Tamamlandı durumları sonuç sınırı uygulanmadan filtrelenir; bu durumlar kullanıcı onayıyla eşanlamlı değildir. Uzun kaynak metinleri ve tablolar kaydırılabilir.
+
+### Kayıt ekranı ve marka
+
+Uygulama içindeki marka, mevcut SonaLore tüy/dalga çiziminin altın piksel maskesinden oluşur; mavi simge kutusu gösterilmez. Açık temada koyu altın, koyu temada açık altın kullanılır. Windows kısayol ve görev çubuğu ICO dosyası değişmez. Arşivde gerçek kayıt/filtre adedi, dar ekranda satıra sığan analiz profili ve kayıt seçimine bağlı inceleme düğmeleri gösterilir.

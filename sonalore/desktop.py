@@ -22,7 +22,7 @@ from .report import (LABELS, NOTE_WARNINGS, REPORT_ORDER, REVISION_DIRECTORY,
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, read_glossary, remember_glossary
 from .ui_theme import (ACTIVE_LINK, CONTROL_BORDER, DARK, INK, PAPER, SIDEBAR, WHITE, MUTED, ACCENT as TEAL,
-                       LINE, SELECT, apply_theme, configure, create_root, refresh_windows_shortcut)
+                       LINE, SELECT, apply_theme, brand_drawing, configure, create_root, refresh_windows_shortcut)
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
@@ -161,8 +161,11 @@ class Studio:
         self.sidebar_minimum = round(224 * scale)
         self.workspace_panes.add(side, width=self.sidebar_width, minsize=self.sidebar_minimum, stretch='never')
         brand = tk.Frame(side, bg=SIDEBAR); brand.pack(fill='x', padx=16, pady=(20, 15))
-        self.brand_logo = tk.PhotoImage(master=root, data=files('sonalore').joinpath('logo.png').read_bytes())
-        tk.Label(brand, image=self.brand_logo, bg=SIDEBAR).pack(side='left', padx=(0, 9))
+        self.brand_source = tk.PhotoImage(master=root, data=files('sonalore').joinpath('logo.png').read_bytes())
+        self.brand_drawings = {dark: brand_drawing(root, self.brand_source, dark) for dark in (False, True)}
+        self.brand_logo = self.brand_drawings[False]
+        self.brand_logo_label = tk.Label(brand, image=self.brand_logo, bg=SIDEBAR, bd=0, highlightthickness=0)
+        self.brand_logo_label.pack(side='left', padx=(0, 7))
         tk.Label(brand, text='SonaLore', bg=SIDEBAR, fg=INK, font=(self.family, 20, 'bold')).pack(side='left')
         tk.Label(side, text='KAYIT EKLE', bg=SIDEBAR, fg=MUTED,
                  font=(self.family, 9, 'bold')).pack(anchor='w', padx=16, pady=(0, 5))
@@ -186,10 +189,14 @@ class Studio:
         self.queue_remove.pack(side='right', fill='x', expand=True, padx=(4, 0))
         tk.Frame(side, bg=LINE, height=1).pack(fill='x', padx=16, pady=9)
         self.archive_heading = tk.StringVar(value='Kayıt arşivi')
+        self.archive_count = tk.StringVar(value='')
         heading = tk.Frame(side, bg=SIDEBAR); heading.pack(fill='x', padx=16, pady=(0, 5))
         tk.Label(heading, textvariable=self.archive_heading, bg=SIDEBAR, fg=INK, font=(self.family, 12, 'bold')).pack(side='left')
         self.button(heading,'Yenile',self.refresh).pack(side='right')
-        tk.Label(side, text='Arşivde ara', bg=SIDEBAR, fg=MUTED, font=(self.family, 9)).pack(anchor='w', padx=16)
+        archive_info = tk.Frame(side,bg=SIDEBAR)
+        archive_info.pack(fill='x',padx=16)
+        tk.Label(archive_info,text='Arşivde ara',bg=SIDEBAR,fg=MUTED,font=(self.family,9)).pack(side='left')
+        tk.Label(archive_info,textvariable=self.archive_count,bg=SIDEBAR,fg=MUTED,font=(self.family,9)).pack(side='right')
         ttk.Entry(side, textvariable=self.filter).pack(fill='x', padx=16)
         footer = tk.Frame(side, bg=SIDEBAR); footer.pack(side='bottom', fill='x', padx=16, pady=(4, 12))
         self.button(footer, 'Tema değiştir', self.toggle_theme).pack(side='left', fill='x', expand=True)
@@ -241,8 +248,10 @@ class Studio:
         self.cancel_button.configure(state='disabled')
         opts = tk.Frame(analysis_card, bg=WHITE, padx=12); opts.pack(fill='x')
         opts.columnconfigure(0,weight=1)
-        tk.Label(opts,textvariable=self.setting_hint,bg=WHITE,fg=MUTED,anchor='w',
-                 font=(self.family,10)).grid(row=0,column=0,sticky='ew',padx=(0,5))
+        self.profile_label = tk.Label(opts,textvariable=self.setting_hint,bg=WHITE,fg=MUTED,anchor='w',
+                                      justify='left',width=1,font=(self.family,10))
+        self.profile_label.grid(row=0,column=0,sticky='ew',padx=(0,5))
+        self.profile_label.bind('<Configure>',lambda event:self.profile_label.configure(wraplength=max(80,event.width-4)))
         for variable in (self.model,self.language,self.device,self.quality,self.llm):
             variable.trace_add('write',lambda *_: self.update_setting_hint())
         self.update_setting_hint()
@@ -368,8 +377,11 @@ class Studio:
         self.more_menu.add_cascade(label='Dışa aktar', menu=export_menu)
         self.more_button.configure(menu=self.more_menu); self.more_button.grid(row=0,column=2,padx=(4,0))
         review = tk.Frame(report_card,bg=WHITE); review.pack(fill='x',padx=12)
+        self.review_buttons = {}
         for text, fn in [('Dinle / düzelt',self.timeline),('Konuşmacılar',self.speaker_dialog),('Kayda sor',self.ask_recording)]:
-            self.button(review,text,fn,primary=text=='Dinle / düzelt').pack(side='left',padx=(0,4))
+            button = self.button(review,text,fn,primary=text=='Dinle / düzelt')
+            button.pack(side='left',padx=(0,4))
+            self.review_buttons[text]=button
         self.button(review, 'Ara', self.show_report_search).pack(side='right')
         search = self.report_search = tk.Frame(report_card, bg=WHITE)
         tk.Label(search,text='Raporda ara',bg=WHITE,fg=MUTED,font=(self.family,9)).pack(side='left',padx=(0,6))
@@ -727,6 +739,7 @@ class Studio:
         matches = [(path, title) for path, title in self.archive_entries
                    if query in searchable(title) or query in searchable(path.name)]
         self.reports = [path for path, _ in matches]
+        self.archive_count.set(f'{len(matches)} / {len(self.archive_entries)}' if query else f'{len(matches)} kayıt')
         self.archive.delete(0, 'end')
         if matches:
             self.archive.insert('end', *(title for _, title in matches))
@@ -925,6 +938,8 @@ class Studio:
         self.remove_button.configure(state='normal' if path else 'disabled')
         self.rename_button.configure(state='normal' if self.selected else 'disabled')
         self.report_button.configure(state='normal' if self.selected else 'disabled')
+        for button in self.review_buttons.values():
+            button.configure(state='disabled')
         self.report_meta.set('')
         self.citations = {}
         self.batch_review = False
@@ -952,6 +967,9 @@ class Studio:
             return
         data_path = self.selected/'transcript.json'
         self.batch_review = not data_path.is_file()
+        if not self.batch_review:
+            for button in self.review_buttons.values():
+                button.configure(state='normal')
         if self.batch_review:
             data_path = self.selected/'batch-transcript.json'
         data = {}
@@ -1510,6 +1528,8 @@ class Studio:
         visit(self.root)
         self.motion_buttons.set_dark(self.dark)
         apply_theme(self.root, self.dark)
+        self.brand_logo = self.brand_drawings[self.dark]
+        self.brand_logo_label.configure(image=self.brand_logo)
         accent = ACTIVE_LINK if self.dark else TEAL
         self.status_label.configure(fg=accent)
         for w in self.views.values():

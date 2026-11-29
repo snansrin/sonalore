@@ -12,6 +12,47 @@ from sonalore.core import pcm_input
 import wave
 
 class DesktopTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name == 'nt', 'desktop display needed')
+    def test_header_uses_only_original_quill_drawing_and_live_archive_state(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root, BRAND_LIGHT, BRAND_DARK
+        from sonalore.core import save
+        with tempfile.TemporaryDirectory() as d:
+            root = create_root()
+            try:
+                home = Path(d)
+                app = Studio(root, home)
+                root.update()
+                source = app.brand_source
+                mask = [(x, y) for y in range(source.height()) for x in range(source.width())
+                        if not source.transparency_get(x, y)
+                        and source.get(x, y)[0] > source.get(x, y)[2] + 16
+                        and source.get(x, y)[1] > source.get(x, y)[2] + 8]
+                self.assertGreater(len(mask), 40)
+                self.assertLess(len(mask), 500)
+                for y in range(source.height()):
+                    for x in range(source.width()):
+                        self.assertEqual(app.brand_logo.transparency_get(x, y), (x,y) not in mask)
+                x,y = mask[0]
+                self.assertEqual(app.brand_logo.get(x,y),tuple(int(BRAND_LIGHT[i:i+2],16) for i in (1,3,5)))
+                app.toggle_theme()
+                self.assertEqual(app.brand_logo.get(x,y),tuple(int(BRAND_DARK[i:i+2],16) for i in (1,3,5)))
+                self.assertEqual(app.archive_count.get(), '0 kayıt')
+                self.assertTrue(all(b.instate(['disabled']) for b in app.review_buttons.values()))
+                report=home/'reports'/'Toplantı'
+                report.mkdir(parents=True)
+                (report/'report.html').touch()
+                save(report/'transcript.json',{'rows':[{'id':'S1','start':0,'end':1,'speaker':'A','text':'Deneme'}]})
+                app.refresh(select=report)
+                root.update()
+                self.assertEqual(app.archive_count.get(),'1 kayıt')
+                self.assertTrue(all(not b.instate(['disabled']) for b in app.review_buttons.values()))
+                app.filter.set('eşleşmeyen')
+                self.assertEqual(app.archive_count.get(),'0 / 1')
+                self.assertTrue(all(b.instate(['disabled']) for b in app.review_buttons.values()))
+            finally:
+                root.destroy()
+
     def test_report_header_uses_real_duration_and_batch_count(self):
         rows = [dict(end=8),dict(end=11)]
         self.assertEqual(report_metadata(dict(rows=rows,duration=80), {'mode':'ollama'}),
