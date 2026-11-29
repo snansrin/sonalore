@@ -35,3 +35,12 @@ class SpeakerCorrectionTests(unittest.TestCase):
             with self.assertRaises(ValueError): preserve_corrections(folder,changed)
             changed=self.sample(); changed['rows'][1]['speaker']='B'
             with self.assertRaises(ValueError): preserve_corrections(folder,changed)
+
+    def test_unknown_is_available_and_original_overlap_is_preserved(self):
+        raw=self.sample()
+        raw['rows'][0].update(speaker_overlap=.4,speaker_status='overlap',speaker_candidates=['A','B'])
+        data=speaker_corrected(raw,{'S1':'UNKNOWN'})
+        self.assertEqual(data['rows'][0]['speaker'],'UNKNOWN')
+        self.assertEqual(data['rows'][0]['speaker_original']['speaker_overlap'],.4)
+        self.assertEqual(data['rows'][0]['speaker_status'],'unassigned')
+        self.assertEqual(speaker_corrected(data,{'S1':'A'}),raw)

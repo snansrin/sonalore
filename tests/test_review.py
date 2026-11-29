@@ -294,6 +294,36 @@ class ReviewTests(unittest.TestCase):
             finally: root.destroy()
 
     @unittest.skipUnless(__import__('os').environ.get('DISPLAY') or __import__('os').name=='nt','desktop display needed')
+    def test_segment_speaker_draft_reopens_and_is_revision_scoped(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp); root=create_root()
+            try:
+                app=Studio(root,home)
+                folder=home/'reports'/'record'; folder.mkdir(parents=True)
+                data=dict(rows=[dict(id='S1',speaker='A',start=0,end=1,text='Bir'),
+                                dict(id='S2',speaker='A',start=1,end=2,text='İki')])
+                save(folder/'transcript.json',data)
+                app.selected=folder
+                editor=app.timeline(); root.update()
+                with patch('sonalore.transcript_editor.messagebox.askyesno',return_value=True):
+                    editor.new_speaker()
+                self.assertEqual(editor.speaker_pending,{'S1':'SPEAKER_MANUAL_01'})
+                self.assertEqual(load(folder/'transcript-edits.pending.json')['version'],2)
+                self.assertEqual(load(folder/'transcript.json'),data)
+                with patch('sonalore.transcript_editor.messagebox.askyesnocancel',return_value=True):
+                    editor.close()
+                editor=app.timeline(); root.update()
+                self.assertEqual(editor.current_label('S1'),'SPEAKER_MANUAL_01')
+                self.assertEqual(editor.current_label('S2'),'A')
+                with patch.object(app,'spawn') as spawn:
+                    editor.apply()
+                spawn.assert_called_once()
+                self.assertEqual(load(folder/'transcript-edits.pending.json')['speaker_changes'],{'S1':'SPEAKER_MANUAL_01'})
+            finally: root.destroy()
+
+    @unittest.skipUnless(__import__('os').environ.get('DISPLAY') or __import__('os').name=='nt','desktop display needed')
     def test_summary_citation_opens_exact_editor_row_and_bookmark_can_be_found(self):
         from sonalore.desktop import Studio
         from sonalore.report import render

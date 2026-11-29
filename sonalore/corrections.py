@@ -44,7 +44,7 @@ def speaker_corrected(data,changes):
     """
     rows=data['rows']
     ids={r['id'] for r in rows}
-    labels={speaker_label(r) for r in rows}
+    labels={speaker_label(r) for r in rows}|{'UNKNOWN'}
     labels.update(speaker_label(r['speaker_original']) for r in rows if isinstance(r.get('speaker_original'),dict))
     if len(ids)!=len(rows) or not isinstance(changes,dict) or not changes.keys()<=ids:
         raise ValueError('Geçersiz konuşmacı düzeltme kimliği.')
@@ -67,7 +67,6 @@ def speaker_corrected(data,changes):
                 r.update(original)
                 r.pop('speaker_original',None)
                 if label in names: r.update(speaker_id=label,speaker=names[label])
-                elif 'speaker_id' in r: r['speaker']=label
             else:
                 r.update(speaker_original=original,speaker_id=label,speaker=names.get(label) or label,
                          speaker_status='reviewed' if label!='UNKNOWN' else 'unassigned',

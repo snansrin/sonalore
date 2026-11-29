@@ -192,6 +192,8 @@ class TranscriptEditor:
             text = 'Konuşmacı doğrulandı'
         elif r.get('edited'):
             text = 'Düzeltilmiş'
+        elif r.get('speaker_status') in ('boundary','overlap','unassigned'):
+            text = 'Konuşmacı kontrolü'
         elif r['id'] in self.uncertain:
             text = 'Kelime kontrolü'
         elif isinstance(confidence, (int, float)):
@@ -266,7 +268,9 @@ class TranscriptEditor:
         self.table.delete(*self.table.get_children())
         for ident,r in self.rows.items():
             confidence=r.get('confidence')
-            if self.low.get() and (r.get('edited') or (ident not in self.uncertain and (not isinstance(confidence,(int,float)) or confidence >= .65))): continue
+            speaker_uncertain=r.get('speaker_status') in ('boundary','overlap','unassigned') and ident not in self.speaker_pending
+            text_uncertain=not r.get('edited') and (ident in self.uncertain or (isinstance(confidence,(int,float)) and confidence<.65))
+            if self.low.get() and not (speaker_uncertain or text_uncertain): continue
             if self.marked.get() and bookmark_for(self.bookmarks, r) is None:
                 continue
             self.table.insert('','end',iid=ident,values=(stamp(r['start'])[:8],self.display_label(self.current_label(ident)),self.label(r),self.value(ident)))
