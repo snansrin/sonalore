@@ -9,6 +9,8 @@ from .core import write, save, load, key
 from .report_profiles import PROFILES
 import tempfile
 from .mindmap import evidence_map, MAP_CSS
+from .speaker_evidence import STATUS_LABELS
+from .memory_ledger import ledger_entries
 
 LABELS = dict(topics='Ana konular', projects='Projeler', decisions='Kararlar', actions='Yapılacaklar', risks='Riskler / sorunlar', questions='Açık sorular', details='Detaylı notlar')
 REPORT_ORDER = ('decisions', 'actions', 'topics', 'projects', 'risks', 'questions', 'details')
@@ -50,6 +52,7 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_pr
             suffix = f" | Sorumlu: {md(n['owner'] or 'belirtilmedi')} | Tarih: {md(n['due'] or 'belirtilmedi')}"
         speakers = ', '.join(dict.fromkeys(source[i]['speaker'] for i in n['refs'] if i in source))
         return f"- **{md(n['title'])}:** {md(n['text'])}{suffix} | Konuşan: {md(speakers)} ({md(refs)})"
+    ledger = ledger_entries(rows, notes)
     warning = NOTE_WARNINGS[mode]
     lines = [f'# {md(title)}', '', warning, '', '## Tek bakışta', '']
     for f in REPORT_ORDER[:-1]:
@@ -58,6 +61,9 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_pr
     full = [f'# {md(title)} — Tam ve detaylı özet', '', warning, '']
     for f in REPORT_ORDER:
         full.extend([f'## {LABELS[f]}', *[item(n) for n in notes[f]], *(['- Belirlenmedi.'] if not notes[f] else []), ''])
+    full.extend(['## Hafıza zaman çizelgesi', '', 'Kaynaklı not adayları; insan onayı yerine geçmez.', ''])
+    for entry in ledger:
+        full.append(f"- {stamp(entry['start'])} · **{md(entry['kind'])}** · {md(entry['text'])} ({md(', '.join(entry['refs']))})")
     write(directory/'summary.md', '\n'.join(full))
     save(directory/'notes.json', dict(mode=mode, sections=notes))
     # Standalone safe offline HTML, no scripts, network requests or remote fonts.
@@ -74,6 +80,21 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_pr
         return ' '.join(f'<a class="source" href="#{esc(i,quote=True)}">{esc(i)} · {stamp(source[i]["start"])[:8]}</a>'
                         for i in refs if i in source)
 
+    def review_badges(row):
+        labels = []
+        if row.get('edited'): labels.append('Düzeltilmiş')
+        status = STATUS_LABELS.get(row.get('speaker_status'))
+        if status: labels.append(status)
+        if isinstance(row.get('confidence'), (int, float)) and row['confidence'] < .65:
+            labels.append('Dinleyerek kontrol edin')
+        return ' '.join('<span class="review">' + esc(label) + '</span>' for label in labels)
+    ledger_cards = []
+    for entry in ledger:
+        meta = ''
+        if entry['category'] == 'actions':
+            meta = '<p class="meta">Sorumlu: ' + esc(entry['owner'] or 'Belirtilmedi') + ' · Tarih: ' + esc(entry['due'] or 'Belirtilmedi') + '</p>'
+        ledger_cards.append(f'<article class="memory-entry"><time>{stamp(entry["start"])[:8]}</time><div><span class="meta">{esc(entry["kind"])}</span><h3>{esc(entry["title"])}</h3><p>{esc(entry["text"])}</p>{meta}<blockquote>{esc(entry["evidence"])}</blockquote><footer>{source_links(entry["refs"])}</footer></div></article>')
+    ledger_html = '<section id="memory"><h2>Hafıza zaman çizelgesi</h2><p class="meta">Kaynak zamanı sıralı not adayları. Alıntıyı kontrol edin; doğrulanmış karar veya görev değildir.</p>' + (''.join(ledger_cards) or '<p class="empty">Kaynaklı not adayı yok.</p>') + '</section>'
     map_html = evidence_map(notes, LABELS, source, source_links)
     focus = []
     if view:
@@ -96,7 +117,7 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_pr
             people = speaker_badges(source[i]['speaker'] for i in n['refs'] if i in source)
             cards.append(f'<article><h3>{esc(n["title"])}</h3><p>{esc(n["text"])}</p>{meta}{people}<footer>{refs}</footer></article>')
         sections.append(f'<section id="section-{f}"><div class="sectionhead"><h2>{LABELS[f]}</h2><span>{len(cards)} not</span></div><div class="cards">{"".join(cards) or "<p class=empty>Belirlenmedi.</p>"}</div></section>')
-    transcript_rows = ''.join(f'<article class="utterance" id="{esc(r["id"],quote=True)}"><div class="meta">{esc(r["id"])} · {stamp(r["start"])} {speaker_badges([r["speaker"]])} {"<span class=review>Düzeltilmiş</span>" if r.get("edited") else "<span class=review>Dinleyerek kontrol edin</span>" if isinstance(r.get("confidence"),(int,float)) and r["confidence"]<.65 else ""}</div><p>{esc(r["text"])}</p></article>' for r in rows)
+    transcript_rows = ''.join(f'<article class="utterance" id="{esc(r["id"],quote=True)}"><div class="meta">{esc(r["id"])} · {stamp(r["start"])} {speaker_badges([r["speaker"]])} {review_badges(r)}</div><p>{esc(r["text"])}</p></article>' for r in rows)
     duration = max((r['end'] for r in rows), default=0)
     metrics = ''.join(f'<a class="metric" href="#section-{f}"><strong>{len(notes[f])}</strong><span>{LABELS[f]}</span></a>' for f in (view['metrics'] if view else ('decisions','actions','risks','questions')))
     nav = ''.join(f'<a href="#section-{f}">{LABELS[f]}</a>' for f in html_order)
@@ -110,6 +131,11 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_pr
                      border-radius:6px;margin:12px 0}
         .action-meta dt{color:#53616e;font-size:12px}.action-meta dd{margin:0;font-weight:600;overflow-wrap:anywhere}
         #section-actions article{border-left:3px solid #2257a7}
+        .memory-entry{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:16px;margin:10px 0}
+        .memory-entry time{font-variant-numeric:tabular-nums;color:#2257a7;font-weight:650}
+        .memory-entry blockquote{margin:8px 0;border-left:2px solid #dce3eb;padding-left:12px;white-space:pre-wrap;overflow-wrap:anywhere;color:#53616e}
+        @media(max-width:500px){.memory-entry{grid-template-columns:1fr;gap:4px}}
+        @media(prefers-color-scheme:dark){body{background:#121a26;color:#eaf0f6}.hero,article,.metric,.highlights li{background:#1d2939;border-color:#3c4c60}.meta,.warning,.empty,.memory-entry blockquote,.sectionhead span,.action-meta dt{color:#c0cddd}.source,.action-meta,.speaker{background:#293b51}.speaker{color:#eaf0f6}.brand,.metric strong,a,.memory-entry time{color:#9ac5ff}.review{color:#ffd39a}}
         @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
     """
     css += MAP_CSS
@@ -126,8 +152,8 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_pr
 <h1>{esc(title)}</h1><div class="meta">{stamp(duration)[:8]} · {len(rows)} konuşma bölümü{speaker_count} · {mode_label}</div>
 {profile_intro}{speaker_badges(known_speakers)}<p class="warning">{esc(warning)}</p></header>
 <div class="metrics">{metrics}</div>
-<nav aria-label="Rapor bölümleri">{nav}{"<a href=#mindmap>Zihin haritası</a>" if map_html else ""}<a href="#transcript">Transkript</a></nav>
-{overview_html}{map_html}{"".join(sections)}
+<nav aria-label="Rapor bölümleri">{nav}{"<a href=#mindmap>Zihin haritası</a>" if map_html else ""}<a href="#memory">Hafıza zaman çizelgesi</a><a href="#transcript">Transkript</a></nav>
+{overview_html}{ledger_html}{map_html}{"".join(sections)}
 <section id="transcript"><h2>Kaynak transkript</h2>{transcript_rows}</section>
 </main></body></html>""")
 
@@ -140,7 +166,7 @@ def template_report(directory, title, profile):
     if not data_path.is_file(): data_path = directory/'batch-transcript.json'
     data = load(data_path); stored = load(directory/'notes.json')
     rows, notes = data['rows'], stored['sections']
-    ident = key(['report-view-v1',title,profile,rows,stored])[:16]
+    ident = key(['report-view-v2',title,profile,rows,stored])[:16]
     target = directory/f'report-{profile}-{ident}.html'
     if target.exists(): return target
     overview = {name:notes[name][:5] for name in REPORT_ORDER}
@@ -166,7 +192,7 @@ def ai_template_report(directory, title, profile, analyst):
     if not any(notes.values()):
         raise ValueError('AI kaynaklı not üretemedi; önceki raporlar korundu.')
     model = analyst.a.llm
-    ident = key(['report-ai-v1', title, profile, rows, notes, model, analyst.a.report_language])[:16]
+    ident = key(['report-ai-v2', title, profile, rows, notes, model, analyst.a.report_language])[:16]
     target = directory/f'report-ai-{profile}-{ident}.html'
     if target.exists(): return target
     from .progress import stage
