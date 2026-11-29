@@ -43,3 +43,35 @@ def recall_overview(notes, rows, limit=5):
             vocabulary.update(winner[3])
         result[category]=selected
     return result
+
+
+def synthesis_payload(notes,rows,limit):
+    """Bounded whole-record candidate digest with original cited evidence.
+
+    Round-robin category selection uses recall diversity; no partial source
+    rows or unsupported note IDs are sent to the synthesizer.
+    """
+    import json
+    source={row['id']:row for row in rows}
+    ranked=recall_overview(notes,rows,limit=3)
+    payload={'notes':[],'evidence':[]}
+    added=set()
+    for i in range(3):
+        for category in RECALL_ORDER:
+            if i>=len(ranked[category]):
+                continue
+            note=ranked[category][i]
+            refs=list(dict.fromkeys(note['refs']))
+            # Retain at least one complete cited source, never pretend an
+            # omitted reference was read by the synthesizer.
+            for ident in refs:
+                row=source[ident]
+                compact=dict(id=ident,speaker=row.get('speaker','UNKNOWN'),text=row['text'])
+                candidate=dict(category=category,text=note['text'],refs=[ident])
+                evidence=payload['evidence']+([] if ident in added else [compact])
+                proposal=dict(notes=payload['notes']+[candidate],evidence=evidence)
+                if len(json.dumps(proposal,ensure_ascii=False).encode('utf-8'))<=limit:
+                    payload=proposal
+                    added.add(ident)
+                    break
+    return payload

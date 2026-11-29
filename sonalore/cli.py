@@ -97,7 +97,7 @@ def report(a, directory, name, data, analyst):
     stage("Özet hazırlanıyor")
     notes, mode = analyst.summarize(rows)
     stage("Rapor yazılıyor")
-    write_bundle(directory, name, data, notes, mode, analyst.overview(notes), expected_revision=revision)
+    write_bundle(directory, name, data, notes, mode, analyst.overview(notes,rows,mode), expected_revision=revision)
     print(f'OK: {directory / "report.html"}')
     return rows, notes, mode
 

@@ -56,5 +56,5 @@ def relabel(directory, names, analyst):
     rows = data['rows']
     notes, mode = analyst.summarize(rows)
     name = Path(data.get('source') or directory.name).name
-    write_bundle(directory, name, data, notes, mode, analyst.overview(notes), expected_revision=revision)
+    write_bundle(directory, name, data, notes, mode, analyst.overview(notes,rows,mode), expected_revision=revision)
     return data

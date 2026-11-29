@@ -327,6 +327,26 @@ class Analyst:
                 unique[key]['refs']=list(dict.fromkeys(unique[key]['refs']+note['refs']))
         return list(unique.values())
 
-    def overview(self, notes):
-        # Deterministic top-level index, without another LLM request or losing full notes.
-        return {f: notes[f][:5] for f in FIELDS}
+    def overview(self, notes, rows=None, mode=None):
+        # Existing clients may still request the cheap deterministic index.
+        if rows is None:
+            return {f: notes[f][:5] for f in FIELDS}
+        from .recall import recall_overview,synthesis_payload
+        result=recall_overview(notes,rows)
+        if not self.a.llm or mode not in ('ollama','mixed'):
+            return result
+        payload=synthesis_payload(notes,rows,self.a.chunk_bytes)
+        if not payload['notes'] or not payload['evidence']:
+            return result
+        allowed={r['id'] for r in payload['evidence']}
+        instruction=('Synthesize the central subject and main takeaways from the selected source notes and original evidence. '
+                     'Return at most 3 short topics (main ideas), each grounded in the supplied evidence, and leave all other arrays empty. '
+                     'Do not claim the sample contains the entire transcript. Preserve uncertainty and contradictions. '
+                     'Write each idea as a concise memorable sentence with a short title. Do not introduce new facts.')
+        try:
+            stage('Kaynaklı ana fikir sentezi hazırlanıyor')
+            result['_main_idea']=self.call(payload,allowed,instruction)['topics'][:3]
+        except (ValueError,OSError,KeyError,TypeError,RuntimeError):
+            # Optional synthesis never invalidates already completed notes.
+            print('ÖZET BİLGİSİ: Ana fikir sentezi tamamlanamadı; kaynaklı hatırlama kartları korunuyor.',flush=True)
+        return result

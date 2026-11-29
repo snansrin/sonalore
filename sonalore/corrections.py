@@ -62,5 +62,5 @@ def revise(directory, changes, analyst):
     rows = data['rows']
     notes, mode = analyst.summarize(rows)
     name = Path(data.get('source') or directory.name).name
-    write_bundle(directory, name, data, notes, mode, analyst.overview(notes), expected_revision=key(previous))
+    write_bundle(directory, name, data, notes, mode, analyst.overview(notes,rows,mode), expected_revision=key(previous))
     return data

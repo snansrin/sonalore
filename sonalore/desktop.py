@@ -979,14 +979,18 @@ class Studio:
         sections=recall_overview(report['sections'],[row for row,_ in self.citations.values()]) if preview else report['sections']
         if preview:
             w.insert('end','Hatırlama kartları · tüm kayıttaki kaynaklı notlardan seçim\n','title')
-        for section in RECALL_ORDER if preview else REPORT_ORDER:
+        if preview:
+            sections['_main_idea']=recall_overview({'topics':report.get('main_idea',[])},[row for row,_ in self.citations.values()],limit=3)['topics']
+        order=(('_main_idea',)+RECALL_ORDER if sections.get('_main_idea') else RECALL_ORDER) if preview else REPORT_ORDER
+        labels=dict(RECALL_LABELS,_main_idea='Ana fikir · seçili kaynaklardan yerel AI sentezi')
+        for section in order:
             items = sections.get(section, [])
             if not items:
                 if preview:
                     w.insert('end', RECALL_LABELS[section] + '\n', 'heading')
                     w.insert('end','Kaynaklı not bulunamadı.\n','report-note')
                 continue
-            w.insert('end', (RECALL_LABELS[section] if preview else LABELS[section]) + '\n', 'heading')
+            w.insert('end', (labels[section] if preview else LABELS[section]) + '\n', 'heading')
             for note in items:
                 if report['mode'] != 'extractive':
                     w.insert('end', note['title'] + '\n', 'bullet')
