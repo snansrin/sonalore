@@ -129,3 +129,7 @@ Kayıt başlamadan yerel kurtarma işareti oluşturulur. Kayıt analiz kuyruğun
 ### 0.3.14 — LLM çıktı sınırı kullanıcı regresyonu
 
 Ollama done_reason=length tamamlanmamış yanıtı önbelleğe yazmadan reddeder. Normal rapor üretiminde yalnız taşan kanıt grupları özgün kaynak kimlikleri korunarak ikiye bölünür; başlangıç grubu başına en çok 15 deneme ve 6 bölme derinliği. Kalan parçalar açık kaynak alıntısı olarak korunur; karma mod ve uyarı raporda görünür. Başarılı mevcut not önbelleği anahtarları değiştirilmez. Şablon raporu sınır aşımı devam ederse özgün raporu koruyarak başarısız olur. Model erişim hataları ve iptal gizlenmez. Kullanıcının özel MP3'ü ile kabul açık; sentetik regresyonlar eklendi.
+
+### 0.3.15 adayı — Kayda sor kapsamı
+
+Seçilen yerel kanıtların yalnız ilk bütçe grubu yerine tüm grupları incelenir. Uzun model yanıtı aynı kaynak kimlikleriyle sınırlı yeniden bölünür; eksik gruplar açık uyarı, özgün alıntılar ve başarılı yanıtlarla gösterilir. Geçerli olmayan model yanıtı başarı sayılmaz; diğer model hataları ve iptal gizlenmez. Önceki arama sonucu seçimi ve model bağımlılıkları değişmez. Bu geliştirme tüm arşiv için kapsam garantisi değil, mevcut getirilen kaynak gruplarının kapsamını düzeltir.

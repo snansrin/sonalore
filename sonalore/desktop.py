@@ -1867,10 +1867,12 @@ class Studio:
             self.spawn([sys.executable,'-u','-m','sonalore','ask-recording',str(self.selected/'transcript.json'),str(question_path),str(self.answer_path),'--llm',model,'--cache',str(self.home/'cache'),'--out',str(self.home/'reports')],cwd=self.home,kind='question'); return
         self.show_answer(hits,[])
 
-    def show_answer(self,hits,answers):
+    def show_answer(self,hits,answers,limited_groups=0):
         window=tk.Toplevel(self.root); window.title('Kayıtta kanıt ara'); window.geometry('750x500'); window.transient(self.root)
         ttk.Label(window,text='Kaynaklı AI yanıtı' if answers else 'İlgili kaynaklar · yerel kelime eşleşmesi',font=(self.family,14,'bold')).pack(anchor='w',padx=18,pady=12)
         w=tk.Text(window,wrap='word',font=(self.family,12),padx=14,pady=10); w.pack(fill='both',expand=True,padx=18,pady=(0,18))
+        if limited_groups:
+            w.insert('end',f'Yerel AI, {limited_groups} kaynak grubunu yanıt sınırı nedeniyle tamamlayamadı. Aşağıdaki özgün kaynaklar korunuyor. Yanıt eksik olabilir.\n\n')
         if answers: w.insert('end','\n\n'.join(n['text']+' · '+', '.join(n['refs']) for n in answers)+'\n\nKAYNAKLAR\n')
         w.insert('end','\n\n'.join(f'{r["id"]} · {stamp(r["start"])[:8]} · {r["speaker"]}\n{r["text"]}' for r in hits) or 'Eşleşme bulunamadı. Başka bir kelime deneyin.'); w.configure(state='disabled')
 
@@ -2175,7 +2177,7 @@ class Studio:
                 if self.kind=='question':
                     try:
                         if value==0:
-                            result=load(self.answer_path); self.show_answer(result['rows'],result['answer'])
+                            result=load(self.answer_path); self.show_answer(result['rows'],result['answer'],result.get('limited_groups',0))
                     finally: self.question_temp.cleanup()
         self.poll_id = self.root.after(100,self.poll)
     def show_failure(self, code, *, pending=None):

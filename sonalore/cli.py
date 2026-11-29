@@ -418,7 +418,9 @@ def main(argv=None):
         elif a.command == 'ask-recording':
             question = a.question.read_text(encoding='utf-8')[:1000]
             rows = evidence_search(load(a.transcript)['rows'], question)
-            save(a.answer, dict(question=question, rows=rows, answer=analyst.answer(question, rows)))
+            answer=analyst.answer(question, rows)
+            save(a.answer, dict(question=question, rows=rows, answer=answer,
+                                limited_groups=getattr(analyst,'answer_limited',0)))
             status = 0
         elif a.command in ('rename-speakers', 'edit-transcript'):
             recover_report(a.directory)
