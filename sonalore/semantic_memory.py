@@ -9,7 +9,7 @@ import math
 from heapq import nlargest
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
 from .archive import report_index,archive_title
-from .core import load,save,key
+from .core import load,write,key
 from .privacy import check_model_info
 from .memory import terms
 from .report import stamp
@@ -19,6 +19,7 @@ CACHE='memory-vectors.json'
 MAX_ROWS=600
 BATCH=16
 VERSION='semantic-v1'
+MAX_CACHE_BYTES=32*1024**2
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -91,6 +92,7 @@ def search_semantic(home,query,*,limit=60,embedder=None,cancel=None,progress=Non
     embedder=embedder or LocalEmbedder()
     cachefile=home/CACHE
     try:
+        if cachefile.stat().st_size > MAX_CACHE_BYTES: raise ValueError('Büyük indeks önbelleği')
         data=load(cachefile)
         old=data['vectors'] if data.get('signature')==[VERSION,embedder.signature] else {}
         if not isinstance(old,dict): old={}
@@ -124,7 +126,11 @@ def search_semantic(home,query,*,limit=60,embedder=None,cancel=None,progress=Non
         for (ident,_),v in zip(batch,result): vectors[ident]=v
     stopped()
     # Remove old/trashed/edited vectors rather than retaining an archive shadow.
-    save(cachefile,dict(signature=[VERSION,embedder.signature],vectors=vectors))
+    payload=json.dumps(dict(signature=[VERSION,embedder.signature],vectors=vectors), separators=(',', ':'))
+    if len(payload.encode('utf-8')) <= MAX_CACHE_BYTES:
+        write(cachefile,payload)
+    else:
+        cachefile.unlink(missing_ok=True)
     qwords=terms(query)
     hits=[]
     for ident,payload,hit in selected:

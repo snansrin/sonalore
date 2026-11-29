@@ -1,0 +1,132 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from sonalore.storage import inventory, prune_cache, clear_memory_index, size_tree
+from scripts.install_bundle import verified_wheel, install
+from scripts.build_installers import build
+
+
+class StorageTests(unittest.TestCase):
+    def test_lru_prune_only_recognized_cache_and_dry_run(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            cache = home/'cache'/'asr'
+            cache.mkdir(parents=True)
+            old, new = cache/('a'*64+'.json'), cache/('b'*64+'.json')
+            old.write_bytes(b'a'*20)
+            new.write_bytes(b'b'*20)
+            os.utime(old,(1,1))
+            unknown = cache/'personal.json'
+            unknown.write_bytes(b'keep')
+            report = home/'reports'/'meeting'/'transcript.json'
+            report.parent.mkdir(parents=True)
+            report.write_bytes(b'report')
+            preview = prune_cache(home, limit=20)
+            self.assertEqual(preview['reclaimable_bytes'],20)
+            self.assertTrue(old.exists())
+            applied = prune_cache(home, limit=20, dry_run=False)
+            self.assertEqual(applied['after_bytes'],20)
+            self.assertFalse(old.exists())
+            self.assertTrue(new.exists())
+            self.assertTrue(unknown.exists())
+            self.assertTrue(report.exists())
+
+    def test_ignore_links_and_hardlinks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            home = root/'home'
+            folder = home/'cache'/'asr'
+            folder.mkdir(parents=True)
+            external = root/'external.json'
+            external.write_bytes(b'untouched')
+            try:
+                (folder/('a'*64+'.json')).symlink_to(external)
+            except (OSError,NotImplementedError):
+                pass
+            try:
+                os.link(external, folder/('b'*64+'.json'))
+            except (OSError,NotImplementedError):
+                pass
+            prune_cache(home, limit=0, dry_run=False)
+            self.assertEqual(external.read_bytes(),b'untouched')
+
+    def test_memory_index_preview_and_delete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            p = home/'memory-vectors.json'
+            p.write_bytes(b'12345')
+            self.assertEqual(clear_memory_index(home),5)
+            self.assertTrue(p.exists())
+            self.assertEqual(clear_memory_index(home,dry_run=False),5)
+            self.assertFalse(p.exists())
+
+    def test_inventory_keeps_shared_models_separate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            home = root/'sonalore'; home.mkdir()
+            models = root/'ollama'; models.mkdir()
+            (models/'blob').write_bytes(b'model')
+            (home/'workspace.json').write_bytes(b'config')
+            with patch.dict(os.environ,{'OLLAMA_MODELS':str(models),'HF_HUB_CACHE':str(root/'hf')}):
+                data = inventory(home)
+            self.assertEqual(data['data_bytes'],6)
+            self.assertEqual(data['categories']['shared_ollama']['bytes'],5)
+            self.assertEqual(size_tree(models),5)
+            self.assertGreater(data['disk_free'],0)
+
+
+class InstallerTests(unittest.TestCase):
+    def test_wheel_validation_and_tamper_rejection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            wheel = root/'sonalore-0.3.8-py3-none-any.whl'
+            wheel.write_bytes(b'wheel')
+            (root/'bundle.json').write_text(json.dumps(dict(filename=wheel.name,bytes=5,sha256=hashlib.sha256(b'wheel').hexdigest())))
+            self.assertEqual(verified_wheel(root)[0],wheel)
+            wheel.write_bytes(b'wrong')
+            with self.assertRaises(ValueError):
+                verified_wheel(root)
+
+    def test_bundle_contains_no_repository_or_runtime(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); dist = root/'dist'; dist.mkdir()
+            wheel = dist/'sonalore-0.3.8-py3-none-any.whl'
+            wheel.write_bytes(b'wheel fixture')
+            out = build(dist,root/'out')
+            for platform,script in [('windows','Setup.cmd'),('linux','setup.sh')]:
+                archive = out/f'SonaLore-0.3.8-{platform}.zip'
+                with ZipFile(archive) as z:
+                    names = z.namelist()
+                    self.assertIn(script,names)
+                    self.assertIn(wheel.name,names)
+                    self.assertIn('bundle.json',names)
+                    self.assertTrue(all('/' not in n for n in names))
+                    self.assertEqual(json.loads(z.read('bundle.json'))['sha256'],hashlib.sha256(wheel.read_bytes()).hexdigest())
+                self.assertTrue(archive.with_suffix('.zip.sha256').is_file())
+
+    def test_same_package_reuses_installed_runtime(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bundle = root/'bundle'; bundle.mkdir()
+            wheel = bundle/'sonalore-0.3.8-py3-none-any.whl'
+            wheel.write_bytes(b'wheel')
+            (bundle/'bundle.json').write_text(json.dumps(dict(filename=wheel.name,bytes=5,sha256=hashlib.sha256(b'wheel').hexdigest())))
+            home = root/'app'
+            python = home/'runtime'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
+            python.parent.mkdir(parents=True); python.touch()
+            with patch('scripts.install_bundle.run') as run, patch('scripts.install_bundle.create_launcher',return_value=home/'launcher'):
+                install(bundle,home)
+                calls = run.call_count
+                self.assertGreater(calls,0)
+                install(bundle,home)
+                self.assertEqual(run.call_count,calls)
+
+
+if __name__ == '__main__':
+    unittest.main()

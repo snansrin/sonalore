@@ -29,6 +29,7 @@ from .audio_quality import ADAPTIVE_VERSION, adaptive_audio
 from .targeted_review import VERSION as REVIEW_VERSION, candidates, suggest, attach
 from .speaker_setup import model_location
 from . import open_speakers
+from .speaker_evidence import attribution, VERSION as SPEAKER_EVIDENCE_VERSION
 from .media_clock import probe_media, track_index, audio_selector
 
 
@@ -73,6 +74,10 @@ def parser():
     doctor = sub.add_parser('doctor', help='Kurulum ve yerel bağımlılıkları kontrol et')
     doctor.add_argument('--diarize', action='store_true')
     doctor.add_argument('--llm', help='Ollama modelinin hazır olduğunu kontrol et')
+    storage = sub.add_parser('storage', help='Yerel disk ve model kullanımını göster; önbellek temizliği önizlemesi')
+    storage.add_argument('--clean-cache', action='store_true')
+    storage.add_argument('--clear-memory-index', action='store_true')
+    storage.add_argument('--yes', action='store_true', help='Seçilen yeniden üretilebilir verileri silmeyi onayla')
     search = sub.add_parser('search', help='Transkriptlerde yerel kelime araması')
     search.add_argument('query'); search.add_argument('--out', type=Path, default=data_home() / 'reports'); search.add_argument('--limit', type=int, default=20)
     return p
@@ -141,7 +146,7 @@ def run(a, analyst):
     asr_config = ['asr-v3', asr_options(a.quality), ADAPTIVE_VERSION if a.adaptive_cleanup else SPEECH_FILTER if a.cleanup else None,
                   model_signature(a.model), a.device, a.compute_type, a.language, a.vocabulary,
                   package('faster-whisper'), package('ctranslate2'), package('tokenizers'), package('onnxruntime')]
-    diar_config = ['diar-v3-cpu', model_signature(model_location(a.diar_model) or a.diar_model), 'cpu', a.speakers,
+    diar_config = ['diar-v4-cpu', model_signature(model_location(a.diar_model) or a.diar_model), 'cpu', a.speakers,
                    package('pyannote.audio'), package('torch')] if use_speakers else None
     if use_speakers and a.diar_model == open_speakers.MODEL:
         diar_config=['diar-open-v1',open_speakers.signature(),a.speakers]
@@ -207,7 +212,7 @@ def run(a, analyst):
                         timing['diar_seconds'] = perf_counter()-started
                 data = dict(data, analysis_metrics=timing)
                 # Processing revisions get their own output so prior reviews and speaker names stay intact.
-                report_key = key([config, dconfig if turns is not None else None, a.llm, a.report_language])
+                report_key = key([config, dconfig if turns is not None else None, a.llm, a.report_language] + ([SPEAKER_EVIDENCE_VERSION] if turns is not None else []))
                 base = f'{slug}-{filehash[:12]}-{report_key[:8]}'
                 legacy = a.out / base
                 directory = a.out / f'{base}-{key(os.path.normcase(str(source)))[:16]}'
@@ -224,7 +229,7 @@ def run(a, analyst):
                     if turns and data['words'] and data.get('words_complete'):
                         data['rows'] = group_words(data['words'], turns)
                     else:
-                        data['rows'] = [dict(r, speaker=speaker_at(r['start'], r['end'], turns)) for r in data['rows']]
+                        data['rows'] = [dict(r, **attribution(r['start'], r['end'], turns)) for r in data['rows']]
                     data['speaker_turns'] = turns
                     if not (directory/'samples'/'index.json').exists():
                         stage('Konuşmacı örnekleri hazırlanıyor')
@@ -345,6 +350,18 @@ def main(argv=None):
             local_model_name(a.llm)
         if a.command in ('run', 'notes', 'rename-speakers', 'edit-transcript', 'ask-recording', 'template-ai') and (a.out == data_home() / 'reports' or a.cache == data_home() / 'cache'):
             private_home()
+        if a.command == 'storage':
+            from .storage import inventory, prune_cache, clear_memory_index
+            home = data_home()
+            result = {}
+            if a.clean_cache:
+                result['cache_cleanup'] = prune_cache(home, limit=0, dry_run=not a.yes)
+            if a.clear_memory_index:
+                result['memory_index_bytes'] = clear_memory_index(home, dry_run=not a.yes)
+                result['dry_run'] = not a.yes
+            result['storage'] = inventory(home)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
         if a.command == 'doctor':
             return doctor(a)
         if a.command == 'export-clip':
