@@ -1727,4 +1727,7 @@ def main():
     if os.environ.get("SONALORE_WINDOWED") == "1":
         refresh_windows_shortcut()
         print("@desktop-ready", flush=True)
+    from .storage import maintain_default_cache
+    from .privacy import data_home
+    threading.Thread(target=maintain_default_cache, args=(data_home()/'cache',), daemon=True).start()
     root.mainloop(); return 0
