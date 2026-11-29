@@ -148,6 +148,6 @@ def maintain_default_cache(root, path):
     if Path(root) != data_home()/'cache':
         return
     try:
-        prune_cache(data_home(), dry_run=False, preserve=path)
+        prune_cache(data_home(), dry_run=False)
     except OSError:
         pass
