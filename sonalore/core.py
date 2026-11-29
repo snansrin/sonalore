@@ -272,7 +272,21 @@ def pcm_input(wav):
     with wave.open(str(wav), "rb") as src:
         if (src.getnchannels(), src.getsampwidth(), src.getframerate()) != (1, 2, 16000):
             raise ValueError("Beklenen ses biçimi: 16 kHz mono PCM16.")
-        return np.frombuffer(src.readframes(src.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+        # Allocate the final float32 array once. Keep transient PCM blocks small
+        # instead of holding the complete int16 input and another float32 copy.
+        count=src.getnframes()
+        samples=np.empty(count,dtype=np.float32)
+        offset=0
+        while offset<count:
+            check_cancel()
+            block=src.readframes(min(count-offset,16000*30))
+            if not block or len(block)%2:
+                raise ValueError('PCM ses dosyası eksik veya bozuk.')
+            values=np.frombuffer(block,dtype='<i2')
+            samples[offset:offset+len(values)]=values
+            offset+=len(values)
+        samples *= np.float32(1/32768)
+        return samples
 
 
 class Engine:
