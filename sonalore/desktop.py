@@ -600,7 +600,7 @@ class Studio:
         self.failed_paths.difference_update(paths)
         for path in paths: self.audio_tracks.pop(path,None)
         self.refresh_queue(selection)
-        return self.save_workspace()
+        self.save_workspace()
 
     def handle_queue_event(self, event):
         if not self.active_paths or not isinstance(event, dict):
@@ -838,7 +838,7 @@ class Studio:
             if p not in self.paths:
                 self.paths.append(p)
         self.refresh_queue(selection)
-        self.save_workspace()
+        return self.save_workspace()
     def add_files(self): self.add(filedialog.askopenfilenames(filetypes=[('Ses ve video', ' '.join('*'+x for x in sorted(MEDIA))), ('Tüm dosyalar','*')]))
     def add_folder(self):
         p = filedialog.askdirectory()

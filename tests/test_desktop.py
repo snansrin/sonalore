@@ -139,9 +139,12 @@ class DesktopTests(unittest.TestCase):
                 items.selection_set('0'); root.update()
                 actions=body.winfo_children()[-1]
                 button=next(w for w in actions.winfo_children() if w.cget('text')=='Kuyruğa ekle')
-                with patch.object(app,'save_workspace',return_value=False):
+                self.assertFalse(button.instate(['disabled']))
+                with patch.object(app,'save_workspace',return_value=False) as persist:
                     button.invoke()
+                    persist.assert_called_once()
                 self.assertTrue(marker.exists())
+                self.assertEqual(app.paths,[path.resolve()])
                 button.invoke()
                 self.assertFalse(marker.exists())
                 self.assertEqual(app.paths,[path.resolve()])

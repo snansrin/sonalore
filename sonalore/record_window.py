@@ -279,11 +279,10 @@ class RecorderPanel:
             self.saved = recording.path
             persisted=self.app.add([recording.path])
             if persisted and mark_capture_queued(recording.path):
-                self.status.set('Kaydedildi · analiz kuyruğuna eklendi')
+                self.status.set('Disk alanı azaldı · kayıt kaydedildi ve kuyruğa eklendi' if getattr(recording,'low_disk',False)
+                                else 'Kaydedildi · analiz kuyruğuna eklendi')
             else:
                 self.status.set('Ses kaydedildi · kuyruk onayı alınamadı; kurtarma listesinde korunuyor')
-            if persisted and getattr(recording, 'low_disk', False):
-                self.status.set('Disk alanı azaldı · kayıt kaydedildi ve kuyruğa eklendi')
             self.level.set('Son 6 saniye')
             self.play.pack(side='right', padx=(5, 0))
             if self.embedded:
