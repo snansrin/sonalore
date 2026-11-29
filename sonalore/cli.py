@@ -230,6 +230,11 @@ def run(a, analyst):
                         print('UYARI: Model konuşmacı aralığı bulamadı; konuşmacılar bilinmiyor.',file=sys.stderr)
                     data['rows'] = group_segments(data, turns)
                     data['speaker_turns'] = turns
+                    if turns and a.quality=='precision' and a.diar_model==open_speakers.MODEL:
+                        try:
+                            data['voice_review']=open_speakers.voice_review(audio(),turns)
+                        except (OSError,ValueError,RuntimeError,ImportError,AttributeError,TypeError) as exc:
+                            print('SES BİLGİSİ: Ek ses benzerliği karşılaştırması yapılamadı; konuşmacı ayrımı korunuyor.',file=sys.stderr)
                     if not (directory/'samples'/'index.json').exists():
                         stage('Konuşmacı örnekleri hazırlanıyor')
                         samples(audio(), turns, directory)

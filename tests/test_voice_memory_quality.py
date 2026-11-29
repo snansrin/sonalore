@@ -87,3 +87,45 @@ class QualityProgramTests(unittest.TestCase):
                 fallback=analyst.overview(notes,rows,'ollama')
             self.assertNotIn('_main_idea',fallback)
             self.assertEqual(len(fallback['topics']),2)
+
+
+    def test_voice_comparison_flags_similar_clusters_without_changing_labels(self):
+        from sonalore.voice_review import compare_groups,sample_spans
+        groups={'A':[[1,0],[.99,.01]],'B':[[.98,.02],[.97,.03]],
+                'C':[[0,1],[.01,.99]],'insufficient':[[1,0]]}
+        review=compare_groups(groups)
+        self.assertEqual(review['compared_speakers'],3)
+        self.assertEqual((review['pairs'][0]['first'],review['pairs'][0]['second']),('A','B'))
+        self.assertTrue(review['pairs'][0]['review'])
+        self.assertFalse(review['calibrated'])
+        self.assertNotIn('embeddings',review)
+        self.assertEqual(len(groups['A']),2)
+        spans=sample_spans([dict(start=0,end=10,speaker='A'),dict(start=8,end=12,speaker='B')])
+        self.assertEqual(spans,{'A':[(0,6)],'B':[(10,12)]})
+
+    def test_voice_review_uses_pcm_and_local_embedding_stream_without_persisting_vectors(self):
+        import tempfile,wave
+        from pathlib import Path
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from sonalore.voice_review import review_recording
+        # CI has no model weights; use the existing numpy dependency only when present.
+        try:
+            import numpy
+        except ImportError:
+            self.skipTest('numpy not installed in dependency-free CI')
+        with tempfile.TemporaryDirectory() as tmp:
+            wav=Path(tmp)/'sample.wav'
+            with wave.open(str(wav),'wb') as out:
+                out.setparams((1,2,16000,0,'NONE','not compressed'))
+                out.writeframes(b'\0\0'*(16000*10))
+            class Extractor:
+                def create_stream(self):
+                    return SimpleNamespace(accept_waveform=lambda rate,samples:None,input_finished=lambda:None)
+                def is_ready(self,stream): return True
+                def compute(self,stream): return [1.,0.]
+            turns=[dict(start=0,end=2,speaker='A'),dict(start=2,end=4,speaker='B'),
+                   dict(start=5,end=7,speaker='A'),dict(start=7,end=9,speaker='B')]
+            result=review_recording(wav,turns,Extractor())
+            self.assertTrue(result['pairs'][0]['review'])
+            self.assertEqual(list(Path(tmp).iterdir()),[wav])

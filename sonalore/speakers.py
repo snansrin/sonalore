@@ -50,6 +50,8 @@ def relabel(directory, names, analyst):
     labels = {r.get('speaker_id', r['speaker']) for r in data['rows']}
     if not isinstance(names, dict) or any(k not in labels or not isinstance(v, str) or len(v)>100 or '\n' in v or '\r' in v for k,v in names.items()):
         raise ValueError('Geçersiz konuşmacı adı veya etiketi.')
+    if not analyst.a.llm and (directory/'notes.json').exists() and load(directory/'notes.json').get('mode') in ('ollama','mixed'):
+        raise ValueError('Önceki AI raporu için yerel Ollama modeli seçilmelidir.')
     data = labeled(data, {k:v.strip() for k,v in names.items() if v.strip()})
     data['llm'] = analyst.a.llm
     data['report_language'] = analyst.a.report_language

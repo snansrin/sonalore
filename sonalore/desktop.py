@@ -1774,6 +1774,14 @@ class Studio:
         window = tk.Toplevel(self.root); window.title('Konuşmacı kimlikleri'); window.geometry('760x520'); window.transient(self.root)
         ttk.Label(window,text='Ses örneklerini dinle, isimleri kendin doğrula.',font=(self.family,15,'bold')).pack(anchor='w',padx=18,pady=12)
         ttk.Label(window,text='İsimler bu kayıtla sınırlıdır; sesler otomatik kimlik olarak tanınmaz.').pack(anchor='w',padx=18)
+        review=data.get('voice_review',{})
+        if isinstance(review,dict) and review.get('pairs'):
+            pairs=[p for p in review['pairs'] if isinstance(p,dict) and p.get('first') in labels and p.get('second') in labels]
+            flagged=[p for p in pairs if p.get('review')]
+            lines=['Benzer sesler · kayıt içi karşılaştırma (olasılık değildir).']
+            for p in (flagged or pairs)[:3]:
+                lines.append(f"{p['first']} / {p['second']} · benzerlik {p['similarity']:.2f} · örnekleri karşılaştırın")
+            ttk.Label(window,text='\n'.join(lines),wraplength=690,justify='left').pack(anchor='w',padx=18,pady=6)
         frame = ttk.Frame(window); frame.pack(fill='both',expand=True,padx=18,pady=10)
         canvas = tk.Canvas(frame,highlightthickness=0); scroll=ttk.Scrollbar(frame,orient='vertical',command=canvas.yview); canvas.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); canvas.pack(side='left',fill='both',expand=True)
         inner = ttk.Frame(canvas); canvas.create_window((0,0),window=inner,anchor='nw'); inner.bind('<Configure>',lambda _:canvas.configure(scrollregion=canvas.bbox('all')))
