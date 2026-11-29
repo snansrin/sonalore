@@ -22,7 +22,7 @@ Bu belge uygulamanın arayüz çalışmalarında insan ve kod ajanları için or
 | Projeler | Kaynaklı proje adayları; gerçek proje oluşturulduğu iddiası yok. |
 | Depolama | Disk/RAM ve model/önbellek ölçümü; yalnız güvenli yeniden üretilebilir verilerin temizliği. |
 
-Bütün kaynak açma eylemleri arşivde mevcut kayıt ve kaynak kimliğine yönlenir. Ses oynatımı için mevcut kaynak denetimleri korunur. Aktif işlem sırasında çalışma alanı değiştirilmez. Dar pencerelerde dikey navigasyon yatay olur. Ctrl+K hafıza aramasını açar. Yeni bağımlılık veya ayrı web sunucusu yoktur; arşivden türetilen görünüm ayrı kalıcı veri kopyası oluşturmaz. Bir görünüm en fazla 120 sonuç gösterir (sorgu kapsamı ve sonuç adedi belirtilir); kalıcı veri modeli değildir.
+Bütün kaynak açma eylemleri arşivde mevcut kayıt ve kaynak kimliğine yönlenir. Ses oynatımı için mevcut kaynak denetimleri korunur. Aktif işlem sırasında çalışma alanı değiştirilmez. Dar pencerelerde dikey navigasyon dört sütunlu iki satır olarak yerleşir; eşik mantıksal piksel ve DPI ile hesaplanır. Ctrl+K hafıza aramasını açar. Yeni bağımlılık veya ayrı web sunucusu yoktur; arşivden türetilen görünüm ayrı kalıcı veri kopyası oluşturmaz. Bir görünüm en fazla 120 sonuç gösterir (sorgu kapsamı ve sonuç adedi belirtilir); kalıcı veri modeli değildir.
 
 ## Kabul ölçütleri
 
@@ -32,3 +32,7 @@ Bütün kaynak açma eylemleri arşivde mevcut kayıt ve kaynak kimliğine yönl
 - Sonuçlar güncelliğini yitirdiğinde arşiv tekrar kontrol edilir; çöp kutusundaki kayıtlar açılmaz.
 - Gerçek yerel model testleri, ses ayrımı ölçümleri ve kurulum testleri geçmeden kalite iddiası yoktur.
 - Gelecek işler: kalıcı tüm-arşiv hibrit indeks, kullanıcı onaylı kişiler/projeler, çelişki/revizyon görünümü, bütünleşik oynatıcı, gelişmiş grafik filtreleri. Bu belgede gelecek işler uygulanmış özellik olarak sunulmaz.
+
+## GUI geliştirme paketi
+
+Arşiv görünümlerinde dört gerçek metrik kartı (kayıt, konuşma bölümü, karar ve görev adayları), görünüm başlığı, arama temizleme, seçili kaynak için birincil açma eylemi ve boş/yükleniyor/sonuç bulunamadı durumları kullanılır. Anlamsal arama yalnız Hafıza görünümünde gösterilir. Bilgi ağı henüz gönderilmemiş metni değil tamamlanmış arama sorgusunu kullanır. Yeni GUI bağımlılığı ve kalıcı arşiv kopyası eklenmez. CI ve fiziksel DPI/görsel denetim sonuçlanmadan UI-01/UI-05 tamamlanmış sayılmaz.

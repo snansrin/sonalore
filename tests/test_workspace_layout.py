@@ -1,0 +1,60 @@
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from sonalore.workspace_ui import compact_navigation
+from sonalore.core import save
+
+
+class WorkspaceLayoutTests(unittest.TestCase):
+    def test_compact_navigation_uses_logical_pixels(self):
+        self.assertTrue(compact_navigation(820))
+        self.assertFalse(compact_navigation(1160))
+        self.assertTrue(compact_navigation(1230, 1.5))
+        self.assertFalse(compact_navigation(1740, 1.5))
+
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name=='nt','desktop display needed')
+    def test_workspace_metrics_and_compact_navigation(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root, DARK, WHITE
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            folder=home/'reports'/'Toplantı'
+            folder.mkdir(parents=True)
+            (folder/'report.html').touch()
+            save(folder/'transcript.json',{'rows':[{'id':'S1','start':0,'end':1,'speaker':'A','text':'Bütçe görüşüldü.'}]})
+            root=create_root()
+            try:
+                app=Studio(root,home)
+                root.geometry('820x580')
+                root.update()
+                nav=app.navigation
+                nav.switch('home')
+                deadline=time.monotonic()+5
+                while nav.metric_values['records'].get()=='—' and time.monotonic()<deadline:
+                    root.update()
+                    time.sleep(.02)
+                self.assertEqual(nav.metric_values['records'].get(),'1')
+                self.assertEqual(nav.metric_values['segments'].get(),'1')
+                self.assertFalse(nav.semantic_button.winfo_ismapped())
+                self.assertTrue(all(w.winfo_ismapped() for w in nav.nav.values()))
+                nav.switch('memory')
+                deadline=time.monotonic()+5
+                while not nav.results and time.monotonic()<deadline:
+                    root.update()
+                    time.sleep(.02)
+                self.assertTrue(nav.semantic_button.winfo_ismapped())
+                self.assertTrue(nav.results)
+                nav.query.set('unsubmitted')
+                with patch('sonalore.workspace_ui.open_graph') as graph:
+                    nav.show_graph()
+                    self.assertEqual(graph.call_args.args[2],'Arşiv')
+                app.toggle_theme()
+                self.assertEqual(nav.detail.cget('bg'),DARK[WHITE])
+                nav.switch('records')
+                root.update()
+                self.assertTrue(app.workspace_panes.winfo_ismapped())
+            finally:
+                root.destroy()

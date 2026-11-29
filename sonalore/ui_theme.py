@@ -181,6 +181,16 @@ def apply_theme(root, dark=False):
                   bordercolor=[('focus', accent), ('active', line)])
     style.configure('WorkspaceRail.TFrame', background=nav_surface)
     style.configure('WorkspaceRail.TLabel', background=nav_surface, foreground=muted)
+    style.configure('WorkspaceCard.TFrame', background=surface, relief='solid', borderwidth=1, bordercolor=line)
+    style.configure('WorkspaceValue.TLabel', background=surface, foreground=ink)
+    style.configure('WorkspaceCaption.TLabel', background=surface, foreground=muted)
+    style.configure('WorkspaceMuted.TLabel', background=paper, foreground=muted)
+    style.configure('WorkspacePrimary.TButton', background=ACCENT, foreground=WHITE,
+                    bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT, padding=(10,6))
+    style.map('WorkspacePrimary.TButton',
+              background=[('disabled',line),('active','#183e7c')],
+              foreground=[('disabled',muted),('active',WHITE)],
+              bordercolor=[('focus',accent)])
     style.configure('Treeview', background=surface, fieldbackground=surface, foreground=ink,
                     rowheight=max(26, round(root.winfo_fpixels('1i') * 28 / 96)), bordercolor=line)
     style.map('Treeview', background=[('selected', selected)], foreground=[('selected', ink)])

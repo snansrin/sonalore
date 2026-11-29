@@ -20,6 +20,15 @@ DESCRIPTIONS = {
 }
 
 
+def compact_navigation(width, scale=1.0):
+    """Use logical pixels so navigation remains usable at high DPI."""
+    return width < 1040 * max(1.0, scale)
+
+
+METRICS = (('records','Kayıtlar'), ('segments','Konuşma bölümü'),
+           ('decisions','Karar adayı'), ('tasks','Görev adayı'))
+
+
 class Workspace:
     def __init__(self, app):
         self.app=app
@@ -48,15 +57,30 @@ class Workspace:
         self.heading.pack(anchor='w')
         self.subtitle=ttk.Label(self.panel,wraplength=680)
         self.subtitle.pack(anchor='w',pady=(3,12))
-        self.metrics=ttk.Label(self.panel,font=(app.family,11,'bold'),wraplength=680)
-        self.metrics.pack(anchor='w',pady=(0,10))
+        self.metric_strip=ttk.Frame(self.panel)
+        self.metric_strip.pack(fill='x',pady=(0,12))
+        self.metric_values={}
+        for i,(key,label) in enumerate(METRICS):
+            self.metric_strip.columnconfigure(i,weight=1,uniform='metrics')
+            tile=ttk.Frame(self.metric_strip,style='WorkspaceCard.TFrame',padding=(8,6))
+            tile.grid(row=0,column=i,sticky='nsew',padx=(0,6 if i<3 else 0))
+            value=tk.StringVar(master=self.root,value='—')
+            self.metric_values[key]=value
+            ttk.Label(tile,textvariable=value,style='WorkspaceValue.TLabel',font=(app.family,19,'bold')).pack(anchor='w')
+            ttk.Label(tile,text=label,style='WorkspaceCaption.TLabel',font=(app.family,9)).pack(anchor='w')
         searchbar=ttk.Frame(self.panel); searchbar.pack(fill='x',pady=(0,10))
+        ttk.Label(searchbar,text='Arşivde ara',style='WorkspaceMuted.TLabel').pack(side='top',anchor='w',pady=(0,4))
+        search_controls=ttk.Frame(searchbar); search_controls.pack(fill='x')
         self.query=tk.StringVar(master=self.root)
-        self.entry=ttk.Entry(searchbar,textvariable=self.query)
+        self.entry=ttk.Entry(search_controls,textvariable=self.query)
         self.entry.pack(side='left',fill='x',expand=True)
         self.entry.bind('<Return>',lambda _:self.run())
-        ttk.Button(searchbar,text='Ara / yenile',command=self.run).pack(side='left',padx=5)
-        ttk.Button(searchbar,text='Anlamsal arama',command=self.open_semantic).pack(side='left')
+        ttk.Button(search_controls,text='Ara',command=self.run).pack(side='left',padx=5)
+        ttk.Button(search_controls,text='Temizle',command=self.clear_search).pack(side='left')
+        self.semantic_button=ttk.Button(search_controls,text='Anlamsal arama',command=self.open_semantic)
+        self.semantic_button.pack(side='left',padx=(5,0))
+        self.result_heading=ttk.Label(self.panel,text='Son kayıtlar',font=(app.family,12,'bold'))
+        self.result_heading.pack(anchor='w',pady=(0,5))
         split=ttk.Panedwindow(self.panel,orient='vertical'); split.pack(fill='both',expand=True)
         top=ttk.Frame(split); split.add(top,weight=3)
         self.table=ttk.Treeview(top,columns=('record','time','kind','content'),show='headings',selectmode='browse')
@@ -72,11 +96,13 @@ class Workspace:
                             selectbackground=DARK[SELECT] if app.dark else SELECT)
         self.detail.pack(fill='both',expand=True,pady=5)
         controls=ttk.Frame(bottom); controls.pack(fill='x')
-        self.source=ttk.Button(controls,text='Kaynağı aç ve dinle',command=self.jump,state='disabled'); self.source.pack(side='right')
+        self.source=ttk.Button(controls,text='Kaynağı aç ve dinle',style='WorkspacePrimary.TButton',command=self.jump,state='disabled'); self.source.pack(side='right')
         self.task=ttk.Button(controls,text='Görev durumunu düzenle',command=lambda:self.jump(tasks=True),state='disabled'); self.task.pack(side='right',padx=5)
         self.graph=ttk.Button(controls,text='Sonuçların bilgi ağı',command=self.show_graph,state='disabled'); self.graph.pack(side='left')
         self.status=tk.StringVar(master=self.root,value='')
-        ttk.Label(self.panel,textvariable=self.status,wraplength=650).pack(anchor='w',pady=(5,0))
+        ttk.Label(self.panel,textvariable=self.status,style='WorkspaceMuted.TLabel',wraplength=650).pack(anchor='w',pady=(5,0))
+        self.completed_query=''
+        self.panel.bind('<Configure>',self.resize_panel,add='+')
         self.table.bind('<<TreeviewSelect>>',self.select)
         self.table.bind('<Double-1>',lambda _:self.jump())
         self.table.bind('<Return>',lambda _:self.jump())
@@ -88,16 +114,33 @@ class Workspace:
 
     def resize(self,event):
         if event.widget is not self.root: return
-        compact=event.width<1000
+        compact=compact_navigation(event.width,self.root.winfo_fpixels('1i')/96)
         if compact==self.resize_mode: return
         self.resize_mode=compact
         self.rail.pack_forget()
         target=self.app.workspace_panes if self.view=='records' else self.panel
         self.rail.pack(side='top' if compact else 'left',fill='x' if compact else 'y',before=target)
-        for widget in self.rail.winfo_children():
+        widgets=self.rail.winfo_children()
+        for widget in widgets:
             widget.pack_forget()
-            if compact and (isinstance(widget,ttk.Separator) or widget in (self.rail_title,self.local)): continue
-            widget.pack(side='left' if compact else 'top',fill='none' if compact else 'x',padx=1,pady=2)
+            widget.grid_forget()
+        visible=[w for w in widgets if not isinstance(w,ttk.Separator) and w not in (self.rail_title,self.local)]
+        if compact:
+            for col in range(4):
+                self.rail.columnconfigure(col,weight=1,uniform='nav')
+            for i,widget in enumerate(visible):
+                widget.grid(row=i//4,column=i%4,sticky='ew',padx=2,pady=1)
+        else:
+            for widget in widgets:
+                widget.pack(side='top',fill='x',padx=1,pady=2)
+
+    def resize_panel(self,event):
+        if event.widget is self.panel:
+            self.subtitle.configure(wraplength=max(220,event.width-40))
+
+    def clear_search(self):
+        self.query.set('')
+        self.run()
 
     def paint_nav(self):
         for key,label in NAV:
@@ -129,6 +172,14 @@ class Workspace:
         self.panel.pack(fill='both',expand=True)
         self.heading.configure(text='Bilgi hafızası' if view=='memory' else dict(NAV)[view])
         self.subtitle.configure(text=DESCRIPTIONS[view])
+        self.result_heading.configure(text={
+            'home':'Son kayıtlar','memory':'Kaynak sonuçları','graph':'Bilgi ağı kaynakları',
+            'tasks':'Görev adayları','people':'Kayıt içi konuşmacılar','projects':'Proje adayları',
+        }[view])
+        if view=='memory':
+            self.semantic_button.pack(side='left',padx=(5,0))
+        else:
+            self.semantic_button.pack_forget()
         self.query.set('')
         self.run()
 
@@ -145,9 +196,10 @@ class Workspace:
         self.stop(); self.generation+=1; generation=self.generation
         cancel=self.cancel=threading.Event()
         self.results=[]; self.table.delete(*self.table.get_children()); self.select()
-        self.metrics.configure(text='')
+        for value in self.metric_values.values(): value.set('—')
         self.status.set('Yerel arşiv okunuyor…')
         view,query=self.view,self.query.get()
+        self.completed_query=query
         def worker():
             try: result=snapshot(self.app.home,view,query,cancel=cancel)
             except InterruptedError: return
@@ -166,10 +218,15 @@ class Workspace:
         if result is None:
             self.status.set('Arşiv okunamadı. Yeniden deneyin.'); return
         self.results=result['hits']; counts=result['counts']
-        self.metrics.configure(text=f"{counts.get('records',0)} kayıt   ·   {counts.get('decisions',0)} karar adayı   ·   {counts.get('tasks',0)} görev adayı")
+        for key,value in self.metric_values.items(): value.set(str(counts.get(key,0)))
         for i,r in enumerate(self.results):
             self.table.insert('','end',iid=str(i),values=(r['title'],r['time'],r['kind'],r['text'][:240]))
-        self.status.set(f"{len(self.results)} / {result['total']} sonuç" if result['total'] else 'Henüz eşleşen kaynak yok.')
+        if result['total']:
+            self.status.set(f"{len(self.results)} / {result['total']} sonuç · Kaynağı incelemek için bir satır seçin.")
+        elif not counts.get('records'):
+            self.status.set('Arşiv boş. Kayıtlar bölümünden bir ses veya video ekleyip analiz edin.')
+        else:
+            self.status.set('Bu görünümde eşleşen kaynak yok. Arama sözcüklerini değiştirin.')
         self.graph.configure(state='normal' if self.results else 'disabled')
 
     def current(self):
@@ -187,6 +244,8 @@ class Workspace:
             if hit.get('owner') or hit.get('due'): parts.append('Sorumlu: '+str(hit.get('owner') or 'Belirtilmedi')+' · Tarih: '+str(hit.get('due') or 'Belirtilmedi'))
             if hit.get('evidence'): parts.append('Kaynak alıntısı:\n'+hit['evidence'])
             self.detail.insert('1.0','\n\n'.join(parts))
+        else:
+            self.detail.insert('1.0','Bir satır seçildiğinde kaynak metni, zaman ve varsa görev ayrıntıları burada görünür.')
         self.detail.configure(state='disabled')
         self.source.configure(state='normal' if hit else 'disabled')
         self.task.configure(state='normal' if hit and hit.get('status') else 'disabled')
@@ -209,4 +268,4 @@ class Workspace:
         def choose(index):
             if 0<=index<len(self.results):
                 self.table.selection_set(str(index)); self.table.see(str(index)); self.select()
-        open_graph(self.root,self.results,self.query.get() or 'Arşiv',choose,self.app.family,self.app.dark)
+        open_graph(self.root,self.results,self.completed_query or 'Arşiv',choose,self.app.family,self.app.dark)
