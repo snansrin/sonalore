@@ -166,6 +166,25 @@ def apply_theme(root, dark=False):
     style = ttk.Style(root)
     style.configure('.', foreground=ink, background=paper, bordercolor=line,
                     lightcolor=paper, darkcolor=paper, focuscolor=accent)
+    # Navigation is a low-emphasis surface; the selected destination is distinct
+    # from action buttons and retains a visible keyboard-focus state.
+    nav_surface = colors.get(SIDEBAR, SIDEBAR)
+    for name, bg, fg, weight in (
+        ('WorkspaceNav.TButton', nav_surface, ink, 'normal'),
+        ('WorkspaceSelected.TButton', selected, accent, 'bold'),
+    ):
+        style.configure(name, background=bg, foreground=fg, borderwidth=1,
+                        bordercolor=bg, lightcolor=bg, darkcolor=bg,
+                        anchor='w', padding=(10, 7), font=(font.nametofont('TkDefaultFont').actual('family'), 10, weight))
+        style.map(name, background=[('pressed', selected), ('active', selected)],
+                  foreground=[('active', accent)],
+                  bordercolor=[('focus', accent), ('active', line)])
+    style.configure('WorkspaceRail.TFrame', background=nav_surface)
+    style.configure('WorkspaceRail.TLabel', background=nav_surface, foreground=muted)
+    style.configure('Treeview', background=surface, fieldbackground=surface, foreground=ink,
+                    rowheight=max(26, round(root.winfo_fpixels('1i') * 28 / 96)), bordercolor=line)
+    style.map('Treeview', background=[('selected', selected)], foreground=[('selected', ink)])
+    style.configure('Treeview.Heading', background=paper, foreground=ink, padding=(6, 5))
     style.configure('TNotebook', background=surface, borderwidth=0, tabmargins=0)
     style.configure('TNotebook.Tab', padding=(12, 7), foreground=muted, background=paper, borderwidth=0)
     style.map('TNotebook.Tab', background=[('selected', selected), ('active', surface)],

@@ -30,16 +30,18 @@ class Workspace:
         self.generation=0
         self.results=[]
         self.events=queue.Queue()
-        self.rail=ttk.Frame(self.root,padding=(8,8))
+        self.rail=ttk.Frame(self.root,padding=(8,10),style='WorkspaceRail.TFrame')
         self.rail.pack(side='left',fill='y',before=app.workspace_panes)
         self.nav={}
+        self.rail_title=ttk.Label(self.rail,text='STUDIO',style='WorkspaceRail.TLabel',font=(app.family,9,'bold'))
+        self.rail_title.pack(anchor='w',padx=10,pady=(4,8))
         for key,label in NAV:
-            button=ttk.Button(self.rail,text=label,command=lambda v=key:self.switch(v))
+            button=ttk.Button(self.rail,text=label,style='WorkspaceNav.TButton',takefocus=True,command=lambda v=key:self.switch(v))
             button.pack(fill='x',pady=2)
             self.nav[key]=button
         ttk.Separator(self.rail).pack(fill='x',pady=12)
-        ttk.Button(self.rail,text='Depolama',command=app.show_storage).pack(fill='x',pady=2)
-        self.local=ttk.Label(self.rail,text='Yerel veri',font=(app.family,9))
+        ttk.Button(self.rail,text='Depolama',style='WorkspaceNav.TButton',command=app.show_storage).pack(fill='x',pady=2)
+        self.local=ttk.Label(self.rail,text='Veriler bu cihazda',style='WorkspaceRail.TLabel',font=(app.family,9))
         self.local.pack(anchor='w',pady=(12,0))
         self.panel=ttk.Frame(self.root,padding=16)
         self.heading=ttk.Label(self.panel,font=(app.family,23,'bold'))
@@ -65,6 +67,7 @@ class Workspace:
         bottom=ttk.Frame(split,padding=(0,8)); split.add(bottom,weight=2)
         ttk.Label(bottom,text='Kaynak ve ayrıntılar',font=(app.family,12,'bold')).pack(anchor='w')
         self.detail=tk.Text(bottom,height=5,wrap='word',state='disabled',font=(app.family,11),
+                            relief='flat',padx=12,pady=10,highlightthickness=0,
                             bg=DARK[WHITE] if app.dark else WHITE, fg=DARK[INK] if app.dark else INK,
                             selectbackground=DARK[SELECT] if app.dark else SELECT)
         self.detail.pack(fill='both',expand=True,pady=5)
@@ -93,12 +96,13 @@ class Workspace:
         self.rail.pack(side='top' if compact else 'left',fill='x' if compact else 'y',before=target)
         for widget in self.rail.winfo_children():
             widget.pack_forget()
-            if isinstance(widget,ttk.Separator) and compact: continue
+            if compact and (isinstance(widget,ttk.Separator) or widget in (self.rail_title,self.local)): continue
             widget.pack(side='left' if compact else 'top',fill='none' if compact else 'x',padx=1,pady=2)
 
     def paint_nav(self):
         for key,label in NAV:
-            self.nav[key].configure(text=('• ' if key==self.view else '')+label)
+            self.nav[key].configure(text=('• ' if key==self.view else '')+label,
+                                    style='WorkspaceSelected.TButton' if key==self.view else 'WorkspaceNav.TButton')
 
     def stop(self):
         if self.cancel: self.cancel.set()

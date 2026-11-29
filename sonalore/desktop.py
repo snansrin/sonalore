@@ -45,6 +45,26 @@ from .review import citation_sources, playback_command, evidence_search, task_id
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
 
 
+def queue_presentation(count, failed=0, job_kind=None, completed=0, recording=False):
+    """Return truthful queue and primary-action labels for the current job."""
+    if job_kind == 'analysis':
+        parts = ['Analiz sürüyor', f'{count} kuyrukta']
+        if completed:
+            parts.append(f'{completed} tamamlandı')
+        if failed:
+            parts.append(f'{failed} hata')
+        return ' · '.join(parts), 'Analiz sürüyor…'
+    if job_kind:
+        return f'İşlem sürüyor · {count} kuyrukta', 'İşlem sürüyor…'
+    if recording:
+        return 'Toplantı kaydı sürüyor', 'Kayıt sürüyor…'
+    if failed:
+        return f'{count} öğe · {failed} hata', 'Analizi başlat'
+    if count:
+        return f'{count} öğe analize hazır', 'Analizi başlat'
+    return 'Henüz kayıt eklenmedi', 'Dosya seç'
+
+
 def report_metadata(transcript, notes, batch=False):
     rows = transcript.get('rows', [])
     parts = [f'{len(rows)} konuşma bölümü']
@@ -144,6 +164,8 @@ class Studio:
         self.brand_logo = tk.PhotoImage(master=root, data=files('sonalore').joinpath('logo.png').read_bytes())
         tk.Label(brand, image=self.brand_logo, bg=SIDEBAR).pack(side='left', padx=(0, 9))
         tk.Label(brand, text='SonaLore', bg=SIDEBAR, fg=INK, font=(self.family, 20, 'bold')).pack(side='left')
+        tk.Label(side, text='KAYIT EKLE', bg=SIDEBAR, fg=MUTED,
+                 font=(self.family, 9, 'bold')).pack(anchor='w', padx=16, pady=(0, 5))
         entries = tk.Frame(side, bg=SIDEBAR)
         entries.pack(fill='x', padx=16)
         for index, (label, action) in enumerate((
@@ -195,7 +217,7 @@ class Studio:
         self.workspace_panes.add(body, minsize=450, stretch='always')
         self.body=body; self.recorder_panel=None
         header = tk.Frame(body, bg=PAPER); header.pack(fill='x', pady=(0, 10))
-        tk.Label(header, text='Çalışma alanı', bg=PAPER, fg=INK,
+        tk.Label(header, text='Kayıtlar', bg=PAPER, fg=INK,
                  font=(self.family, 23, 'bold')).pack(side='left')
         self.help_button = self.button(header, 'Yardım (F1)', self.show_help)
         self.help_button.pack(side='right')
@@ -211,7 +233,7 @@ class Studio:
         hero = tk.Frame(analysis_card, bg=WHITE, padx=12, pady=7)
         hero.pack(fill='x')
         left = tk.Frame(hero,bg=WHITE); left.pack(side='left',fill='both',expand=True)
-        tk.Label(left,text='Analiz',bg=WHITE,fg=INK,font=(self.family,14,'bold')).pack(anchor='w')
+        tk.Label(left,text='Kayıt analizi',bg=WHITE,fg=INK,font=(self.family,15,'bold')).pack(anchor='w')
         tk.Label(left,textvariable=self.queue_hint,bg=WHITE,fg=MUTED,font=(self.family,10)).pack(anchor='w')
         self.start_button = self.button(hero,'Dosya seç',self.primary_action,primary=True)
         self.start_button.pack(side='right',padx=(8,0),ipady=4)
@@ -347,7 +369,7 @@ class Studio:
         self.more_button.configure(menu=self.more_menu); self.more_button.grid(row=0,column=2,padx=(4,0))
         review = tk.Frame(report_card,bg=WHITE); review.pack(fill='x',padx=12)
         for text, fn in [('Dinle / düzelt',self.timeline),('Konuşmacılar',self.speaker_dialog),('Kayda sor',self.ask_recording)]:
-            self.button(review,text,fn).pack(side='left',padx=(0,4))
+            self.button(review,text,fn,primary=text=='Dinle / düzelt').pack(side='left',padx=(0,4))
         self.button(review, 'Ara', self.show_report_search).pack(side='right')
         search = self.report_search = tk.Frame(report_card, bg=WHITE)
         tk.Label(search,text='Raporda ara',bg=WHITE,fg=MUTED,font=(self.family,9)).pack(side='left',padx=(0,6))
@@ -466,18 +488,19 @@ class Studio:
         self.setting_hint.set(f'{language}  ·  {self.quality.get()}  ·  {summary}' + ('  ·  Otomatik model' if self.model.get()=='auto' else ''))
 
     def update_queue_hint(self):
-        count=len(self.paths)
+        count = len(self.paths)
         self.queue_label.set(f'İşlem kuyruğu · {count}')
         failed = len(self.failed_paths)
-        hint = f'{count} öğe analize hazır' if count else 'Henüz kayıt eklenmedi'
-        self.queue_hint.set(f'{count} öğe · {failed} hata' if failed else hint)
+        hint, action = queue_presentation(count, failed, self.kind if self.job else None,
+                                          self.completed_count, self.recording_session is not None)
+        self.queue_hint.set(hint)
         selected = self.selected_queue_paths()
         available = selected and not self.job and self.recording_session is None
         self.queue_selected.configure(state='normal' if available else 'disabled',
                                       text='Yeniden dene' if selected and all(p in self.failed_paths for p in selected) else 'Seçileni işle')
         self.queue_remove.configure(state='normal' if selected and not self.job else 'disabled')
         if hasattr(self,'start_button'):
-            self.start_button.configure(text='Analizi başlat' if count else 'Dosya seç')
+            self.start_button.configure(text=action)
 
     def primary_action(self):
         if self.job or self.recording_session is not None: return
@@ -1693,7 +1716,7 @@ class Studio:
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
                 self.bar.pack_forget()
-                self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.cancel_button.pack_forget(); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh()
+                self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.cancel_button.pack_forget(); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh(); self.update_queue_hint()
                 partial = self.kind == 'analysis' and value != 0 and self.completed_count > 0
                 if self.kind == 'analysis':
                     pending = tuple(path for path in self.active_paths if path in self.paths)
