@@ -7,7 +7,7 @@ import queue
 from .storage import inventory, prune_cache, clear_memory_index
 
 
-LABELS = {'reports':'Raporlar ve revizyonlar', 'recordings':'Mikrofon kayıtları',
+LABELS = {'installed_runtime':'Kurulu uygulama ve paketler', 'reports':'Raporlar ve revizyonlar', 'recordings':'Mikrofon kayıtları',
           'cache':'Analiz önbelleği', 'memory_index':'Anlamsal hafıza indeksi',
           'speaker_models':'Konuşmacı modelleri', 'isolation_models':'İzolasyon modelleri',
           'isolation_runtime':'İzolasyon çalışma ortamı', 'logs':'Günlükler',
@@ -69,7 +69,9 @@ def open_storage(app):
         table.delete(*table.get_children())
         for name, item in result['categories'].items():
             table.insert('', 'end', text=LABELS.get(name,name), values=(fmt(item['bytes']),))
-        status.set(f"Uygulama verileri: {fmt(result['data_bytes'])} · Boş disk: {fmt(result['disk_free'])}")
+        ram = result['ram']
+        memory_text = f" · Boş RAM: {fmt(ram['available'])}/{fmt(ram['total'])}" if ram['total'] is not None and ram['available'] is not None else ''
+        status.set(f"Uygulama verileri: {fmt(result['data_bytes'])} · Boş disk: {fmt(result['disk_free'])}" + memory_text)
 
     def run(action=None):
         if active[0]:
