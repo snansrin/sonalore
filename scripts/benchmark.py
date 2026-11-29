@@ -106,7 +106,7 @@ def csv_output(pairs):
     writer.writeheader()
     for i, pair in enumerate(pairs, 1):
         for kind in ('uncached', 'cached'):
-            writer.writerow(dict(repeat=i, cache_state=kind, **pair[kind]))
+            writer.writerow(dict(repeat=i, cache_state=kind, **{k:v for k,v in pair[kind].items() if k in columns}))
     return stream.getvalue()
 
 
@@ -136,6 +136,9 @@ def run_pair(args, directory):
         results[label] = dict(wall_seconds=elapsed, asr_seconds=metrics['asr_seconds'],
                               audio_seconds=duration, realtime_factor=elapsed/duration,
                               asr_realtime_factor=metrics['asr_seconds']/duration, asr_cache_hit=expected_hit)
+        if args.reference is not None:
+            from sonalore.quality import evaluate
+            results[label]['accuracy']=evaluate(data,args.reference.read_text(encoding='utf-8'))
     return results
 
 
@@ -151,6 +154,7 @@ def main(argv=None):
     parser.add_argument('--compute-type', default='int8')
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--timeout', type=int, default=7200, help='Her çalıştırma için saniye sınırı')
+    parser.add_argument('--reference',type=Path,help='İzinli yerel insan transkripti; yalnız WER/CER sayıları çıkar')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--csv', type=Path, help='Yalnızca sayısal çalışma ölçümlerini CSV olarak kaydet')
     args = parser.parse_args(argv)
@@ -159,6 +163,8 @@ def main(argv=None):
         parser.error('Kaynak dosya veya --synthetic-fixture seçeneklerinden birini seçin.')
     if not (args.model/'model.bin').is_file() or not 1 <= args.repeats <= 20 or args.timeout < 1:
         parser.error('Yerel model, 1–20 tekrar ve pozitif zaman sınırı gerekli.')
+    if args.reference is not None and (args.synthetic_fixture or not args.reference.is_file()):
+        parser.error('Referans metni yalnız gerçek yerel kayıtla kullanın.')
     if args.source is not None and not args.source.is_file():
         parser.error('Kaynak dosya bulunamadı.')
     pairs = []
@@ -185,7 +191,7 @@ def main(argv=None):
             kind: statistics.median(pair[kind]['wall_seconds'] for pair in pairs)
             for kind in ('uncached', 'cached')
         },
-        limitations=['peak RSS/VRAM not measured', 'no WER or speaker quality measurement'],
+        limitations=['peak RSS/VRAM not measured', 'no speaker quality measurement'] + ([] if args.reference else ['no WER/CER reference supplied']),
     )
     output = json.dumps(payload, ensure_ascii=False, indent=2) + '\n'
     if args.output:

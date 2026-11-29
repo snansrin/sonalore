@@ -154,6 +154,7 @@ def create(home,destination):
         if inventory(home)!=before:
             raise ValueError('Veri yedek sırasında değişti.')
         result=verify(staged)
+        if os.name=='posix': staged.chmod(0o600)
         # Atomic no-overwrite publication on filesystems supporting hard links.
         # Fail safely rather than replace an existing destination.
         os.link(staged,destination)
