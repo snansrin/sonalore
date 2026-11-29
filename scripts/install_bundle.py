@@ -87,6 +87,8 @@ def create_launcher(root, python):
         if icon.is_file():
             import shutil
             shutil.copyfile(icon, root/'SonaLore.ico')
+        if os.environ.get('SONALORE_NO_SHORTCUT') == '1':
+            return launcher
         # Use an argument-free script with environment data rather than interpolating paths.
         command = r"""
 $ErrorActionPreference='Stop'
@@ -150,6 +152,12 @@ def main(argv=None):
     if sys.version_info < (3,10) or sys.version_info >= (3,13):
         p.exit(1, 'Python 3.10–3.12 gerekli (3.12 önerilir).\n')
     root = install_home()
+    if not args.studio:
+        try:
+            import tkinter
+            import venv
+        except ImportError:
+            p.exit(1, 'Python Tk ve venv desteği gerekli. Linux: python3-tk ve python3-venv.\n')
     if args.studio:
         try:
             with exclusive(BUNDLE):
