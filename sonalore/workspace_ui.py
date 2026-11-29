@@ -6,6 +6,7 @@ from tkinter import ttk, messagebox
 from .workspace_index import snapshot
 from .archive import report_index
 from .knowledge_graph import open_graph
+from .ui_theme import WHITE, INK, SELECT, DARK
 
 NAV = [('home','Ana sayfa'),('records','Kayıtlar'),('memory','Hafıza'),
        ('graph','Bilgi ağı'),('tasks','Görevler'),('people','Kişiler'),('projects','Projeler')]
@@ -63,7 +64,9 @@ class Workspace:
         scroll.pack(side='right',fill='y'); self.table.pack(fill='both',expand=True)
         bottom=ttk.Frame(split,padding=(0,8)); split.add(bottom,weight=2)
         ttk.Label(bottom,text='Kaynak ve ayrıntılar',font=(app.family,12,'bold')).pack(anchor='w')
-        self.detail=tk.Text(bottom,height=5,wrap='word',state='disabled',font=(app.family,11))
+        self.detail=tk.Text(bottom,height=5,wrap='word',state='disabled',font=(app.family,11),
+                            bg=DARK[WHITE] if app.dark else WHITE, fg=DARK[INK] if app.dark else INK,
+                            selectbackground=DARK[SELECT] if app.dark else SELECT)
         self.detail.pack(fill='both',expand=True,pady=5)
         controls=ttk.Frame(bottom); controls.pack(fill='x')
         self.source=ttk.Button(controls,text='Kaynağı aç ve dinle',command=self.jump,state='disabled'); self.source.pack(side='right')
@@ -167,7 +170,9 @@ class Workspace:
 
     def current(self):
         selection=self.table.selection()
-        return self.results[int(selection[0])] if selection else None
+        if not selection: return None
+        index=int(selection[0])
+        return self.results[index] if 0<=index<len(self.results) else None
 
     def select(self,event=None):
         hit=self.current()
