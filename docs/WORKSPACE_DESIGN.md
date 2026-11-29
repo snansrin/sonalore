@@ -42,3 +42,7 @@ Ana sayfadaki metrik kartları diğer görünümlerde gizlenerek içerik alanı 
 ### Kayıt ekranı ve marka
 
 Uygulama içindeki marka, mevcut SonaLore tüy/dalga çiziminin altın piksel maskesinden oluşur; mavi simge kutusu gösterilmez. Açık temada koyu altın, koyu temada açık altın kullanılır. Windows kısayol ve görev çubuğu ICO dosyası değişmez. Arşivde gerçek kayıt/filtre adedi, dar ekranda satıra sığan analiz profili ve kayıt seçimine bağlı inceleme düğmeleri gösterilir.
+
+### Onaylanan Studio yönü
+
+Tüy/dalga çizimi SonaLore yazısının solunda ve kutusuz kalır. Açık temada mavi, koyu temada altın birincil eylemler; kaynaklı karar/görev adedi ve ilgili rapora geçiş; kaydırılabilir kuyruk. Yüzde yalnız işçinin bildirdiği geçerli aşama yüzdesidir, toplam analiz yüzdesi değildir. Belirsiz sürelerde yüzde gösterilmez. Tasarım örneğindeki sahte kayıtlar veya dış belge bağlantıları kullanılmaz. Fiziksel Windows ekranı ve bütünleşik oynatıcı hâlâ kabul testine tabidir.

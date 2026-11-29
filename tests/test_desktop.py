@@ -23,6 +23,7 @@ class DesktopTests(unittest.TestCase):
                 home = Path(d)
                 app = Studio(root, home)
                 root.update()
+                self.assertLess(app.brand_logo_label.winfo_rootx(), app.brand_wordmark.winfo_rootx())
                 source = app.brand_source
                 mask = [(x, y) for y in range(source.height()) for x in range(source.width())
                         if not source.transparency_get(x, y)
@@ -43,11 +44,20 @@ class DesktopTests(unittest.TestCase):
                 report.mkdir(parents=True)
                 (report/'report.html').touch()
                 save(report/'transcript.json',{'rows':[{'id':'S1','start':0,'end':1,'speaker':'A','text':'Deneme'}]})
+                save(report/'notes.json',{'mode':'extractive','sections':{
+                    'decisions':[{'text':'Karar','refs':['S1']}],
+                    'actions':[{'text':'Görev','refs':['S1']}],
+                }})
                 app.refresh(select=report)
                 root.update()
+                self.assertTrue(app.candidate_strip.winfo_ismapped())
+                self.assertEqual(app.decision_button.cget('text'),'1 karar adayı')
+                self.assertEqual(app.task_summary_button.cget('text'),'1 görev adayı')
                 self.assertEqual(app.archive_count.get(),'1 kayıt')
                 self.assertTrue(all(not b.instate(['disabled']) for b in app.review_buttons.values()))
                 app.filter.set('eşleşmeyen')
+                root.update()
+                self.assertFalse(app.candidate_strip.winfo_ismapped())
                 self.assertEqual(app.archive_count.get(),'0 / 1')
                 self.assertTrue(all(b.instate(['disabled']) for b in app.review_buttons.values()))
             finally:
