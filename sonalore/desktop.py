@@ -41,7 +41,7 @@ from .isolation import environment as isolation_python,ready as isolation_ready,
 from .memory_window import open_memory
 from .record_window import open_recorder
 from .workspace import read_vocabulary_profiles, read_workspace, save_vocabulary_profile, valid_paths, write_workspace, SETTING_NAMES
-from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, tasks_csv, verify_playback_source
+from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, tasks_csv, verify_playback_source, playback_start, recording_playback_source
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
 
@@ -152,6 +152,10 @@ class Studio:
         self.play_speed = tk.StringVar(master=root,value='1.0')
         self.play_volume = tk.IntVar(master=root,value=80)
         self.playback_state = tk.StringVar(master=root,value='Ses hazır')
+        self.playback_start = tk.StringVar(master=root,value='00:00:00')
+        self.playback_source_hint = tk.StringVar(master=root,value='')
+        self.playback_available = False
+        self.playback_window = None
         self.citations = {}
         self.batch_review = False
         self.dark = False
@@ -363,7 +367,7 @@ class Studio:
                  font=(self.family,9,'bold')).pack(side='right',padx=(6,0))
         self.status_label.pack(side='left',fill='x',expand=True)
         self.bar = ttk.Progressbar(status_panel, mode='determinate', maximum=100)
-        report_card = tk.Frame(body, bg=WHITE, highlightbackground=LINE, highlightthickness=1)
+        report_card = self.report_card = tk.Frame(body, bg=WHITE, highlightbackground=LINE, highlightthickness=1)
         report_card.pack(fill='both', expand=True, pady=(6,0))
         top = tk.Frame(report_card, bg=WHITE, padx=12, pady=7); top.pack(fill='x')
         top.columnconfigure(0, weight=1)
@@ -388,6 +392,8 @@ class Studio:
         self.more_menu = tk.Menu(self.more_button,tearoff=False)
         self.more_menu.add_command(label='Kayıt başlığının tamamı', accelerator='Ctrl+Shift+T', command=self.show_full_title)
         self.more_menu.add_command(label='Kaynak bölümleri', accelerator='Alt+K', command=self.show_citations)
+        self.more_menu.add_command(label='Ses oynatıcı', accelerator='Ctrl+Shift+P', command=self.open_recording_player)
+        root.bind('<Control-Shift-P>',lambda _:self.open_recording_player())
         root.bind('<Alt-k>', lambda _: self.show_citations())
         for label,action in [('Kalite ölçümü',self.show_quality),('Klasörü aç',self.open_folder),('Sesi durdur',self.stop_player),('Görevler',self.tasks)]:
             self.more_menu.add_command(label=label,command=action)
@@ -422,8 +428,8 @@ class Studio:
         tk.Label(search,text='Raporda ara',bg=WHITE,fg=MUTED,font=(self.family,9)).pack(side='left',padx=(0,6))
         self.search_entry = ttk.Entry(search, textvariable=self.find); self.search_entry.pack(side='left', fill='x', expand=True)
         self.search_entry.bind('<Return>', lambda _: self.search_text())
-        self.search_entry.bind('<Escape>', lambda _: self.report_search.pack_forget())
-        self.button(search, 'Kapat', self.report_search.pack_forget).pack(side='right', padx=(5,0))
+        self.search_entry.bind('<Escape>', lambda _: self.hide_report_search())
+        self.button(search, 'Kapat', self.hide_report_search).pack(side='right', padx=(5,0))
         self.button(search, 'Bul', self.search_text).pack(side='right', padx=(5,0))
         self.button(search, 'Metni kopyala', self.copy_text).pack(side='right', padx=(5,0))
         self.candidate_strip = tk.Frame(report_card,bg=PAPER,padx=8,pady=4)
@@ -444,6 +450,36 @@ class Studio:
             text.tag_bind('source-link', '<Enter>', lambda event: event.widget.configure(cursor='hand2'))
             text.tag_bind('source-link', '<Leave>', lambda event: event.widget.configure(cursor='xterm'))
             text.tag_bind('source-link', '<Button-1>', self.click_citation)
+        self.playback_panel = tk.Frame(report_card,bg=PAPER,padx=8,pady=5)
+        transport = tk.Frame(self.playback_panel,bg=PAPER); transport.pack(fill='x')
+        tk.Label(transport,text='Başlangıç',bg=PAPER,fg=MUTED,font=(self.family,9)).pack(side='left')
+        self.playback_entry = ttk.Entry(transport,textvariable=self.playback_start,width=9)
+        self.playback_entry.pack(side='left',padx=(4,6))
+        self.playback_entry.bind('<Return>',lambda _:self.play_selected_recording())
+        self.playback_button = self.button(transport,'Dinle',self.play_selected_recording,primary=True)
+        self.playback_button.pack(side='left')
+        self.playback_stop = self.button(transport,'Durdur',self.stop_player)
+        self.playback_stop.pack(side='left',padx=(4,0))
+        self.playback_stop.configure(state='disabled')
+        options = ttk.Menubutton(transport,text='Ses / hız')
+        menu = tk.Menu(options,tearoff=False)
+        speed_menu = tk.Menu(menu,tearoff=False)
+        for speed in ('0.75','1.0','1.25','1.5','2.0'):
+            speed_menu.add_radiobutton(label=speed+'×',variable=self.play_speed,value=speed)
+        volume_menu = tk.Menu(menu,tearoff=False)
+        for volume in (0,25,50,75,80,100):
+            volume_menu.add_radiobutton(label=f'%{volume}',variable=self.play_volume,value=volume)
+        menu.add_cascade(label='Sonraki oynatma hızı',menu=speed_menu)
+        menu.add_cascade(label='Sonraki oynatma ses düzeyi',menu=volume_menu)
+        menu.add_separator()
+        menu.add_command(label='Kaynak bölümleri',command=self.show_citations)
+        options.configure(menu=menu); options.pack(side='right')
+        audio_info = tk.Frame(self.playback_panel,bg=PAPER); audio_info.pack(fill='x',pady=(3,0))
+        tk.Label(audio_info,textvariable=self.playback_source_hint,bg=PAPER,fg=MUTED,
+                 font=(self.family,9),width=1,anchor='w').pack(side='left',fill='x',expand=True)
+        tk.Label(audio_info,textvariable=self.playback_state,bg=PAPER,fg=INK,font=(self.family,9),
+                 width=1,anchor='e').pack(side='right',fill='x',expand=True)
+        self.report_card.bind('<Configure>',self.layout_recording_player,add='+')
         self.selected = None; self.refresh()
         self.restore_workspace()
         from .workspace_ui import Workspace
@@ -987,7 +1023,16 @@ class Studio:
         self.batch_source_signatures = {}
         self.batch_audio_indices = {}
         path = self.archive_path()
-        self.selected = None if self.in_trash else path
+        next_selected = None if self.in_trash else path
+        if next_selected != self.selected:
+            if self.player is not None:
+                self.stop_player()
+            self.close_recording_player()
+            self.playback_start.set('00:00:00')
+        self.selected = next_selected
+        self.playback_available = False
+        self.playback_panel.pack_forget()
+        self.playback_button.configure(state='disabled')
         self.remove_button.configure(state='normal' if path else 'disabled')
         self.rename_button.configure(state='normal' if self.selected else 'disabled')
         self.report_button.configure(state='normal' if self.selected else 'disabled')
@@ -1072,6 +1117,107 @@ class Studio:
             except (OSError, ValueError, KeyError): self.replace(name, 'Bu raporda bu görünüm bulunmuyor.')
         self.color_transcript()
         self.tabs.select(0)
+        self.configure_recording_player(data)
+
+    def configure_recording_player(self, data):
+        if not self.selected or not isinstance(data, dict):
+            return
+        if self.batch_review:
+            if not any(source for _, source in self.citations.values()):
+                return
+        elif not data.get('source'):
+            # Text-only reports have nothing to play; keep the report area available.
+            return
+        self.playback_available = True
+        self.layout_recording_player()
+        self.playback_button.configure(state='disabled')
+        self.playback_entry.configure(state='disabled')
+        if self.batch_review:
+            self.playback_source_hint.set('Toplu rapor · Ses / hız → Kaynak bölümleri')
+            return
+        try:
+            _, ordinal = recording_playback_source(data)
+        except (OSError, ValueError) as exc:
+            self.playback_source_hint.set(str(exc))
+            return
+        self.playback_button.configure(state='normal')
+        self.playback_entry.configure(state='normal')
+        verified = 'Kaynak doğrulandı' if data.get('source_signature') is not None else 'Eski kayıt · kaynak kimliği doğrulanmadı'
+        self.playback_source_hint.set(f'{verified} · İz {ordinal+1}')
+
+    def layout_recording_player(self,event=None):
+        if event is not None and event.widget is not self.report_card:
+            return
+        scale = max(1.0,self.root.winfo_fpixels('1i')/96)
+        inline = (self.playback_available and not self.report_search.winfo_manager()
+                  and self.report_card.winfo_height() >= 420*scale)
+        visible = bool(self.playback_panel.winfo_manager())
+        if inline and not visible:
+            self.playback_panel.pack(side='bottom',fill='x',padx=10,pady=(0,6),before=self.tabs)
+        elif visible and not inline:
+            self.playback_panel.pack_forget()
+
+    def close_recording_player(self):
+        window = self.playback_window
+        self.playback_window = None
+        if window is not None and window.winfo_exists():
+            window.destroy()
+
+    def open_recording_player(self):
+        if not self.playback_available:
+            messagebox.showinfo('Ses oynatıcı','Bu raporda oynatılabilir kaynak bulunmuyor.',parent=self.root)
+            return None
+        if self.playback_panel.winfo_ismapped() and not self.batch_review:
+            self.playback_entry.focus_set()
+            return None
+        if self.playback_window is not None and self.playback_window.winfo_exists():
+            self.playback_window.lift()
+            return self.playback_window
+        win = self.playback_window = tk.Toplevel(self.root)
+        win.title('SonaLore · Ses oynatıcı')
+        win.transient(self.root)
+        frame = ttk.Frame(win,padding=14); frame.pack(fill='both',expand=True)
+        ttk.Label(frame,textvariable=self.playback_source_hint,wraplength=360).pack(anchor='w')
+        row=ttk.Frame(frame); row.pack(fill='x',pady=(8,4))
+        ttk.Label(row,text='Başlangıç').pack(side='left')
+        entry=ttk.Entry(row,textvariable=self.playback_start,width=10)
+        entry.pack(side='left',padx=5)
+        button=ttk.Button(row,text='Dinle',style='WorkspacePrimary.TButton',command=self.play_selected_recording)
+        button.pack(side='left')
+        if self.playback_button.instate(['disabled']):
+            entry.configure(state='disabled'); button.configure(state='disabled')
+        else:
+            entry.bind('<Return>',lambda _:self.play_selected_recording())
+        ttk.Button(row,text='Durdur',command=self.stop_player).pack(side='left',padx=5)
+        settings=ttk.Frame(frame); settings.pack(fill='x',pady=4)
+        ttk.Label(settings,text='Sonraki oynatma · Hız').pack(side='left')
+        ttk.Combobox(settings,textvariable=self.play_speed,values=('0.75','1.0','1.25','1.5','2.0'),
+                     state='readonly',width=5).pack(side='left',padx=4)
+        ttk.Label(settings,text='Ses').pack(side='left')
+        ttk.Scale(settings,from_=0,to=100,variable=self.play_volume,length=75).pack(side='left',padx=4)
+        ttk.Label(frame,textvariable=self.playback_state,wraplength=360).pack(anchor='w',pady=4)
+        ttk.Button(frame,text='Kaynak bölümleri',command=self.show_citations).pack(anchor='w')
+        def close():
+            self.stop_player()
+            self.close_recording_player()
+        win.protocol('WM_DELETE_WINDOW',close)
+        return win
+
+    def play_selected_recording(self):
+        if self.job or self.recording_session is not None or not self.selected or self.batch_review:
+            return
+        data = self.selected_data()
+        if data is None:
+            return
+        try:
+            source, ordinal = recording_playback_source(data)
+            start = playback_start(self.playback_start.get(), data.get('duration'))
+        except (OSError, ValueError) as exc:
+            self.playback_source_hint.set(str(exc))
+            messagebox.showinfo('Ses oynatıcı',str(exc),parent=self.root)
+            return
+        self.play(source, start, audio_index=ordinal)
+
     def show_quality(self):
         data = self.selected_data()
         if data is not None:
@@ -1353,8 +1499,15 @@ class Studio:
 
     def show_report_search(self):
         if not self.report_search.winfo_manager():
-            self.report_search.pack(fill='x', padx=12, pady=(6,0), before=self.tabs)
+            # Keep search and report text available even on short Windows displays.
+            self.playback_panel.pack_forget()
+            before = self.candidate_strip if self.candidate_strip.winfo_manager() else self.tabs
+            self.report_search.pack(fill='x', padx=12, pady=(6,0), before=before)
         self.search_entry.focus_set()
+
+    def hide_report_search(self):
+        self.report_search.pack_forget()
+        self.layout_recording_player()
 
     def search_text(self):
         w = list(self.views.values())[self.tabs.index('current')]; w.tag_remove('match','1.0','end'); query = self.find.get()
@@ -1432,12 +1585,14 @@ class Studio:
                 pass
         self.player = None
         if hasattr(self,'playback_state'): self.playback_state.set('Ses durduruldu')
+        if hasattr(self,'playback_stop'): self.playback_stop.configure(state='disabled')
 
     def play(self, path, start=0, duration=None, *, audio_index=0):
         try:
             self.stop_player()
             self.player = subprocess.Popen(playback_command(path,start,duration,speed=self.play_speed.get(),volume=self.play_volume.get(),audio_index=audio_index), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-            self.playback_state.set(f'Oynatılıyor · {stamp(start)[:8]} · {self.play_speed.get()}×')
+            self.playback_state.set(f'Oynatılıyor · {stamp(start)[:8]} başlangıç · {self.play_speed.get()}×')
+            self.playback_stop.configure(state='normal')
         except (OSError, ValueError, tk.TclError) as exc:
             self.playback_state.set('Ses başlatılamadı')
             messagebox.showerror('Ses oynatıcı', str(exc), parent=self.root.grab_current() or self.root)
@@ -1774,6 +1929,7 @@ class Studio:
             code=self.player.poll()
             if code is not None:
                 self.player=None
+                self.playback_stop.configure(state='disabled')
                 self.playback_state.set('Oynatma bitti' if code==0 else 'Oynatma tamamlanamadı')
         for _ in range(200):
             try: kind, value = self.events.get_nowait()

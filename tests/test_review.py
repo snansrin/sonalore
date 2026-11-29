@@ -11,11 +11,80 @@ from sonalore.speakers import samples, relabel, labeled
 from sonalore.summary import Analyst
 from sonalore.review import (
     bookmark_for, bookmarks, citation_sources, evidence_search, set_bookmark,
-    set_task, task_states, task_id, tasks_csv, playback_command,
+    set_task, task_states, task_id, tasks_csv, playback_command, playback_start, recording_playback_source,
 )
 from sonalore.cli import main
 
 class ReviewTests(unittest.TestCase):
+    def test_explicit_playback_start_and_source_validation(self):
+        self.assertEqual(playback_start('01:02'),62)
+        self.assertEqual(playback_start('01:02:03'),3723)
+        for invalid in ('-1:00','00:60','00:60:00','NaN','1.5',''):
+            with self.assertRaises(ValueError):
+                playback_start(invalid)
+        with self.assertRaises(ValueError):
+            playback_start('00:10',10)
+        with tempfile.TemporaryDirectory() as d:
+            source=Path(d)/'iki iz.wav'
+            source.write_bytes(b'original')
+            stat=source.stat()
+            data=dict(source=str(source),audio_index=1,
+                      source_signature=[stat.st_size,stat.st_mtime_ns,stat.st_ino])
+            self.assertEqual(recording_playback_source(data),(source,1))
+            source.write_bytes(b'replaced data')
+            with self.assertRaises(ValueError):
+                recording_playback_source(data)
+
+    @unittest.skipUnless(__import__('os').environ.get('DISPLAY') or __import__('os').name=='nt','desktop display needed')
+    def test_recording_panel_uses_verified_selected_media_and_explicit_time(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d)
+            folder=home/'reports'/'record'; folder.mkdir(parents=True)
+            (folder/'report.html').touch()
+            source=home/'toplantı.wav'; source.write_bytes(b'original')
+            stat=source.stat()
+            data=dict(source=str(source),audio_index=1,duration=120,
+                      source_signature=[stat.st_size,stat.st_mtime_ns,stat.st_ino],
+                      rows=[dict(id='S1',start=0,end=1,speaker='A',text='Atlas')])
+            save(folder/'transcript.json',data)
+            root=create_root()
+            try:
+                app=Studio(root,home)
+                app.refresh(select=folder)
+                root.update()
+                self.assertTrue(app.playback_available)
+                self.assertFalse(app.playback_button.instate(['disabled']))
+                root.geometry('820x580')
+                root.update()
+                app.show_report_search()
+                root.update()
+                self.assertTrue(app.report_search.winfo_ismapped())
+                self.assertTrue(app.tabs.winfo_ismapped())
+                self.assertFalse(app.playback_panel.winfo_ismapped())
+                popup=app.open_recording_player()
+                root.update()
+                self.assertTrue(popup.winfo_ismapped())
+                from tkinter import ttk
+                transport=popup.winfo_children()[0].winfo_children()[1]
+                play_button=next(w for w in transport.winfo_children() if isinstance(w,ttk.Button) and w.cget('text')=='Dinle')
+                app.playback_start.set('00:00:42')
+                with patch.object(app,'play') as play:
+                    play_button.invoke()
+                    play.assert_called_once_with(source,42,audio_index=1)
+                source.write_bytes(b'changed source')
+                with patch.object(app,'play') as play, patch('sonalore.desktop.messagebox.showinfo'):
+                    play_button.invoke()
+                    play.assert_not_called()
+                app.filter.set('eşleşmeyen')
+                root.update()
+                self.assertFalse(app.playback_panel.winfo_ismapped())
+                self.assertIsNone(app.playback_window)
+                self.assertEqual(app.playback_start.get(),'00:00:00')
+            finally:
+                root.destroy()
+
     def test_tasks_csv_preserves_status_and_neutralizes_formula_cells(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
