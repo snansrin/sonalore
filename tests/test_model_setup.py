@@ -23,7 +23,10 @@ class LocalModelSetupTests(unittest.TestCase):
                     'embedding':'unchecked','speakers':'unchecked'})
                 embedding.assert_not_called()
                 speakers.assert_not_called()
-                self.assertIn('Son hazırlık başarısız',setup.preparation_summary(state))
+                summary=setup.preparation_summary(state)
+                self.assertIn('Son hazırlık başarısız',summary)
+                self.assertIn('Whisper (small)',summary)
+                self.assertIn('Yerel dil modeli (qwen2.5:3b)',summary)
                 llm.side_effect=None
                 setup.prepare_components('small','qwen2.5:3b',state)
                 self.assertTrue(all(v=='ready' for v in load(state)['components'].values()))
@@ -31,6 +34,17 @@ class LocalModelSetupTests(unittest.TestCase):
                 self.assertEqual(ffmpeg.call_count,2)
                 embedding.assert_called_once()
                 speakers.assert_called_once()
+
+    def test_interrupted_preparation_is_not_reported_as_ready(self):
+        from sonalore.core import load
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d)/'components.json'
+            with patch.object(setup,'ensure_ffmpeg'), patch.object(setup,'prepare_whisper',side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    setup.prepare_components('small','qwen2.5:3b',state)
+            self.assertEqual(load(state)['components']['whisper'],'cancelled')
+            self.assertEqual(load(state)['components']['llm'],'unchecked')
+            self.assertIn('İptal edildi',setup.preparation_summary(state))
 
     @unittest.skipUnless(__import__('os').environ.get('DISPLAY') or __import__('os').name=='nt','desktop display needed')
     def test_first_setup_consent_is_not_repeated_after_failure(self):

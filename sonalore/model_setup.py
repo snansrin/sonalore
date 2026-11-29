@@ -279,8 +279,11 @@ def preparation_summary(path):
         header = ['Son hazırlık kaydı (güncel durum yeniden kontrol edilir):']
         for key, label in COMPONENTS:
             status = components.get(key)
-            header.append(label + ': ' + COMPONENT_STATES.get(status,'Bilinmiyor') if isinstance(status,str)
-                          else label + ': Bilinmiyor')
+            name = state.get(key)
+            if key in ('whisper','llm') and isinstance(name,str) and name.isprintable():
+                label += ' (' + name[:100] + ')'
+            description = COMPONENT_STATES.get(status,'Bilinmiyor') if isinstance(status,str) else 'Bilinmiyor'
+            header.append(label + ': ' + description)
         return '\n'.join(header)
     except (OSError,ValueError,TypeError):
         return 'Henüz bileşen bazında hazırlık kaydı yok. Mevcut modeller yeniden kullanılabilir.'
