@@ -51,8 +51,22 @@ def parser():
     speaker_mode.add_argument('--auto-diarize', action='store_true', help='Model erişimi hazırsa anonim konuşmacı ayrımı yap')
     run.add_argument('--diar-model', default=open_speakers.MODEL)
     run.add_argument('--speakers', type=int); run.add_argument('--speaker-tracks', action='store_true'); run.add_argument('--offline', action='store_true')
+    backup = sub.add_parser('backup-create', help='Studio kapalıyken özel yerel yedek oluştur')
+    backup.add_argument('destination',type=Path)
+    restore = sub.add_parser('backup-restore',help='Doğrulanmış yedeği yeni klasöre aç')
+    restore.add_argument('backup',type=Path); restore.add_argument('destination',type=Path)
+    verify = sub.add_parser('backup-verify',help='Yerel yedek dosyasını doğrula')
+    verify.add_argument('backup',type=Path)
     score = sub.add_parser('speaker-score', help='İzinli etiketli referansa karşı konuşmacı hatasını ölç')
     score.add_argument('reference', type=Path); score.add_argument('hypothesis', type=Path)
+    sweep=sub.add_parser('speaker-sweep',help='Yerel etiketli kayıtta konuşmacı eşiklerini karşılaştır')
+    sweep.add_argument('source',type=Path); sweep.add_argument('reference',type=Path)
+    sweep.add_argument('--thresholds',type=float,nargs='+',default=[.65,.7,.75,.8,.85,.9])
+    sweep.add_argument('--speakers',type=int)
+    separation=sub.add_parser('isolation-score',help='İki referans ses ile izolasyon kalitesini ölç')
+    separation.add_argument('mixture',type=Path)
+    separation.add_argument('reference',type=Path,nargs=2)
+    separation.add_argument('estimate',type=Path,nargs=2)
     notes = sub.add_parser('notes', help='Mevcut transcript JSON dosyasını özetle')
     notes.add_argument('transcript', type=Path)
     rename = sub.add_parser('rename-speakers', help='Konuşmacı adlarıyla raporu yeniden üret')
@@ -369,6 +383,25 @@ def main(argv=None):
             return 0
         if a.command == 'doctor':
             return doctor(a)
+        if a.command in ('backup-create','backup-restore','backup-verify'):
+            from . import backup
+            from zipfile import BadZipFile
+            try:
+                result=backup.create(data_home(),a.destination) if a.command=='backup-create' else backup.restore(a.backup,a.destination) if a.command=='backup-restore' else backup.verify(a.backup)
+            except (BadZipFile,TypeError,KeyError) as exc:
+                raise ValueError('Geçersiz yedek dosyası.') from exc
+            print(json.dumps(result,ensure_ascii=False,indent=2))
+            return 0
+        if a.command == 'speaker-sweep':
+            from .voice_benchmark import speaker_sweep
+            data=load(a.reference)
+            reference=data.get('speaker_turns') if isinstance(data,dict) else data
+            print(json.dumps(speaker_sweep(a.source,reference,data_home(),a.thresholds,a.speakers),ensure_ascii=False,indent=2))
+            return 0
+        if a.command == 'isolation-score':
+            from .voice_benchmark import score_wavs
+            print(json.dumps(score_wavs(a.mixture,a.reference,a.estimate),ensure_ascii=False,indent=2))
+            return 0
         if a.command == 'speaker-score':
             from .speaker_score import score_turns
             def read_turns(path):
