@@ -86,7 +86,7 @@ def refresh_windows_shortcut():
             pass
         return
     root = APP_ICON.parent.parent
-    if not (root/'SonaLore.vbs').is_file() or os.environ.get('SONALORE_SHORTCUT_ICON') == 'SonaLore-quill-v5.ico':
+    if not (root/'SonaLore.vbs').is_file() or os.environ.get('SONALORE_SHORTCUT_ICON') in ('SonaLore-quill-v5.ico',APP_ICON.name):
         return
     host = Path(os.environ.get('SystemRoot', r'C:\Windows'))/'System32'/'wscript.exe'
     try:
