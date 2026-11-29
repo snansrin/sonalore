@@ -155,9 +155,13 @@ def main(argv=None):
             with exclusive(BUNDLE):
                 if not (BUNDLE/'installed.json').is_file():
                     raise ValueError('Kurulum tamamlanmamış. Kurulum paketini yeniden çalıştırın.')
+                if os.name == 'nt':
+                    python = Path(sys.executable).with_name('python.exe')
+                    return subprocess.call([str(python), '-m', 'sonalore', 'desktop'],
+                                           cwd=BUNDLE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                 from sonalore.desktop import main as desktop
                 return desktop()
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
             if os.name == 'nt':
                 import ctypes
                 ctypes.windll.user32.MessageBoxW(None, str(exc), 'SonaLore', 0x10)
