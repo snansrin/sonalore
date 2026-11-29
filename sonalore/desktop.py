@@ -331,6 +331,7 @@ class Studio:
         self.more_menu.add_cascade(label='AI ile yeniden özetle',menu=self.ai_template_menu)
         self.more_menu.add_command(label='Kaydı çevir',command=self.open_translation)
         self.more_menu.add_command(label='Rapor sürümleri', command=self.show_report_history)
+        self.more_menu.add_command(label='Depolama ve modeller', command=self.show_storage)
         self.more_menu.add_command(label='Kaynağı yeniden bağla',command=self.relink_source)
         self.more_menu.add_command(label='İki sesi ayır (deneysel)',command=self.open_isolation)
         export_menu = tk.Menu(self.more_menu, tearoff=False)
@@ -535,6 +536,10 @@ class Studio:
             self.settings_window.withdraw()
             self.advanced_button.focus_set()
         self.advanced_button.configure(text='Ayarları kapat' if self.advanced_visible else 'Analiz ayarları')
+
+    def show_storage(self):
+        from .storage_window import open_storage
+        return open_storage(self)
 
     def show_help(self):
         existing = getattr(self, 'help_window', None)
@@ -1722,4 +1727,7 @@ def main():
     if os.environ.get("SONALORE_WINDOWED") == "1":
         refresh_windows_shortcut()
         print("@desktop-ready", flush=True)
+    from .storage import maintain_default_cache
+    from .privacy import data_home
+    threading.Thread(target=maintain_default_cache, args=(data_home()/'cache',), daemon=True).start()
     root.mainloop(); return 0

@@ -67,11 +67,19 @@ def cached(root, namespace, config, create):
 def cached_with_status(root, namespace, config, create):
     path = root / namespace / (key(config) + '.json')
     try:
-        return load(path), True
+        value = load(path)
+        from .storage import is_link
+        from .privacy import data_home
+        if root == data_home()/'cache' and not is_link(path) and not is_link(path.parent):
+            try: os.utime(path, None, follow_symlinks=False)
+            except OSError: pass
+        return value, True
     except (FileNotFoundError, ValueError):
         pass  # Replace incomplete or invalid JSON only after successful recomputation.
     value = create()
     save(path, value)
+    from .storage import maintain_default_cache
+    maintain_default_cache(root, path)
     return value, False
 
 
