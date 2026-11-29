@@ -39,7 +39,7 @@ from .interaction import system_motion_enabled
 from .motion_buttons import MotionButtons
 from .isolation import environment as isolation_python,ready as isolation_ready,interval as isolation_interval
 from .memory_window import open_memory
-from .record_window import open_recorder
+from .record_window import open_recorder, open_capture_recovery
 from .workspace import read_vocabulary_profiles, read_workspace, save_vocabulary_profile, valid_paths, write_workspace, SETTING_NAMES
 from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, tasks_csv, verify_playback_source, playback_start, recording_playback_source, filter_citation_ids
 
@@ -108,7 +108,7 @@ def report_metadata(transcript, notes, batch=False):
             parts.insert(0, stamp(duration)[:8])
     mode = notes.get('mode')
     if isinstance(mode, str) and mode in NOTE_WARNINGS:
-        parts.append('Yerel özet' if mode == 'ollama' else 'Alıntı notları')
+        parts.append({'ollama':'Yerel özet','extractive':'Alıntı notları','mixed':'Yerel özet + alıntılar'}[mode])
     return ' · '.join(parts)
 
 
@@ -413,6 +413,7 @@ class Studio:
         self.more_menu.add_command(label='Kaydı çevir',command=self.open_translation)
         self.more_menu.add_command(label='Rapor sürümleri', command=self.show_report_history)
         self.more_menu.add_command(label='Depolama ve modeller', command=self.show_storage)
+        self.more_menu.add_command(label='Yarım kalan kayıtları kurtar', command=lambda:open_capture_recovery(self))
         self.more_menu.add_command(label='Kaynağı yeniden bağla',command=self.relink_source)
         self.more_menu.add_command(label='İki sesi ayır (deneysel)',command=self.open_isolation)
         export_menu = tk.Menu(self.more_menu, tearoff=False)
@@ -837,7 +838,7 @@ class Studio:
             if p not in self.paths:
                 self.paths.append(p)
         self.refresh_queue(selection)
-        self.save_workspace()
+        return self.save_workspace()
     def add_files(self): self.add(filedialog.askopenfilenames(filetypes=[('Ses ve video', ' '.join('*'+x for x in sorted(MEDIA))), ('Tüm dosyalar','*')]))
     def add_folder(self):
         p = filedialog.askdirectory()
@@ -1613,7 +1614,7 @@ class Studio:
                 description.set('')
                 restore_button.configure(state='disabled')
                 return
-            mode = {'ollama':'Yerel AI', 'extractive':'Alıntı notları'}.get(item['mode'], 'Bilinmiyor')
+            mode = {'ollama':'Yerel AI', 'extractive':'Alıntı notları','mixed':'Yerel AI + alıntılar'}.get(item['mode'], 'Bilinmiyor')
             count = str(item['rows']) if item['rows'] is not None else 'Bilinmiyor'
             description.set(f'Konuşma bölümü: {count} · Özet: {mode}\n' +
                             ('Rapor dosyaları mevcut.' if item['complete'] else 'Eksik sürüm yalnızca görüntülenebilir.'))
@@ -1784,7 +1785,7 @@ class Studio:
             if not model:
                 try: old=load(directory/'notes.json')
                 except (OSError,ValueError): old={}
-                if old.get('mode')=='ollama': messagebox.showinfo('Yerel model','Önce raporun Ollama modelini gelişmiş ayarlarda belirtin.',parent=window); return
+                if old.get('mode') in ('ollama','mixed'): messagebox.showinfo('Yerel model','Önce raporun Ollama modelini gelişmiş ayarlarda belirtin.',parent=window); return
             path=directory/'speaker-names.pending.json'; save(path,mapping)
             args=[sys.executable,'-u','-m','sonalore','rename-speakers',str(directory),str(path),'--cache',str(self.home/'cache'),'--out',str(self.home/'reports'),'--report-language',data.get('report_language','Turkish')]
             if model: args+=['--llm',model]
@@ -2058,7 +2059,7 @@ class Studio:
                    cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
-        self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False
+        self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False; self.summary_warning = False
         self.completed_count = 0
         self.update_queue_hint()
         self.progress_value.set('')
@@ -2066,13 +2067,14 @@ class Studio:
         if kind in ('analysis','template','translation','isolation'): self.cancel_button.pack(side='right',padx=(4,0))
         self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template','translation','isolation') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
+        events=self.events
         def worker():
             try:
                 with subprocess.Popen(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as proc:
-                    for line in proc.stdout: self.events.put(('line',line))
+                    for line in proc.stdout: events.put(('line',line))
                     code = proc.wait()
-            except OSError as exc: self.events.put(('line',str(exc)+'\n')); code = 1
-            self.events.put(('done',code))
+            except OSError as exc: events.put(('line',str(exc)+'\n')); code = 1
+            events.put(('done',code))
         threading.Thread(target=worker,daemon=True).start()
     def cancel(self):
         if self.job and self.kind in ('analysis','template','translation','isolation'):
@@ -2116,6 +2118,7 @@ class Studio:
                     self.job_lines.append(value); self.job_lines = self.job_lines[-100:]
                     if value.startswith('CUDA:'): self.gpu_failed = True
                     if value.startswith('UYARI:'): self.speaker_warning = True
+                    if value.startswith('ÖZET UYARISI:'): self.summary_warning = True
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
                 self.bar.pack_forget()
@@ -2146,6 +2149,8 @@ class Studio:
                     self.show_failure(value, pending=pending if self.kind == 'analysis' else None)
                 if value == 0 and self.speaker_warning:
                     self.status.set('Tamamlandı · konuşmacı ayrımı yok. Konuşmacılar düğmesinden kurulumu kontrol edin.')
+                if value == 0 and self.summary_warning:
+                    self.status.set('Tamamlandı · bazı AI bölümleri kaynak alıntılarıyla korundu' + (' · konuşmacı ayrımı yok' if self.speaker_warning else ''))
                 if self.kind == 'local-model-setup':
                     model = self.model_setup_pending
                     self.model_setup_pending = None

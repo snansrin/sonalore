@@ -17,6 +17,7 @@ REPORT_ORDER = ('decisions', 'actions', 'topics', 'projects', 'risks', 'question
 NOTE_WARNINGS = {
     'extractive': 'Anahtar kelimelerle seçilen alıntıları ve görev adaylarını kaynaktan kontrol edin.',
     'ollama': 'AI notlarını ilgili kaynak bölümlerini dinleyerek doğrulayın.',
+    'mixed': 'Yerel AI notları ve çıktı sınırına ulaşan bölümlerden kaynak alıntıları içerir. Alıntı adaylarını ve AI notlarını kaynaklarından doğrulayın.',
 }
 
 
@@ -139,7 +140,7 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_pr
         @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
     """
     css += MAP_CSS
-    mode_label = 'Yerel AI' if mode == 'ollama' else 'Alıntı modu'
+    mode_label = {'ollama':'Yerel AI','extractive':'Alıntı modu','mixed':'Yerel AI + kaynak alıntıları'}[mode]
     speaker_count = f' · {len(known_speakers)} konuşmacı etiketi' if known_speakers else ''
     profile_description = 'Transkript üzerinden bu şablona özel yerel AI notları oluşturuldu.' if ai_profile else 'Mevcut kaynaklı notların farklı görünümü; yeni AI özeti değildir.'
     profile_intro = (f'<p class="meta">{esc(view["label"])} · {esc(view["intro"])}. {profile_description}</p>' if view else '')
