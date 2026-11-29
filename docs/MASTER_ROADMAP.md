@@ -133,3 +133,9 @@ Ollama done_reason=length tamamlanmamış yanıtı önbelleğe yazmadan reddeder
 ### 0.3.15 adayı — Kayda sor kapsamı
 
 Seçilen yerel kanıtların yalnız ilk bütçe grubu yerine tüm grupları incelenir. Uzun model yanıtı aynı kaynak kimlikleriyle sınırlı yeniden bölünür; eksik gruplar açık uyarı, özgün alıntılar ve başarılı yanıtlarla gösterilir. Geçerli olmayan model yanıtı başarı sayılmaz; diğer model hataları ve iptal gizlenmez. Önceki arama sonucu seçimi ve model bağımlılıkları değişmez. Bu geliştirme tüm arşiv için kapsam garantisi değil, mevcut getirilen kaynak gruplarının kapsamını düzeltir.
+
+### 0.3.16 adayı — gerçek özet ilerlemesi
+
+İlerleme, tamamlanan kaynak satırları / toplam kaynak satırı olarak raporlanır; yeniden denemeler sayacı artırmaz, alıntı olarak korunan satırlar tamamlanan işlem sayısına dahil edilir. %100 işlem kapsamıdır, AI kalite ölçümü değildir. İptal, her tamamlanan model çağrısından sonra kontrol edilir; başarılı önbellek saklanır, yarım rapor yayımlanmaz. Devam eden bloklayan HTTP isteğinin anında iptali henüz sağlanmaz. Yeni model ve bağımlılık eklenmedi.
+
+Kayda sor işinde de iptal düğmesi etkin. İptal işareti oluşturulduktan sonra sırada kalan ilerleme olayları iptal durumunu değiştirmez; normal iptal çıkışında geçici soru/yanıt dosyaları temizlenir. Gerçek çocuk süreçle GUI regresyonu eklendi.

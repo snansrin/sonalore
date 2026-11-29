@@ -153,6 +153,44 @@ class DesktopTests(unittest.TestCase):
             finally:
                 root.destroy()
 
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name=='nt','desktop display needed')
+    def test_question_cancel_is_visible_and_cleans_temporary_files(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            root=create_root()
+            try:
+                app=Studio(root,home)
+                app.question_temp=tempfile.TemporaryDirectory()
+                question_dir=Path(app.question_temp.name)
+                app.answer_path=question_dir/'answer.json'
+                script=(
+                    "import os,time,sys; from pathlib import Path; "
+                    "p=Path(os.environ['SONALORE_CANCEL_FILE']); "
+                    "print('@progress 20 Kaynak inceleniyor',flush=True); "
+                    "exec('while not p.exists(): time.sleep(.02)'); "
+                    "print('@progress 50 Geciken ilerleme',flush=True); "
+                    "time.sleep(.35); sys.exit(130)"
+                )
+                app.spawn([sys.executable,'-u','-c',script],home,'question')
+                root.update()
+                self.assertTrue(app.cancel_button.winfo_manager())
+                app.cancel()
+                self.assertTrue((Path(app.job.name)/'cancel').is_file())
+                deadline=time.monotonic()+10
+                while app.job and time.monotonic()<deadline:
+                    root.update()
+                    if app.job:
+                        self.assertIn('İptal istendi',app.status.get())
+                    time.sleep(.02)
+                self.assertIsNone(app.job)
+                self.assertEqual(app.status.get(),'İptal edildi')
+                self.assertFalse(question_dir.exists())
+                self.assertFalse(app.cancel_button.winfo_manager())
+            finally:
+                root.destroy()
+
     def test_report_header_uses_real_duration_and_batch_count(self):
         rows = [dict(end=8),dict(end=11)]
         self.assertEqual(report_metadata(dict(rows=rows,duration=80), {'mode':'ollama'}),

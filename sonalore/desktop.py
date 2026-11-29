@@ -2066,8 +2066,8 @@ class Studio:
         self.update_queue_hint()
         self.progress_value.set('')
         self.bar.pack(fill='x', pady=(3,0))
-        if kind in ('analysis','template','translation','isolation'): self.cancel_button.pack(side='right',padx=(4,0))
-        self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template','translation','isolation') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
+        if kind in ('analysis','template','translation','isolation','question'): self.cancel_button.pack(side='right',padx=(4,0))
+        self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template','translation','isolation','question') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
         env = dict(os.environ, PYTHONIOENCODING='utf-8', SONALORE_PROGRESS='1', SONALORE_CANCEL_FILE=cancel, SONALORE_WINDOWED='1')
         events=self.events
         def worker():
@@ -2079,7 +2079,7 @@ class Studio:
             events.put(('done',code))
         threading.Thread(target=worker,daemon=True).start()
     def cancel(self):
-        if self.job and self.kind in ('analysis','template','translation','isolation'):
+        if self.job and self.kind in ('analysis','template','translation','isolation','question'):
             (Path(self.job.name)/'cancel').touch(); self.status.set('İptal istendi · güvenli aşama sonunda duracak'); self.cancel_button.configure(state='disabled')
     def poll(self):
         if self.player is not None:
@@ -2106,6 +2106,8 @@ class Studio:
                     parsed = progress_message(value)
                     if parsed is None:
                         continue
+                    if self.job and (Path(self.job.name)/'cancel').exists():
+                        continue  # A queued progress message must not hide cancellation.
                     stage, pct = parsed
                     self.status.set(stage)
                     self.bar.stop()
