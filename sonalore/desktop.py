@@ -28,6 +28,7 @@ from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
 from .model_setup import recommended_llm, MODEL_GB, WHISPER_GB, ram_gib, refresh_windows_path
 from . import open_speakers
+from .speaker_evidence import STATUS_LABELS, overlap_windows
 from .media_clock import track_index, audio_selector, probe_media
 from .source_identity import relink as relink_recording, resolve_source
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
@@ -334,6 +335,7 @@ class Studio:
         self.more_menu.add_cascade(label='AI ile yeniden özetle',menu=self.ai_template_menu)
         self.more_menu.add_command(label='Kaydı çevir',command=self.open_translation)
         self.more_menu.add_command(label='Rapor sürümleri', command=self.show_report_history)
+        self.more_menu.add_command(label='Depolama ve modeller', command=self.show_storage)
         self.more_menu.add_command(label='Kaynağı yeniden bağla',command=self.relink_source)
         self.more_menu.add_command(label='İki sesi ayır (deneysel)',command=self.open_isolation)
         export_menu = tk.Menu(self.more_menu, tearoff=False)
@@ -538,6 +540,10 @@ class Studio:
             self.settings_window.withdraw()
             self.advanced_button.focus_set()
         self.advanced_button.configure(text='Ayarları kapat' if self.advanced_visible else 'Analiz ayarları')
+
+    def show_storage(self):
+        from .storage_window import open_storage
+        return open_storage(self)
 
     def show_help(self):
         existing = getattr(self, 'help_window', None)
@@ -989,7 +995,21 @@ class Studio:
         panel=ttk.Frame(window,padding=18); panel.pack(fill='both',expand=True)
         ttk.Label(panel,text='İki sesi ayır',font=(self.family,18,'bold')).pack(anchor='w')
         ttk.Label(panel,text='İki kişinin üst üste konuştuğu 1–12 saniyelik bölümü seç. İki anonim ses dosyası üretilir; kimlik veya kusursuz ayrım garantisi yoktur.',wraplength=430).pack(anchor='w',pady=(5,10))
+        windows=overlap_windows(data.get('speaker_turns') or [], data.get('duration') or 0)
         start=tk.StringVar(master=window,value='0'); end=tk.StringVar(master=window,value='8')
+        if windows:
+            ttk.Label(panel,text='Tespit edilen üst üste konuşmalar').pack(anchor='w')
+            choices=ttk.Combobox(panel,state='readonly',values=[f'{stamp(x["start"])[:8]}–{stamp(x["end"])[:8]} · {len(x["speakers"])} etiket' for x in windows])
+            choices.pack(fill='x',pady=(0,8))
+            def choose_overlap(event=None):
+                index=choices.current()
+                if index<0: return
+                selected=windows[index]
+                start.set(str(selected['start'])); end.set(str(selected['end']))
+            choices.bind('<<ComboboxSelected>>',choose_overlap)
+            choices.current(0); choose_overlap()
+        else:
+            ttk.Label(panel,text='Otomatik örtüşme aralığı bulunamadı. İstersen elle bir zaman aralığı seç.',wraplength=430).pack(anchor='w',pady=(0,8))
         for label,var in [('Başlangıç (saniye)',start),('Bitiş (saniye)',end)]:
             ttk.Label(panel,text=label).pack(anchor='w'); ttk.Entry(panel,textvariable=var).pack(fill='x',pady=(0,7))
         def begin():
@@ -1381,7 +1401,9 @@ class Studio:
             w.tag_configure(tag,foreground=palette[colors[label]],font=(self.family,11,'bold'))
             w.insert('end',f'{stamp(r["start"])[:8]}  {label}\n',(tag, f'source:{ident}'))
             if r.get('edited'): w.insert('end','[Düzeltilmiş] ')
-            elif isinstance(r.get('confidence'),(int,float)) and r['confidence']<.65: w.insert('end','[Dinleyerek kontrol edin] ')
+            if r.get('speaker_status') in STATUS_LABELS:
+                w.insert('end', '[' + STATUS_LABELS[r['speaker_status']] + '] ')
+            if isinstance(r.get('confidence'),(int,float)) and r['confidence']<.65: w.insert('end','[Dinleyerek kontrol edin] ')
             w.insert('end',r['text']+'\n\n')
         w.configure(state='disabled')
 
@@ -1758,4 +1780,7 @@ def main():
         refresh_windows_shortcut()
         print("@desktop-ready", flush=True)
     root.after(300, studio.first_model_setup)
+    from .storage import maintain_default_cache
+    from .privacy import data_home
+    threading.Thread(target=maintain_default_cache, args=(data_home()/'cache',), daemon=True).start()
     root.mainloop(); return 0
