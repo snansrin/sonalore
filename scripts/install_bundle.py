@@ -12,9 +12,8 @@ import re
 import subprocess
 import sys
 import tempfile
-import shutil
 from email import message_from_bytes
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 from contextlib import contextmanager
@@ -164,13 +163,27 @@ def trim_wheels(root, keep):
             except OSError: pass
 
 
-def public_bytes(url, limit, timeout=5):
-    request = Request(url,headers={'User-Agent':'SonaLore-Updater','Accept':'application/json' if 'api.github.com' in url else 'application/octet-stream'})
-    with urlopen(request,timeout=timeout) as response:
-        target = urlsplit(response.geturl())
-        if target.scheme != 'https' or target.hostname not in (
+def allowed_update_url(url):
+    target = urlsplit(url)
+    return (target.scheme=='https' and target.username is None and target.password is None
+            and target.port in (None,443) and target.hostname in (
                 'api.github.com','github.com','release-assets.githubusercontent.com',
-                'objects.githubusercontent.com','github-releases.githubusercontent.com'):
+                'objects.githubusercontent.com','github-releases.githubusercontent.com'))
+
+
+class UpdateRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not allowed_update_url(newurl):
+            raise ValueError('Güncelleme yönlendirmesi güvenli değil.')
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+
+def public_bytes(url, limit, timeout=5):
+    if not allowed_update_url(url):
+        raise ValueError('Güncelleme bağlantısı güvenli değil.')
+    request = Request(url,headers={'User-Agent':'SonaLore-Updater','Accept':'application/json' if 'api.github.com' in url else 'application/octet-stream'})
+    with build_opener(UpdateRedirect()).open(request,timeout=timeout) as response:
+        if not allowed_update_url(response.geturl()):
             raise ValueError('Güncelleme bağlantısı güvenli değil.')
         if response.status != 200:
             raise ValueError('Güncelleme sunucusu yanıt vermedi.')
@@ -286,8 +299,10 @@ def automatic_updates_enabled(root):
 def auto_update(root, python):
     """Called with install lock held, before Studio starts. Never fetch Git main."""
     recovered=recover_update(root,python)
-    if recovered or not automatic_updates_enabled(root):
-        return
+    if recovered:
+        return 'Yarım kalan güncelleme geri alındı; önceki sürüm açıldı.'
+    if not automatic_updates_enabled(root):
+        return None
     marker_path=root/'installed.json'
     previous=read_json(marker_path)
     old=checked_cached_wheel(root,previous)
@@ -312,17 +327,20 @@ def auto_update(root, python):
         recover_update(root,python)
         raise
     trim_wheels(root,{new.name})
+    return f'SonaLore v{wheel_version(new.name)} otomatik güncellendi.'
 
 
 def check_for_update(root,python):
     try:
-        auto_update(root,python)
+        return auto_update(root,python)
     except Exception as exc:
         if (root/'update-pending.json').exists():
             raise ValueError('Güncelleme geri alınamadı. Resmi kurulum paketini yeniden çalıştırın.') from exc
         # Network failure or incompatible release must not stop offline work.
-        try: write(root/'update-status.txt','Güncelleme atlandı: '+str(exc))
+        notice='Otomatik güncelleme tamamlanamadı; mevcut sürüm açıldı.'
+        try: write(root/'update-status.txt',notice+'\n'+str(exc))
         except OSError: pass
+        return notice
 
 
 def create_launcher(root, python):
@@ -441,9 +459,12 @@ def main(argv=None):
                 if not (BUNDLE/'installed.json').is_file():
                     raise ValueError('Kurulum tamamlanmamış. Kurulum paketini yeniden çalıştırın.')
                 python = Path(sys.executable).with_name('python.exe') if os.name=='nt' else Path(sys.executable)
-                check_for_update(BUNDLE,python)
+                notice=check_for_update(BUNDLE,python)
+                child_env=dict(os.environ)
+                child_env.pop('SONALORE_UPDATE_NOTICE',None)
+                if notice: child_env['SONALORE_UPDATE_NOTICE']=notice
                 return subprocess.call([str(python), '-I', '-m', 'sonalore', 'desktop'],
-                                       cwd=BUNDLE, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                                       cwd=BUNDLE, env=child_env, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             if os.name == 'nt':
                 import ctypes

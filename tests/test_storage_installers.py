@@ -146,6 +146,30 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(updater.read_json(root/'installed.json'),before)
             self.assertFalse((root/'update-pending.json').exists())
 
+    def test_recovery_after_interruption_does_not_need_network(self):
+        from scripts import install_bundle as updater
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            old=self.fixture_wheel(root,'0.3.10')
+            digest=hashlib.sha256(old.read_bytes()).hexdigest()
+            previous={'wheel':old.name,'sha256':digest}
+            updater.cache_wheel(root,old,digest)
+            updater.write(root/'update-pending.json',json.dumps(previous))
+            with patch.object(updater,'install_app_only') as apply, patch.object(updater,'release_candidate') as release:
+                self.assertIn('geri alındı',updater.auto_update(root,root/'python'))
+                apply.assert_called_once()
+                release.assert_not_called()
+            self.assertEqual(updater.read_json(root/'installed.json'),previous)
+            self.assertFalse((root/'update-pending.json').exists())
+
+    def test_update_redirect_allowlist(self):
+        from scripts.install_bundle import allowed_update_url
+        self.assertTrue(allowed_update_url('https://github.com/snansrin/sonalore/releases'))
+        self.assertTrue(allowed_update_url('https://release-assets.githubusercontent.com/object'))
+        for url in ('http://github.com/a','https://github.com.evil.example/a',
+                    'https://evil.example/a','https://name@github.com/a','https://github.com:444/a'):
+            self.assertFalse(allowed_update_url(url))
+
     def test_offline_launch_never_queries_release(self):
         from scripts import install_bundle as updater
         with tempfile.TemporaryDirectory() as temp:
