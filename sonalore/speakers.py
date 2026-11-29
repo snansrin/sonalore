@@ -3,6 +3,7 @@ import math
 import wave
 from pathlib import Path
 from .core import key, load, save
+from .speaker_evidence import clean_turns
 
 
 def samples(wav, turns, directory):
@@ -10,7 +11,7 @@ def samples(wav, turns, directory):
     target = directory / 'samples'
     target.mkdir(parents=True, exist_ok=True)
     groups = {}
-    for t in turns:
+    for t in clean_turns(turns):
         start, end = float(t['start']), float(t['end'])
         if math.isfinite(start) and math.isfinite(end) and end > start >= 0:
             groups.setdefault(str(t['speaker']), []).append((start, end))
