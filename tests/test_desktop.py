@@ -24,6 +24,7 @@ class DesktopTests(unittest.TestCase):
                 app = Studio(root, home)
                 root.update()
                 self.assertLess(app.brand_logo_label.winfo_rootx(), app.brand_wordmark.winfo_rootx())
+                self.assertEqual(app.navigation.rail.pack_info()['side'],'top')
                 source = app.brand_source
                 mask = [(x, y) for y in range(source.height()) for x in range(source.width())
                         if not source.transparency_get(x, y)
@@ -54,6 +55,13 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(app.decision_button.cget('text'),'1 karar adayı')
                 self.assertEqual(app.task_summary_button.cget('text'),'1 görev adayı')
                 self.assertEqual(app.archive_count.get(),'1 kayıt')
+                self.assertEqual(app.inspector_count.get(),'1 kaynak bölümü')
+                app.inspector_sources.selection_set(0)
+                app.select_inspector_source()
+                self.assertEqual(app.inspector_excerpt.get(),'Deneme')
+                with patch.object(app,'open_citation') as opened:
+                    app.open_inspector_source()
+                    opened.assert_called_once_with('S1')
                 self.assertTrue(all(not b.instate(['disabled']) for b in app.review_buttons.values()))
                 app.filter.set('eşleşmeyen')
                 root.update()

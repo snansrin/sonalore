@@ -39,8 +39,8 @@ class Workspace:
         self.generation=0
         self.results=[]
         self.events=queue.Queue()
-        self.rail=ttk.Frame(self.root,padding=(8,10),style='WorkspaceRail.TFrame')
-        self.rail.pack(side='left',fill='y',before=app.workspace_panes)
+        self.rail=ttk.Frame(self.root,padding=(8,3),style='WorkspaceRail.TFrame')
+        self.rail.pack(side='top',fill='x',before=app.workspace_panes)
         self.nav={}
         self.rail_title=ttk.Label(self.rail,text='STUDIO',style='WorkspaceRail.TLabel',font=(app.family,9,'bold'))
         self.rail_title.pack(anchor='w',padx=10,pady=(4,8))
@@ -62,12 +62,12 @@ class Workspace:
         self.metric_values={}
         for i,(key,label) in enumerate(METRICS):
             self.metric_strip.columnconfigure(i,weight=1,uniform='metrics')
-            tile=ttk.Frame(self.metric_strip,style='WorkspaceCard.TFrame',padding=(8,6))
+            tile=ttk.Frame(self.metric_strip,style=f'WorkspaceMetric.{key}.TFrame',padding=(14,10))
             tile.grid(row=0,column=i,sticky='nsew',padx=(0,6 if i<3 else 0))
             value=tk.StringVar(master=self.root,value='—')
             self.metric_values[key]=value
-            ttk.Label(tile,textvariable=value,style='WorkspaceValue.TLabel',font=(app.family,19,'bold')).pack(anchor='w')
-            ttk.Label(tile,text=label,style='WorkspaceCaption.TLabel',font=(app.family,9)).pack(anchor='w')
+            ttk.Label(tile,textvariable=value,style=f'WorkspaceMetricValue.{key}.TLabel',font=(app.family,22,'bold')).pack(anchor='w')
+            ttk.Label(tile,text=label,style=f'WorkspaceMetricCaption.{key}.TLabel',font=(app.family,10)).pack(anchor='w')
         searchbar=ttk.Frame(self.panel); searchbar.pack(fill='x',pady=(0,10))
         ttk.Label(searchbar,text='Arşivde ara',style='WorkspaceMuted.TLabel').pack(side='top',anchor='w',pady=(0,4))
         search_controls=ttk.Frame(searchbar); search_controls.pack(fill='x')
@@ -133,20 +133,17 @@ class Workspace:
         self.resize_mode=compact
         self.rail.pack_forget()
         target=self.app.workspace_panes if self.view=='records' else self.panel
-        self.rail.pack(side='top' if compact else 'left',fill='x' if compact else 'y',before=target)
+        self.rail.pack(side='top',fill='x',before=target)
         widgets=self.rail.winfo_children()
         for widget in widgets:
             widget.pack_forget()
             widget.grid_forget()
         visible=[w for w in widgets if not isinstance(w,ttk.Separator) and w not in (self.rail_title,self.local)]
-        if compact:
-            for col in range(4):
-                self.rail.columnconfigure(col,weight=1,uniform='nav')
-            for i,widget in enumerate(visible):
-                widget.grid(row=i//4,column=i%4,sticky='ew',padx=2,pady=1)
-        else:
-            for widget in widgets:
-                widget.pack(side='top',fill='x',padx=1,pady=2)
+        columns=4 if compact else 8
+        for col in range(8):
+            self.rail.columnconfigure(col,weight=1 if col<columns else 0,uniform='nav' if col<columns else '')
+        for i,widget in enumerate(visible):
+            widget.grid(row=i//columns,column=i%columns,sticky='ew',padx=2,pady=1)
 
     def resize_panel(self,event):
         if event.widget is self.panel:

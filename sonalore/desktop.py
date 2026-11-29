@@ -175,8 +175,8 @@ class Studio:
         root.title(f'SonaLore Studio · v{__version__}')
         # Geometry uses device pixels; keep the window within the current display.
         scale = max(1.0, root.winfo_fpixels('1i') / 96)
-        width = min(round(1160 * scale), int(root.winfo_screenwidth() * .93))
-        height = min(round(780 * scale), int(root.winfo_screenheight() * .85))
+        width = min(round(1400 * scale), int(root.winfo_screenwidth() * .95))
+        height = min(round(860 * scale), int(root.winfo_screenheight() * .88))
         root.geometry(f'{width}x{height}')
         root.minsize(min(width, max(820, round(690*scale))), min(height, 580))
         root.configure(bg=PAPER)
@@ -258,12 +258,12 @@ class Studio:
         self.archive.bind('<F2>', lambda _: self.rename_report())
         self.archive.bind('<Delete>', lambda _: self.remove_report())
         self.archive.bind('<F5>', lambda _: self.refresh())
-        body = tk.Frame(self.workspace_panes, bg=PAPER, padx=22, pady=18)
+        body = tk.Frame(self.workspace_panes, bg=PAPER, padx=16, pady=12)
         self.workspace_panes.add(body, minsize=450, stretch='always')
         self.body=body; self.recorder_panel=None
         header = tk.Frame(body, bg=PAPER); header.pack(fill='x', pady=(0, 10))
-        tk.Label(header, text='Kayıtlar', bg=PAPER, fg=INK,
-                 font=(self.family, 23, 'bold')).pack(side='left')
+        tk.Label(header, text='Kayıt çalışma alanı', bg=PAPER, fg=INK,
+                 font=(self.family, 21, 'bold')).pack(side='left')
         self.help_button = self.button(header, 'Yardım (F1)', self.show_help)
         self.help_button.pack(side='right')
         self.sidebar_button = self.button(header, 'Arşivi gizle', self.toggle_sidebar)
@@ -274,7 +274,9 @@ class Studio:
         self.analysis_area = tk.Frame(body, bg=PAPER)
         self.analysis_area.pack(fill='x', after=self.capture_area)
         analysis_card = tk.Frame(self.analysis_area, bg=WHITE, highlightbackground=LINE, highlightthickness=1)
-        analysis_card.pack(fill='x', pady=(0,10))
+        analysis_card.pack(fill='x', pady=(0,6))
+        self.analysis_card = analysis_card
+        tk.Frame(analysis_card,bg=TEAL,height=3).pack(fill='x')
         hero = tk.Frame(analysis_card, bg=WHITE, padx=12, pady=7)
         hero.pack(fill='x')
         left = tk.Frame(hero,bg=WHITE); left.pack(side='left',fill='both',expand=True)
@@ -442,7 +444,31 @@ class Studio:
         self.decision_button.pack(side='left',padx=(0,4),fill='x',expand=True)
         self.task_summary_button = self.button(self.candidate_strip,'Görev: 0',self.tasks)
         self.task_summary_button.pack(side='left',fill='x',expand=True)
-        self.tabs = ttk.Notebook(report_card); self.tabs.pack(fill='both', expand=True, padx=10, pady=(7,8))
+        self.report_content = tk.Frame(report_card,bg=WHITE)
+        self.report_content.pack(fill='both',expand=True,padx=10,pady=(7,8))
+        self.inspector = tk.Frame(self.report_content,bg=PAPER,highlightthickness=1,highlightbackground=LINE,width=230)
+        self.inspector.pack_propagate(False)
+        tk.Label(self.inspector,text='KAYNAK İNCELEME',bg=PAPER,fg=MUTED,font=(self.family,9,'bold')).pack(anchor='w',padx=10,pady=(10,2))
+        self.inspector_count = tk.StringVar(master=root,value='0 kaynak bölümü')
+        tk.Label(self.inspector,textvariable=self.inspector_count,bg=PAPER,fg=INK,font=(self.family,13,'bold')).pack(anchor='w',padx=10,pady=(0,8))
+        self.inspector_sources = tk.Listbox(self.inspector,bg=WHITE,fg=INK,selectbackground=SELECT,
+            selectforeground=INK,relief='flat',highlightthickness=0,exportselection=False,height=4,font=(self.family,10))
+        self.inspector_sources.pack(fill='both',expand=True,padx=10)
+        self.inspector_sources.bind('<<ListboxSelect>>',self.select_inspector_source)
+        self.inspector_sources.bind('<Double-1>',self.open_inspector_source)
+        self.inspector_sources.bind('<Return>',self.open_inspector_source)
+        self.inspector_excerpt = tk.StringVar(master=root,value='Bir kaynak seçin.')
+        self.inspector_preview = tk.Label(self.inspector,textvariable=self.inspector_excerpt,bg=PAPER,fg=INK,
+            justify='left',anchor='nw',wraplength=190,font=(self.family,10))
+        self.inspector_preview.pack(fill='x',padx=10,pady=6)
+        self.inspector_open = self.button(self.inspector,'Kaynağı aç',self.open_inspector_source,primary=True)
+        self.inspector_open.pack(fill='x',padx=10,pady=(0,4))
+        self.inspector_all = self.button(self.inspector,'Tüm kaynaklar',self.show_citations)
+        self.inspector_all.pack(fill='x',padx=10,pady=(0,10))
+        self.inspector_ids = ()
+        self.inspector_open.configure(state='disabled')
+        self.tabs = ttk.Notebook(self.report_content); self.tabs.pack(fill='both',expand=True)
+        self.report_content.bind('<Configure>',self.layout_inspector,add='+')
         self.views = {}
         for name in [*TABS, 'İşlem günlüğü']:
             frame = tk.Frame(self.tabs, bg=WHITE); self.tabs.add(frame, text=name)
@@ -528,7 +554,15 @@ class Studio:
             self.files.insert('end', prefix + path.name + (f' · İz {ordinal+1}' if ordinal else ''))
             if path in selection:
                 self.files.selection_set(i)
+        self.refresh_queue_colors()
         self.update_queue_hint()
+
+    def refresh_queue_colors(self):
+        for i,path in enumerate(self.paths):
+            if i>=self.files.size(): break
+            color=('#fda4af' if self.dark else '#a12837') if path in self.failed_paths else (
+                ACTIVE_LINK if self.dark else TEAL) if path==self.running_path else DARK[INK] if self.dark else INK
+            self.files.itemconfigure(i,foreground=color)
 
     def discard_queue_items(self, paths):
         selection = self.selected_queue_paths()
@@ -1044,6 +1078,7 @@ class Studio:
         self.report_meta.set('')
         self.candidate_strip.pack_forget()
         self.citations = {}
+        self.refresh_inspector()
         self.batch_review = False
         if not self.selected:
             self.title.set('Kayıt ayrıntıları')
@@ -1100,7 +1135,7 @@ class Studio:
                                                state='normal' if decisions else 'disabled')
                 self.task_summary_button.configure(text=f'{tasks} görev adayı',
                                                    state='normal' if tasks else 'disabled')
-                self.candidate_strip.pack(fill='x',padx=12,pady=(4,0),before=self.tabs)
+                self.candidate_strip.pack(fill='x',padx=12,pady=(4,0),before=self.report_content)
         for name, file in TABS.items():
             if name == 'Transkript' and self.citations:
                 continue
@@ -1120,7 +1155,49 @@ class Studio:
             except (OSError, ValueError, KeyError): self.replace(name, 'Bu raporda bu görünüm bulunmuyor.')
         self.color_transcript()
         self.tabs.select(0)
+        self.refresh_inspector()
         self.configure_recording_player(data)
+
+    def layout_inspector(self,event=None):
+        if event is not None and event.widget is not self.report_content:
+            return
+        scale=max(1.0,self.root.winfo_fpixels('1i')/96)
+        visible=(bool(self.inspector_ids) and self.report_content.winfo_width() >= 780*scale
+                 and self.report_content.winfo_height() >= 275*scale)
+        mapped=bool(self.inspector.winfo_manager())
+        if visible and not mapped:
+            self.inspector.configure(width=round(230*scale))
+            self.inspector_preview.configure(wraplength=round(190*scale))
+            self.inspector.pack(side='right',fill='y',padx=(10,0),before=self.tabs)
+        elif mapped and not visible:
+            self.inspector.pack_forget()
+
+    def refresh_inspector(self):
+        self.inspector_ids=tuple(self.citations)
+        self.inspector_count.set(f'{len(self.inspector_ids)} kaynak bölümü')
+        self.inspector_sources.delete(0,'end')
+        for ident in self.inspector_ids[:120]:
+            row,_=self.citations[ident]
+            self.inspector_sources.insert('end',f"{stamp(row['start'])[:8]}  ·  {row.get('speaker','UNKNOWN')}")
+        self.inspector_excerpt.set('Bir kaynak seçin.')
+        self.inspector_open.configure(state='disabled')
+        self.inspector_all.configure(state='normal' if self.inspector_ids else 'disabled')
+        self.layout_inspector()
+
+    def select_inspector_source(self,event=None):
+        choice=self.inspector_sources.curselection()
+        if not choice or choice[0]>=len(self.inspector_ids):
+            self.inspector_open.configure(state='disabled')
+            return
+        row,_=self.citations[self.inspector_ids[choice[0]]]
+        self.inspector_excerpt.set(' '.join(row.get('text','').split())[:180])
+        self.inspector_open.configure(state='normal')
+
+    def open_inspector_source(self,event=None):
+        choice=self.inspector_sources.curselection()
+        if choice and choice[0]<len(self.inspector_ids):
+            self.open_citation(self.inspector_ids[choice[0]])
+        return 'break'
 
     def configure_recording_player(self, data):
         if not self.selected or not isinstance(data, dict):
@@ -1156,7 +1233,7 @@ class Studio:
                   and self.report_card.winfo_height() >= 420*scale)
         visible = bool(self.playback_panel.winfo_manager())
         if inline and not visible:
-            self.playback_panel.pack(side='bottom',fill='x',padx=10,pady=(0,6),before=self.tabs)
+            self.playback_panel.pack(side='bottom',fill='x',padx=10,pady=(0,6),before=self.report_content)
         elif visible and not inline:
             self.playback_panel.pack_forget()
 
@@ -1506,7 +1583,7 @@ class Studio:
         if not self.report_search.winfo_manager():
             # Keep search and report text available even on short Windows displays.
             self.playback_panel.pack_forget()
-            before = self.candidate_strip if self.candidate_strip.winfo_manager() else self.tabs
+            before = self.candidate_strip if self.candidate_strip.winfo_manager() else self.report_content
             self.report_search.pack(fill='x', padx=12, pady=(6,0), before=before)
         self.search_entry.focus_set()
 
@@ -1750,6 +1827,7 @@ class Studio:
             for child in w.winfo_children(): visit(child)
         visit(self.root)
         self.motion_buttons.set_dark(self.dark)
+        self.refresh_queue_colors()
         apply_theme(self.root, self.dark)
         self.brand_logo = self.brand_drawings[self.dark]
         self.brand_logo_label.configure(image=self.brand_logo)
@@ -2069,8 +2147,8 @@ def main():
     root = create_root()
     try: studio = Studio(root, private_home())
     except (OSError, ValueError) as exc: messagebox.showerror('SonaLore',str(exc)); root.destroy(); return 1
+    refresh_windows_shortcut()
     if os.environ.get("SONALORE_WINDOWED") == "1":
-        refresh_windows_shortcut()
         print("@desktop-ready", flush=True)
     root.after(300, studio.first_model_setup)
     from .storage import maintain_default_cache

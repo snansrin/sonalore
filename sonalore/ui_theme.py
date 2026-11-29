@@ -7,12 +7,12 @@ import tkinter as tk
 from tkinter import font, ttk
 
 INK = '#17212b'
-PAPER = '#f2f4f7'
+PAPER = '#edf2f8'
 WHITE = '#ffffff'
-SIDEBAR = '#e8edf4'
+SIDEBAR = '#dce6f2'
 MUTED = '#4c5b70'
 ACCENT = '#214f98'
-LINE = '#cbd5e1'
+LINE = '#c4d1e1'
 SELECT = '#dce9fd'
 CONTROL_BORDER = '#718198'
 DARK = {WHITE:'#17212b', PAPER:'#101820', SIDEBAR:'#182735', INK:'#eaf0f6',
@@ -63,14 +63,31 @@ def enable_dpi_awareness():
 
 
 APP_ID = 'SonaLore.Studio.Desktop'
-APP_ICON = Path(__file__).resolve().parents[1] / 'SonaLore-quill-v5.ico'
+APP_ICON = Path(__file__).resolve().with_name('logo.ico')
 
 
 def refresh_windows_shortcut():
     """Apply a newer icon on the first launch after a fast-forward update."""
-    if sys.platform != 'win32' or os.environ.get('SONALORE_SHORTCUT_ICON') == APP_ICON.name:
+    if sys.platform != 'win32':
         return
-    root = APP_ICON.parent
+    runtime=Path(sys.prefix)
+    install=runtime.parent
+    if runtime.name=='runtime' and (install/'installed.json').is_file() and (install/'launch_studio.py').is_file():
+        try:
+            dest=install/'SonaLore.ico'
+            payload=APP_ICON.read_bytes()
+            if not dest.is_file() or dest.read_bytes()!=payload:
+                temp=install/'SonaLore.icon.tmp'
+                temp.write_bytes(payload)
+                temp.replace(dest)
+                import ctypes
+                ctypes.windll.shell32.SHChangeNotify(0x08000000,0,None,None)
+        except (OSError,AttributeError):
+            pass
+        return
+    root = APP_ICON.parent.parent
+    if not (root/'SonaLore.vbs').is_file() or os.environ.get('SONALORE_SHORTCUT_ICON') == 'SonaLore-quill-v5.ico':
+        return
     host = Path(os.environ.get('SystemRoot', r'C:\Windows'))/'System32'/'wscript.exe'
     try:
         subprocess.Popen([str(host), '//B', '//Nologo', str(root/'SonaLore.vbs'), '--shortcut-only'],
@@ -206,12 +223,19 @@ def apply_theme(root, dark=False):
     style.configure('WorkspaceValue.TLabel', background=surface, foreground=ink)
     style.configure('WorkspaceCaption.TLabel', background=surface, foreground=muted)
     style.configure('WorkspaceMuted.TLabel', background=paper, foreground=muted)
-    style.configure('WorkspacePrimary.TButton', background=ACCENT, foreground=WHITE,
-                    bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT, padding=(10,6))
+    action_bg, action_fg = ('#e9c778', INK) if dark else (ACCENT, WHITE)
+    style.configure('WorkspacePrimary.TButton', background=action_bg, foreground=action_fg,
+                    bordercolor=action_bg, lightcolor=action_bg, darkcolor=action_bg, padding=(10,6))
     style.map('WorkspacePrimary.TButton',
-              background=[('disabled',line),('active','#183e7c')],
-              foreground=[('disabled',muted),('active',WHITE)],
+              background=[('disabled',line),('active','#f7dc9b' if dark else '#183e7c')],
+              foreground=[('disabled',muted),('active',action_fg)],
               bordercolor=[('focus',accent)])
+    for name, shades in {'records':('#e3edff','#243a55'),'segments':('#eee8fa','#382e50'),
+                         'decisions':('#e1f2e9','#243e35'),'tasks':('#fbefdf','#453829')}.items():
+        bg=shades[int(dark)]
+        style.configure(f'WorkspaceMetric.{name}.TFrame',background=bg,borderwidth=0)
+        style.configure(f'WorkspaceMetricValue.{name}.TLabel',background=bg,foreground=ink)
+        style.configure(f'WorkspaceMetricCaption.{name}.TLabel',background=bg,foreground=muted)
     style.configure('Treeview', background=surface, fieldbackground=surface, foreground=ink,
                     rowheight=max(26, round(root.winfo_fpixels('1i') * 28 / 96)), bordercolor=line)
     style.map('Treeview', background=[('selected', selected)], foreground=[('selected', ink)])

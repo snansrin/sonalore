@@ -60,3 +60,7 @@ Küçük pencerelerde arama satırı önceliklidir; metin-only raporda oynatıc�
 Oynatıcı yalnız yeterli rapor yüksekliği olduğunda sabit alt paneldir. Dar/kısa ekran veya rapor araması sırasında Diğer işlemler → Ses oynatıcı (Ctrl+Shift+P) aynı denetimleri küçük ayrı pencerede sunar; rapor metni gizlenmez.
 
 Arşiv ve dalga formu arka plan işçileri yalnız veri ve sonuç kuyruğunu tutar; Tk bileşenlerini taşımaz. Çalışma alanından ayrılırken oynatıcı penceresi kapanır. Windows kapanış yarışı için regresyon doğrulaması gereklidir.
+
+### Studio 0.3.12 — görünür yerleşim ve birleşik amblem
+
+Tek arşiv sütunu, üst çalışma alanı gezinmesi, geniş ekranda gerçek kaynak bölümleri ve alıntı önizlemesi sunan sağ inceleme alanı, renkli gerçek metrik kartları. Kaynak listesi ilk 120 bölümü gösterir; tüm bölümler kaynak seçicisinde. Dar ekranda inceleme alanı gizlenir. Yeni tüy ucu ve bağlı ses dalgası aynı tasarımdan şeffaf PNG ve çok boyutlu Windows ICO olarak üretilmiştir. Paketli uygulama pencere simgesini kendi kaynaklarından yükler ve mevcut kısayol simgesini yeniler. Fiziksel Windows görünümü ve referansla birebir eşleşme henüz doğrulanmamıştır.
