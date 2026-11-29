@@ -1,0 +1,276 @@
+{
+  "version": "0.3.9",
+  "commit": "3144f4093b15e9b8bac70413004d2afff5a4fc46",
+  "files": [
+    {
+      "path": "LICENSE",
+      "size": 1078,
+      "sha": "9cac61a0daa3143abd76d7d4058de5fb4bf48911"
+    },
+    {
+      "path": "SonaLore-quill-v5.ico",
+      "size": 41762,
+      "sha": "cf710394a43aa079b47c2650f97786d52e2aed65"
+    },
+    {
+      "path": "pyproject.toml",
+      "size": 518,
+      "sha": "e80a634c634d4f9e30f5a47ac941c464ba0b0036"
+    },
+    {
+      "path": "scripts/install_bundle.py",
+      "size": 8375,
+      "sha": "51744aa76b597c3b3701c4c9903864d75596048c"
+    },
+    {
+      "path": "sonalore/__init__.py",
+      "size": 22,
+      "sha": "771bc6e629b1abfcf1af0e1ed9460d8ac8c810ca"
+    },
+    {
+      "path": "sonalore/__main__.py",
+      "size": 169,
+      "sha": "ac5c259d334b658a402b563b6fcb7592f5f0e9a8"
+    },
+    {
+      "path": "sonalore/archive.py",
+      "size": 3213,
+      "sha": "0949b37cb1714310554fa270416954c0851fd334"
+    },
+    {
+      "path": "sonalore/audio_quality.py",
+      "size": 3163,
+      "sha": "14970cede68bb8808c83a8811e8792b0425e4b8a"
+    },
+    {
+      "path": "sonalore/cli.py",
+      "size": 27829,
+      "sha": "d4e3a20c6b3f4b8590608b0b992c271ec236b160"
+    },
+    {
+      "path": "sonalore/core.py",
+      "size": 14635,
+      "sha": "f3d08eddc6b87601bd5765c4a5fe1fecc2e2244b"
+    },
+    {
+      "path": "sonalore/corrections.py",
+      "size": 2934,
+      "sha": "7c7f8f205afbed2a94a3f129cd7fc1182c58b909"
+    },
+    {
+      "path": "sonalore/desktop.py",
+      "size": 108148,
+      "sha": "2367b3a3fd033c71ee4fbe489ecde10c0cd0776c"
+    },
+    {
+      "path": "sonalore/hardware.py",
+      "size": 4196,
+      "sha": "3c58409d67e94f76c14b51c44b62e83b4e25f5c8"
+    },
+    {
+      "path": "sonalore/help_guide.py",
+      "size": 9681,
+      "sha": "2cb9917bb75de00dd48ea66bddd69e9ac5653940"
+    },
+    {
+      "path": "sonalore/interaction.py",
+      "size": 1798,
+      "sha": "19ba6d0cdcd875d0899bfd5f8d2e9525f29c120f"
+    },
+    {
+      "path": "sonalore/isolation.py",
+      "size": 7705,
+      "sha": "94e579dbc5b2b9739cf330d41f194f278f20df68"
+    },
+    {
+      "path": "sonalore/knowledge_graph.py",
+      "size": 4860,
+      "sha": "0eab23685807783ec0feae0b12fb40d39a6f1d2d"
+    },
+    {
+      "path": "sonalore/live_preview.py",
+      "size": 7918,
+      "sha": "961ff61432519fd306738a97973aba29b58d731f"
+    },
+    {
+      "path": "sonalore/logo.png",
+      "size": 1595,
+      "sha": "679b9694dd77939b3f1680e9c2ce27a99ec48d5e"
+    },
+    {
+      "path": "sonalore/media_clock.py",
+      "size": 4612,
+      "sha": "9c31f4c9d6ce7f53f166169a01d7851bb416e118"
+    },
+    {
+      "path": "sonalore/memory.py",
+      "size": 2980,
+      "sha": "a41754ad7b753e50bb933bf650d44ee373d2b717"
+    },
+    {
+      "path": "sonalore/memory_ledger.py",
+      "size": 2112,
+      "sha": "4f595aef6201f13fbebec22cd65a82b921178c57"
+    },
+    {
+      "path": "sonalore/memory_window.py",
+      "size": 6723,
+      "sha": "74b7e263804aa99c2d2dc382011f2f1cd850279e"
+    },
+    {
+      "path": "sonalore/mindmap.py",
+      "size": 3571,
+      "sha": "7102629698840fb1a6058cd480f8518a04a2a5ff"
+    },
+    {
+      "path": "sonalore/model_setup.py",
+      "size": 11209,
+      "sha": "a6010efc925e54d9ca68625cb47e4d11687129c1"
+    },
+    {
+      "path": "sonalore/motion_buttons.py",
+      "size": 5533,
+      "sha": "122209a45867b7749a61e4c49951e0da3decece8"
+    },
+    {
+      "path": "sonalore/open_speakers.py",
+      "size": 6238,
+      "sha": "90b7b572a6d961b5c67caf03ff6d27b38b722a32"
+    },
+    {
+      "path": "sonalore/privacy.py",
+      "size": 2533,
+      "sha": "73ccacf477133d19c27a29e9f833b4787df88fd9"
+    },
+    {
+      "path": "sonalore/progress.py",
+      "size": 470,
+      "sha": "814f8d55a2c96023538bdc32040871b67e3e171c"
+    },
+    {
+      "path": "sonalore/quality.py",
+      "size": 2583,
+      "sha": "497f9cab070e1cc23f80d9a641b3f7a1c13d45ca"
+    },
+    {
+      "path": "sonalore/quality_dialog.py",
+      "size": 5109,
+      "sha": "92032402224979be013a53167e2dcaa043feb04b"
+    },
+    {
+      "path": "sonalore/record_window.py",
+      "size": 15593,
+      "sha": "d1132403286c92097c4434e8ad9b0c3a3953cd2a"
+    },
+    {
+      "path": "sonalore/recorder.py",
+      "size": 4763,
+      "sha": "73b663d82be30d94dfec59946ae09fd74967e238"
+    },
+    {
+      "path": "sonalore/report.py",
+      "size": 22877,
+      "sha": "0b7093e03d7ca0cfeee947c631e7c1079d354a4c"
+    },
+    {
+      "path": "sonalore/report_profiles.py",
+      "size": 1889,
+      "sha": "ebfea19a9482437fe2699c455e27d7a0a1d52d1b"
+    },
+    {
+      "path": "sonalore/review.py",
+      "size": 5929,
+      "sha": "53fffc1497b3f0723dd9ed97eefcbaabfdc69ab1"
+    },
+    {
+      "path": "sonalore/runtime.py",
+      "size": 3280,
+      "sha": "2842b875579f0029ab9eb047cc4dfb7e6a7b6e23"
+    },
+    {
+      "path": "sonalore/semantic_memory.py",
+      "size": 6085,
+      "sha": "ff99e23e9d281481461c6fb2227b2e369938efa8"
+    },
+    {
+      "path": "sonalore/source_identity.py",
+      "size": 5392,
+      "sha": "c8a6f3e099cc6456f978d2e4c384cfc5c4b02b4b"
+    },
+    {
+      "path": "sonalore/speaker_evidence.py",
+      "size": 3976,
+      "sha": "911a580fc6ff0e80f14f37505d5b93cac2ff4492"
+    },
+    {
+      "path": "sonalore/speaker_setup.py",
+      "size": 2319,
+      "sha": "68f3abcecfd086afcc3c154122cdcfb696f1fdf6"
+    },
+    {
+      "path": "sonalore/speakers.py",
+      "size": 2772,
+      "sha": "f1b4d7fc92bb87d9ad4052b74053b12d7cc82785"
+    },
+    {
+      "path": "sonalore/storage.py",
+      "size": 7758,
+      "sha": "98618214d872325f00f67c4edf09664ba75481f4"
+    },
+    {
+      "path": "sonalore/storage_window.py",
+      "size": 6180,
+      "sha": "063b9e464db645802c3e0d5729b2c677f5e71517"
+    },
+    {
+      "path": "sonalore/summary.py",
+      "size": 10653,
+      "sha": "616e0cf78cc0d036c7b60aa115f63a53c27bfbbd"
+    },
+    {
+      "path": "sonalore/targeted_review.py",
+      "size": 4157,
+      "sha": "1834f56e21ea36bbc73c9851ac5124d20f3f0897"
+    },
+    {
+      "path": "sonalore/transcript_editor.py",
+      "size": 16408,
+      "sha": "d37ad48d345a74a72ff78838a9b0c81b6ccfab58"
+    },
+    {
+      "path": "sonalore/translation.py",
+      "size": 8650,
+      "sha": "771b1e7ab84f2c9b79eefb677ddb090c0d6750bd"
+    },
+    {
+      "path": "sonalore/ui_theme.py",
+      "size": 7790,
+      "sha": "107da0437428c5354e94def9119d25787cc5e99e"
+    },
+    {
+      "path": "sonalore/waveform.py",
+      "size": 995,
+      "sha": "c66a51579730f914a0a4de5bd1c11a11632b7c79"
+    },
+    {
+      "path": "sonalore/waveform_panel.py",
+      "size": 4414,
+      "sha": "80ad1a41c68c5aaa9bb995ea16fdc57b7a33d7ed"
+    },
+    {
+      "path": "sonalore/workspace.py",
+      "size": 4427,
+      "sha": "5dda8942b6a464ca00ad95f63292dc66518412c8"
+    },
+    {
+      "path": "sonalore/workspace_index.py",
+      "size": 5076,
+      "sha": "387fe6ebdbc9906dd5cbf886424678cf4fb5ec0f"
+    },
+    {
+      "path": "sonalore/workspace_ui.py",
+      "size": 10903,
+      "sha": "2f5efbed3d7eeeec1f049df1095b5e554f58ecd0"
+    }
+  ]
+}

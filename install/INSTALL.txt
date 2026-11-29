@@ -1,0 +1,3 @@
+SonaLore Studio 0.3.9 — kaynak ön sürüm kurulum aracı
+
+Windows: ZIP'i çıkarın, Setup.cmd çalıştırın. Linux: ZIP'i çıkarın, sh setup.sh çalıştırın. Python 3.10–3.12, Tk/venv, internet gereklidir. Linux'ta FFmpeg ve Ollama'yı ayrı hazırlayın. Sabit GitHub commitinden gerekli dosyalar geçici olarak indirilip doğrulanır, Git klonu oluşturulmaz. Model ağırlıkları ayrıca onaylanır. Bu, imzalı veya CI doğrulanmış bir Release değildir.

@@ -13,11 +13,11 @@
 
 <!-- release-downloads:v0.3.9 -->
 <p align="center">
-  <a href="#windows-kurulumu"><img src="docs/assets/download-windows.svg" width="340" alt="Windows kurulum bilgileri"></a>
-  <a href="#linux-kurulumu"><img src="docs/assets/download-linux.svg" width="340" alt="Linux kurulum bilgileri"></a>
+  <a href="https://github.com/snansrin/sonalore/raw/main/install/SonaLore-0.3.9-windows-bootstrap.zip"><img src="docs/assets/download-windows.svg" width="340" alt="Windows kurulum bilgileri"></a>
+  <a href="https://github.com/snansrin/sonalore/raw/main/install/SonaLore-0.3.9-linux-bootstrap.zip"><img src="docs/assets/download-linux.svg" width="340" alt="Linux kurulum bilgileri"></a>
 </p>
 
-<p align="center"><strong>v0.3.9 · Yayın hazırlanıyor. Henüz indirilebilir kurulum paketi yok.</strong></p>
+<p align="center"><strong>v0.3.9 · Kaynak kurulum araçları (ön sürüm). Test edilmiş Release hazırlanıyor.</strong></p>
 <p align="center"><a href="https://github.com/snansrin/sonalore/actions/workflows/ci.yml">Test ve yayın durumu</a> · <a href="SUPPORT.md">Destek ve sorun giderme</a></p>
 <!-- /release-downloads -->
 
@@ -27,22 +27,22 @@ SonaLore; Türkçe toplantılar, dersler ve görüşmeler için masaüstü trans
 
 ## İndir ve kur
 
-**v0.3.9 ön sürümü:** İndirme durumunu yukarıdan kontrol edin. Paketler Windows ve Linux testleri ile temiz sanal ortam kurulum denetimleri başarıyla tamamlandığında GitHub Releases üzerinden yayımlanır. İndirme bağlantıları, gerçek yayın dosyalarının doğrulanmasından sonra otomatik olarak etkinleşir. İmzalı EXE/MSI değildir; gerçek kayıt ve donanım doğrulaması devam etmektedir.
+**v0.3.9 ön sürümü:** Üstteki düğmeler şimdilik sabit sürümün doğrulanabilir kaynak kurulum araçlarını indirir; Git klonu oluşturmaz. Bu araçlar uçtan uca CI kurulum testinden henüz geçmedi. Paketler Windows ve Linux testleri ile temiz sanal ortam kurulum denetimleri başarıyla tamamlandığında GitHub Releases üzerinden yayımlanır. İndirme bağlantıları, gerçek yayın dosyalarının doğrulanmasından sonra otomatik olarak etkinleşir. İmzalı EXE/MSI değildir; gerçek kayıt ve donanım doğrulaması devam etmektedir.
 
 | İşletim sistemi | Paket | Kurulum |
 | --- | --- | --- |
-| Windows 10/11 x64 | `SonaLore-0.3.9-windows.zip` | ZIP'i aç, `Setup.cmd` çalıştır, onay ver. |
-| Linux x86-64 | `SonaLore-0.3.9-linux.zip` | ZIP'i aç, terminalde `sh setup.sh` çalıştır, onay ver. |
+| Windows 10/11 x64 | `SonaLore-0.3.9-windows-bootstrap.zip` | ZIP'i aç, `Setup.cmd` çalıştır, onay ver. |
+| Linux x86-64 | `SonaLore-0.3.9-linux-bootstrap.zip` | ZIP'i aç, terminalde `sh setup.sh` çalıştır, onay ver. |
 
 Her paket için SHA-256 doğrulama dosyası yayımlanır. Bu bir kod imzası değildir.
 
 ### Windows kurulumu
 
-Yayın hazır olduğunda Windows ZIP dosyasını açın ve `Setup.cmd` dosyasını çalıştırın. Python eksikse resmi WinGet kurulumunu onaylayabilir veya python.org üzerinden kurabilirsiniz. Studio ilk açılışında yerel modeller için izin ister.
+Windows kaynak kurulum ZIP dosyasını açın ve `Setup.cmd` dosyasını çalıştırın. Python eksikse resmi WinGet kurulumunu onaylayabilir veya python.org üzerinden kurabilirsiniz. Studio ilk açılışında yerel modeller için izin ister.
 
 ### Linux kurulumu
 
-Yayın hazır olduğunda Linux ZIP dosyasını açın, desteklenen Python/Tk/venv ve FFmpeg paketlerini dağıtımınızın paket yöneticisiyle kurun ve `sh setup.sh` çalıştırın. Ollama ayrıca gerekebilir.
+Linux kaynak kurulum ZIP dosyasını açın, desteklenen Python/Tk/venv ve FFmpeg paketlerini dağıtımınızın paket yöneticisiyle kurun ve `sh setup.sh` çalıştırın. Ollama ayrıca gerekebilir.
 
 **Ön koşullar:** Python 3.10–3.12 (3.12 önerilir), Tk ve FFmpeg/FFprobe/FFplay. Windows'ta Python'u [python.org](https://www.python.org/downloads/windows/) üzerinden kurun. Linux'ta dağıtımınızın paket yöneticisini kullanın; örneğin Debian/Ubuntu'da `sudo apt install python3-venv python3-tk ffmpeg` (desteklenen Python sürümü gereklidir). Linux mikrofon erişimi ses sunucusu ve FFmpeg yapılandırmasına bağlıdır.
 
