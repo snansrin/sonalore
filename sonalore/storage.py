@@ -7,6 +7,8 @@ import os
 import re
 import stat
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 from .privacy import data_home
@@ -77,6 +79,18 @@ def memory_status():
     return {'total': None, 'available': None}
 
 
+def pip_cache_path():
+    """Report the real shared pip cache without modifying it."""
+    try:
+        result = subprocess.run([sys.executable, '-m', 'pip', '--disable-pip-version-check', 'cache', 'dir'],
+                                capture_output=True, text=True, timeout=8, check=True,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        path = Path(result.stdout.strip())
+        return path if path.is_absolute() else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
 def inventory(home=None):
     home = Path(home or data_home())
     hf = Path(os.environ.get('HF_HUB_CACHE') or os.environ.get('HUGGINGFACE_HUB_CACHE') or
@@ -91,6 +105,16 @@ def inventory(home=None):
         'isolation_runtime': home/'separation-env', 'logs': home/'logs',
         'shared_huggingface': hf, 'shared_ollama': ollama,
     }
+    legacy = home.with_name('SonaLore') if os.name == 'nt' else None
+    if legacy is not None and (legacy/'.git').exists():
+        roots['legacy_checkout'] = legacy/'.git'
+        roots['legacy_runtime'] = legacy/'.venv'
+    runtime = Path(sys.prefix)
+    if runtime != Path(sys.base_prefix) and runtime != app_root/'runtime' and runtime != (legacy/'.venv' if legacy else None):
+        roots['active_runtime'] = runtime
+    pip_cache = pip_cache_path()
+    if pip_cache is not None:
+        roots['shared_pip_cache'] = pip_cache
     nearest = home
     while not nearest.exists() and nearest != nearest.parent:
         nearest = nearest.parent

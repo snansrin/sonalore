@@ -11,7 +11,8 @@ LABELS = {'installed_runtime':'Kurulu uygulama ve paketler', 'reports':'Raporlar
           'cache':'Analiz önbelleği', 'memory_index':'Anlamsal hafıza indeksi',
           'speaker_models':'Konuşmacı modelleri', 'isolation_models':'İzolasyon modelleri',
           'isolation_runtime':'İzolasyon çalışma ortamı', 'logs':'Günlükler',
-          'shared_huggingface':'Ortak Hugging Face modelleri', 'shared_ollama':'Ortak Ollama modelleri'}
+          'shared_huggingface':'Ortak Hugging Face modelleri', 'shared_ollama':'Ortak Ollama modelleri', 'shared_pip_cache':'Ortak pip indirme önbelleği',
+          'legacy_checkout':'Eski Git geçmişi', 'legacy_runtime':'Eski Python ortamı', 'active_runtime':'Etkin Python ortamı'}
 
 
 def fmt(size):
@@ -30,12 +31,29 @@ def open_storage(app):
     ttk.Label(frame, text='Depolama ve modeller', font=(app.family, 17, 'bold')).pack(anchor='w')
     status = tk.StringVar(master=window, value='Disk kullanımı ölçülüyor…')
     ttk.Label(frame, textvariable=status, wraplength=560).pack(anchor='w', pady=(8, 10))
-    table = ttk.Treeview(frame, columns=('size',), show='tree headings', height=10)
+    table = ttk.Treeview(frame, columns=('size',), show='tree headings', height=13)
     table.heading('#0', text='Veri türü')
     table.heading('size', text='Mantıksal boyut')
     table.column('#0', width=300)
     table.column('size', width=140)
-    table.pack(fill='both', expand=True)
+    area = ttk.Frame(frame)
+    area.pack(fill='both', expand=True)
+    scroll = ttk.Scrollbar(area, command=table.yview)
+    table.configure(yscrollcommand=scroll.set)
+    scroll.pack(side='right', fill='y')
+    table.pack(in_=area,side='left',fill='both',expand=True)
+    path_text = tk.StringVar(master=window, value='Klasör yolunu görmek için bir satır seçin.')
+    ttk.Label(frame, textvariable=path_text, wraplength=600).pack(anchor='w',pady=(5,0))
+    paths = {}
+    def selected(event=None):
+        choice = table.selection()
+        path_text.set(paths.get(choice[0], '') if choice else '')
+    table.bind('<<TreeviewSelect>>', selected)
+    def copy_path():
+        choice = table.selection()
+        if choice and choice[0] in paths:
+            window.clipboard_clear(); window.clipboard_append(paths[choice[0]])
+    ttk.Button(frame,text='Seçili klasör yolunu kopyala',command=copy_path).pack(anchor='w',pady=4)
     ttk.Label(frame, text='Analiz önbelleği 2 GiB ile sınırlıdır. Ortak modeller başka uygulamalar tarafından da kullanılabilir; otomatik silinmez. Raporlar, kayıtlar ve düzeltmeler korunur.', wraplength=560).pack(anchor='w', pady=10)
     buttons = ttk.Frame(frame)
     buttons.pack(fill='x')
@@ -67,8 +85,11 @@ def open_storage(app):
             status.set('Disk kontrolü tamamlanamadı: ' + error)
             return
         table.delete(*table.get_children())
-        for name, item in result['categories'].items():
-            table.insert('', 'end', text=LABELS.get(name,name), values=(fmt(item['bytes']),))
+        paths.clear()
+        for name, item in sorted(result['categories'].items(),key=lambda pair:pair[1]['bytes'],reverse=True):
+            ident = table.insert('', 'end', text=LABELS.get(name,name), values=(fmt(item['bytes']),))
+            paths[ident] = item['path']
+        path_text.set('Klasör yolunu görmek için bir satır seçin.')
         ram = result['ram']
         memory_text = f" · Boş RAM: {fmt(ram['available'])}/{fmt(ram['total'])}" if ram['total'] is not None and ram['available'] is not None else ''
         status.set(f"Uygulama verileri: {fmt(result['data_bytes'])} · Boş disk: {fmt(result['disk_free'])}" + memory_text)

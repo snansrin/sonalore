@@ -85,7 +85,7 @@ def prepare(home=None):
     (p/'ready').unlink(missing_ok=True)
     if not package_ready():
         stage('Yerel konuşmacı motoru kuruluyor')
-        subprocess.run([sys.executable,'-m','pip','--disable-pip-version-check','install',PACKAGE,'numpy>=1.26,<3'],check=True,
+        subprocess.run([sys.executable,'-m','pip','--disable-pip-version-check','--no-cache-dir','install',PACKAGE,'numpy>=1.26,<3'],check=True,
                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     with tempfile.TemporaryDirectory(dir=p) as d:
         tmp=Path(d)

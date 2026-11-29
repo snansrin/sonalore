@@ -86,7 +86,7 @@ def sync(root, speakers=False):
         subprocess.run([sys.executable, '-m', 'venv', str(env)], check=True, creationflags=hidden_flags())
         old = {}
     if old.get('fingerprint') != signature:
-        subprocess.run([str(python), '-m', 'pip', '--disable-pip-version-check', 'install', '-e', f'.[{profile}]'], cwd=root, check=True, creationflags=hidden_flags())
+        subprocess.run([str(python), '-m', 'pip', '--disable-pip-version-check', '--no-cache-dir', 'install', '-e', f'.[{profile}]'], cwd=root, check=True, creationflags=hidden_flags())
         temporary = marker.with_suffix('.tmp')
         temporary.write_text(json.dumps({'profile': profile, 'fingerprint': signature}), encoding='utf-8')
         temporary.replace(marker)

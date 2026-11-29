@@ -979,7 +979,7 @@ class Studio:
         if self.job: return
         root=Path(__file__).resolve().parents[1]
         if not isolation_ready(self.home):
-            if messagebox.askyesno('Deneysel ses izolasyonu','İki sesin örtüştüğü kısa bölümleri ayırmak için bağımsız CPU ortamı ve yaklaşık 113 MB model hazırlanacak. Paketler ek disk alanı gerektirir. Model İngilizce seslerle eğitilmiştir; Türkçe sonuç garanti değildir. Kurulum başlatılsın mı?',parent=self.root):
+            if messagebox.askyesno('Deneysel ses izolasyonu','İki sesin örtüştüğü kısa bölümleri ayırmak için bağımsız CPU ortamı ve yaklaşık 113 MB model hazırlanacak. PyTorch CPU ve bağımlılıkları ayrıca birkaç GB disk alanı kullanabilir; en az 4 GiB boş alan gerekir. Bu özellik isteğe bağlıdır. Model İngilizce seslerle eğitilmiştir; Türkçe sonuç garanti değildir. Kurulum başlatılsın mı?',parent=self.root):
                 self.spawn([sys.executable,'-u','-m','sonalore.isolation','prepare',str(self.home)],cwd=root,kind='isolation-setup')
             return
         data=self.selected_data()

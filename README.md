@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/assets/readme-wave.svg" width="32" height="32" alt=""> SonaLore Studio</h1>
+<h1 align="center"><img src="sonalore/logo.png" width="40" height="40" alt="SonaLore"> SonaLore Studio</h1>
 
 <p align="center">Yerel yapay zekâ destekli dijital bilgi hafızası</p>
 
@@ -89,7 +89,7 @@ Konuşmacı atamasında örtüşme, geçiş ve belirsizlik ayrı gösterilir. Ra
 
 Linux'ta `XDG_DATA_HOME` yoksa `~/.local/share` kullanılır. Paylaşılan model klasörlerinin gerçek yolu ortam ayarlarına bağlıdır. Kullanıcı verileri uygulama kurulumundan ayrıdır. Kaynak dosyaları otomatik kopyalanmaz; mikrofon kaydı yerel FLAC olarak saklanır. Revizyonlar kullanıcı düzeltmelerini korumak için yer kaplayabilir.
 
-**Diğer işlemler → Depolama ve modeller** ekranı uygulama verileri, disk boşluğu, önbellek ve ortak model boyutlarını gösterir. Varsayılan analiz önbelleğinin tanınan yeniden üretilebilir girdileri 2 GiB hedefiyle en eski kullanımdan başlayarak temizlenir. Anlamsal vektör önbelleği en fazla 32 MiB saklanır. Kullanıcı yalnızca bu iki önbelleği onayla temizleyebilir. Kaynak kayıtlar, raporlar, revizyonlar ve model ağırlıkları otomatik silinmez. Paylaşılan model boyutları başka uygulamalara ait ağırlıkları da kapsayabilir; gösterilen mantıksal boyut fiziksel disk tüketiminden farklı olabilir.
+**Diğer işlemler → Depolama ve modeller** ekranı uygulama verileri, disk boşluğu, önbellek ve ortak model boyutlarını gösterir. Varsayılan analiz önbelleğinin tanınan yeniden üretilebilir girdileri 2 GiB hedefiyle en eski kullanımdan başlayarak temizlenir. Anlamsal vektör önbelleği en fazla 32 MiB saklanır. Kullanıcı yalnızca bu iki önbelleği onayla temizleyebilir. Kaynak kayıtlar, raporlar, revizyonlar ve model ağırlıkları otomatik silinmez. Depolama ekranı ayrıca eski Git çalışma ortamını, pip indirme önbelleğini ve paylaşılan modelleri ayrı gösterir. Yeni Python paket kurulumları indirme önbelleği bırakmaz. Paylaşılan model boyutları başka uygulamalara ait ağırlıkları da kapsayabilir; gösterilen mantıksal boyut fiziksel disk tüketiminden farklı olabilir.
 
 Ollama istekleri yerel loopback adresine gönderilir; uzak model adları reddedilir. Ağda kesin yalıtım için işletim sistemi güvenlik duvarını kullanın. Dosyalar uygulama tarafından şifrelenmez; disk şifrelemesi ve hesap izinleri önerilir. İndirmeler internet gerektirir.
 

@@ -49,15 +49,20 @@ def child(args,*,env=None):
 
 def prepare(home):
     home.mkdir(parents=True,exist_ok=True)
+    if ready(home):
+        stage('Deneysel izolasyon zaten hazır; tekrar kurulmuyor')
+        return
+    if shutil.disk_usage(home).free < 4 * 1024**3:
+        raise ValueError('Deneysel izolasyon için en az 4 GiB boş disk alanı gerekli.')
     python=environment(home)
     (home/'separation-ready.json').unlink(missing_ok=True)
     if not python.is_file():
         stage('Ayrı ses izolasyonu ortamı hazırlanıyor')
         child([sys.executable,'-m','venv',str(home/'separation-env')])
     stage('İzolasyonun bağımsız CPU paketleri hazırlanıyor')
-    child([str(python),'-m','pip','--disable-pip-version-check','install','--index-url',
+    child([str(python),'-m','pip','--disable-pip-version-check','--no-cache-dir','install','--index-url',
            'https://download.pytorch.org/whl/cpu','torch=='+TORCH,'torchaudio=='+TORCH])
-    child([str(python),'-m','pip','--disable-pip-version-check','install',PACKAGE,'huggingface_hub<1'])
+    child([str(python),'-m','pip','--disable-pip-version-check','--no-cache-dir','install',PACKAGE,'huggingface_hub<1'])
     stage('Resmi iki ses modeli hazırlanıyor')
     env=dict(os.environ,HF_HUB_DISABLE_TELEMETRY='1',HF_HUB_DISABLE_IMPLICIT_TOKEN='1')
     env.pop('HF_HUB_OFFLINE',None); env.pop('HF_TOKEN',None)

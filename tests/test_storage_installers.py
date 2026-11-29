@@ -66,6 +66,15 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(clear_memory_index(home,dry_run=False),5)
             self.assertFalse(p.exists())
 
+    def test_pip_cache_is_reported_separately(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); home = root/'data'; home.mkdir()
+            cache = root/'pip'; cache.mkdir(); (cache/'wheel').write_bytes(b'abc')
+            with patch('sonalore.storage.pip_cache_path', return_value=cache):
+                result = inventory(home)
+            self.assertEqual(result['categories']['shared_pip_cache']['bytes'], 3)
+            self.assertEqual(result['data_bytes'], 0)
+
     def test_inventory_keeps_shared_models_separate(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
