@@ -18,6 +18,27 @@ CONTROL_BORDER = '#718198'
 DARK = {WHITE:'#17212b', PAPER:'#101820', SIDEBAR:'#182735', INK:'#eaf0f6',
         MUTED:'#b8c5d2', LINE:'#455361', CONTROL_BORDER:'#788da1', SELECT:'#294368'}
 ACTIVE_LINK = '#aacbff'
+BRAND_LIGHT = '#85521c'
+BRAND_DARK = '#ffeec1'
+
+
+def brand_drawing(root, source, dark=False):
+    """Reuse the existing gold quill/wave silhouette without its icon tile.
+
+    The packaged app icon is left untouched for Windows Shell. Tk creates
+    a transparent, monochrome brand drawing for the application header.
+    """
+    drawing = tk.PhotoImage(master=root, width=source.width(), height=source.height())
+    color = BRAND_DARK if dark else BRAND_LIGHT
+    for y in range(source.height()):
+        for x in range(source.width()):
+            if source.transparency_get(x, y):
+                continue
+            red, green, blue = source.get(x, y)
+            # The original quill and waveform are gold; the tile is blue.
+            if red > blue + 16 and green > blue + 8:
+                drawing.put(color, to=(x, y))
+    return drawing
 
 
 def enable_dpi_awareness():
@@ -181,6 +202,16 @@ def apply_theme(root, dark=False):
                   bordercolor=[('focus', accent), ('active', line)])
     style.configure('WorkspaceRail.TFrame', background=nav_surface)
     style.configure('WorkspaceRail.TLabel', background=nav_surface, foreground=muted)
+    style.configure('WorkspaceCard.TFrame', background=surface, relief='solid', borderwidth=1, bordercolor=line)
+    style.configure('WorkspaceValue.TLabel', background=surface, foreground=ink)
+    style.configure('WorkspaceCaption.TLabel', background=surface, foreground=muted)
+    style.configure('WorkspaceMuted.TLabel', background=paper, foreground=muted)
+    style.configure('WorkspacePrimary.TButton', background=ACCENT, foreground=WHITE,
+                    bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT, padding=(10,6))
+    style.map('WorkspacePrimary.TButton',
+              background=[('disabled',line),('active','#183e7c')],
+              foreground=[('disabled',muted),('active',WHITE)],
+              bordercolor=[('focus',accent)])
     style.configure('Treeview', background=surface, fieldbackground=surface, foreground=ink,
                     rowheight=max(26, round(root.winfo_fpixels('1i') * 28 / 96)), bordercolor=line)
     style.map('Treeview', background=[('selected', selected)], foreground=[('selected', ink)])

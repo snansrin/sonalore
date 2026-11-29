@@ -22,13 +22,14 @@ from .report import (LABELS, NOTE_WARNINGS, REPORT_ORDER, REVISION_DIRECTORY,
 from .report_profiles import PROFILES
 from .translation import LANG as TRANSLATION_LANG, read_glossary, remember_glossary
 from .ui_theme import (ACTIVE_LINK, CONTROL_BORDER, DARK, INK, PAPER, SIDEBAR, WHITE, MUTED, ACCENT as TEAL,
-                       LINE, SELECT, apply_theme, configure, create_root, refresh_windows_shortcut)
+                       LINE, SELECT, apply_theme, brand_drawing, configure, create_root, refresh_windows_shortcut)
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
 from .model_setup import recommended_llm, MODEL_GB, WHISPER_GB, ram_gib, refresh_windows_path
 from . import open_speakers
 from .speaker_evidence import STATUS_LABELS, overlap_windows
+from .memory_ledger import ledger_entries
 from .media_clock import track_index, audio_selector, probe_media
 from .source_identity import relink as relink_recording, resolve_source
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
@@ -63,6 +64,32 @@ def queue_presentation(count, failed=0, job_kind=None, completed=0, recording=Fa
     if count:
         return f'{count} öğe analize hazır', 'Analizi başlat'
     return 'Henüz kayıt eklenmedi', 'Dosya seç'
+
+
+def progress_message(line):
+    """Parse worker-reported stage-local progress."""
+    if not line.startswith('@progress '):
+        return None
+    parts = line.strip().split(' ', 2)
+    if len(parts) != 3 or not parts[2].strip():
+        return None
+    if parts[1] == '?':
+        return parts[2], None
+    try:
+        value = float(parts[1])
+    except ValueError:
+        return None
+    if not math.isfinite(value) or not 0 <= value <= 100:
+        return None
+    return parts[2], value
+
+
+def report_candidate_counts(transcript, notes):
+    if not isinstance(transcript, dict) or not isinstance(notes, dict):
+        return 0, 0
+    entries = ledger_entries(transcript.get('rows'), notes.get('sections'))
+    return (sum(e['category'] == 'decisions' for e in entries),
+            sum(e['category'] == 'actions' for e in entries))
 
 
 def report_metadata(transcript, notes, batch=False):
@@ -161,9 +188,13 @@ class Studio:
         self.sidebar_minimum = round(224 * scale)
         self.workspace_panes.add(side, width=self.sidebar_width, minsize=self.sidebar_minimum, stretch='never')
         brand = tk.Frame(side, bg=SIDEBAR); brand.pack(fill='x', padx=16, pady=(20, 15))
-        self.brand_logo = tk.PhotoImage(master=root, data=files('sonalore').joinpath('logo.png').read_bytes())
-        tk.Label(brand, image=self.brand_logo, bg=SIDEBAR).pack(side='left', padx=(0, 9))
-        tk.Label(brand, text='SonaLore', bg=SIDEBAR, fg=INK, font=(self.family, 20, 'bold')).pack(side='left')
+        self.brand_source = tk.PhotoImage(master=root, data=files('sonalore').joinpath('logo.png').read_bytes())
+        self.brand_drawings = {dark: brand_drawing(root, self.brand_source, dark) for dark in (False, True)}
+        self.brand_logo = self.brand_drawings[False]
+        self.brand_logo_label = tk.Label(brand, image=self.brand_logo, bg=SIDEBAR, bd=0, highlightthickness=0)
+        self.brand_logo_label.pack(side='left', padx=(0, 7))
+        self.brand_wordmark = tk.Label(brand, text='SonaLore', bg=SIDEBAR, fg=INK, font=(self.family, 20, 'bold'))
+        self.brand_wordmark.pack(side='left')
         tk.Label(side, text='KAYIT EKLE', bg=SIDEBAR, fg=MUTED,
                  font=(self.family, 9, 'bold')).pack(anchor='w', padx=16, pady=(0, 5))
         entries = tk.Frame(side, bg=SIDEBAR)
@@ -176,20 +207,28 @@ class Studio:
             self.button(entries, label, action).grid(row=index//2, column=index%2, sticky='ew', padx=2, pady=2)
         self.queue_label = tk.StringVar(value='İşlem kuyruğu · 0')
         tk.Label(side, textvariable=self.queue_label, bg=SIDEBAR, fg=INK, font=(self.family, 11, 'bold')).pack(anchor='w', padx=16, pady=(15, 5))
-        self.files = tk.Listbox(side, bg=WHITE, fg=INK, selectbackground=SELECT, selectforeground=INK, relief='flat', highlightbackground=CONTROL_BORDER, highlightcolor=TEAL, highlightthickness=1, height=4, selectmode='extended', exportselection=False)
-        self.files.pack(fill='x', padx=16)
+        queue_list = tk.Frame(side, bg=SIDEBAR); queue_list.pack(fill='x', padx=16)
+        self.files = tk.Listbox(queue_list, bg=WHITE, fg=INK, selectbackground=SELECT, selectforeground=INK, relief='flat', highlightbackground=CONTROL_BORDER, highlightcolor=TEAL, highlightthickness=1, height=4, selectmode='extended', exportselection=False)
+        queue_scroll = ttk.Scrollbar(queue_list, command=self.files.yview)
+        self.files.configure(yscrollcommand=queue_scroll.set)
+        queue_scroll.pack(side='right', fill='y')
+        self.files.pack(side='left', fill='both', expand=True)
         self.files.bind('<<ListboxSelect>>', lambda _: self.update_queue_hint())
         actions = tk.Frame(side, bg=SIDEBAR); actions.pack(fill='x', padx=16, pady=4)
-        self.queue_selected = self.button(actions, 'Seçileni işle', self.start_selected)
+        self.queue_selected = self.button(actions, 'Seçileni işle', self.start_selected, primary=True)
         self.queue_selected.pack(side='left', fill='x', expand=True)
         self.queue_remove = self.button(actions, 'Kaldır', self.remove)
         self.queue_remove.pack(side='right', fill='x', expand=True, padx=(4, 0))
         tk.Frame(side, bg=LINE, height=1).pack(fill='x', padx=16, pady=9)
         self.archive_heading = tk.StringVar(value='Kayıt arşivi')
+        self.archive_count = tk.StringVar(value='')
         heading = tk.Frame(side, bg=SIDEBAR); heading.pack(fill='x', padx=16, pady=(0, 5))
         tk.Label(heading, textvariable=self.archive_heading, bg=SIDEBAR, fg=INK, font=(self.family, 12, 'bold')).pack(side='left')
         self.button(heading,'Yenile',self.refresh).pack(side='right')
-        tk.Label(side, text='Arşivde ara', bg=SIDEBAR, fg=MUTED, font=(self.family, 9)).pack(anchor='w', padx=16)
+        archive_info = tk.Frame(side,bg=SIDEBAR)
+        archive_info.pack(fill='x',padx=16)
+        tk.Label(archive_info,text='Arşivde ara',bg=SIDEBAR,fg=MUTED,font=(self.family,9)).pack(side='left')
+        tk.Label(archive_info,textvariable=self.archive_count,bg=SIDEBAR,fg=MUTED,font=(self.family,9)).pack(side='right')
         ttk.Entry(side, textvariable=self.filter).pack(fill='x', padx=16)
         footer = tk.Frame(side, bg=SIDEBAR); footer.pack(side='bottom', fill='x', padx=16, pady=(4, 12))
         self.button(footer, 'Tema değiştir', self.toggle_theme).pack(side='left', fill='x', expand=True)
@@ -241,8 +280,10 @@ class Studio:
         self.cancel_button.configure(state='disabled')
         opts = tk.Frame(analysis_card, bg=WHITE, padx=12); opts.pack(fill='x')
         opts.columnconfigure(0,weight=1)
-        tk.Label(opts,textvariable=self.setting_hint,bg=WHITE,fg=MUTED,anchor='w',
-                 font=(self.family,10)).grid(row=0,column=0,sticky='ew',padx=(0,5))
+        self.profile_label = tk.Label(opts,textvariable=self.setting_hint,bg=WHITE,fg=MUTED,anchor='w',
+                                      justify='left',width=1,font=(self.family,10))
+        self.profile_label.grid(row=0,column=0,sticky='ew',padx=(0,5))
+        self.profile_label.bind('<Configure>',lambda event:self.profile_label.configure(wraplength=max(80,event.width-4)))
         for variable in (self.model,self.language,self.device,self.quality,self.llm):
             variable.trace_add('write',lambda *_: self.update_setting_hint())
         self.update_setting_hint()
@@ -317,6 +358,9 @@ class Studio:
         status_panel.pack(fill='x')
         status_row=tk.Frame(status_panel,bg=WHITE); status_row.pack(fill='x')
         self.status_label = tk.Label(status_row,textvariable=self.status,bg=WHITE,fg=TEAL,anchor='w',wraplength=480)
+        self.progress_value = tk.StringVar(master=root, value='')
+        tk.Label(status_row,textvariable=self.progress_value,bg=WHITE,fg=MUTED,
+                 font=(self.family,9,'bold')).pack(side='right',padx=(6,0))
         self.status_label.pack(side='left',fill='x',expand=True)
         self.bar = ttk.Progressbar(status_panel, mode='determinate', maximum=100)
         report_card = tk.Frame(body, bg=WHITE, highlightbackground=LINE, highlightthickness=1)
@@ -368,8 +412,11 @@ class Studio:
         self.more_menu.add_cascade(label='Dışa aktar', menu=export_menu)
         self.more_button.configure(menu=self.more_menu); self.more_button.grid(row=0,column=2,padx=(4,0))
         review = tk.Frame(report_card,bg=WHITE); review.pack(fill='x',padx=12)
+        self.review_buttons = {}
         for text, fn in [('Dinle / düzelt',self.timeline),('Konuşmacılar',self.speaker_dialog),('Kayda sor',self.ask_recording)]:
-            self.button(review,text,fn,primary=text=='Dinle / düzelt').pack(side='left',padx=(0,4))
+            button = self.button(review,text,fn,primary=text=='Dinle / düzelt')
+            button.pack(side='left',padx=(0,4))
+            self.review_buttons[text]=button
         self.button(review, 'Ara', self.show_report_search).pack(side='right')
         search = self.report_search = tk.Frame(report_card, bg=WHITE)
         tk.Label(search,text='Raporda ara',bg=WHITE,fg=MUTED,font=(self.family,9)).pack(side='left',padx=(0,6))
@@ -379,6 +426,13 @@ class Studio:
         self.button(search, 'Kapat', self.report_search.pack_forget).pack(side='right', padx=(5,0))
         self.button(search, 'Bul', self.search_text).pack(side='right', padx=(5,0))
         self.button(search, 'Metni kopyala', self.copy_text).pack(side='right', padx=(5,0))
+        self.candidate_strip = tk.Frame(report_card,bg=PAPER,padx=8,pady=4)
+        tk.Label(self.candidate_strip,text='Kaynaklı adaylar',bg=PAPER,fg=MUTED,
+                 font=(self.family,9,'bold')).pack(side='left',padx=(0,6))
+        self.decision_button = self.button(self.candidate_strip,'Karar: 0',self.show_decisions)
+        self.decision_button.pack(side='left',padx=(0,4),fill='x',expand=True)
+        self.task_summary_button = self.button(self.candidate_strip,'Görev: 0',self.tasks)
+        self.task_summary_button.pack(side='left',fill='x',expand=True)
         self.tabs = ttk.Notebook(report_card); self.tabs.pack(fill='both', expand=True, padx=10, pady=(7,8))
         self.views = {}
         for name in [*TABS, 'İşlem günlüğü']:
@@ -727,6 +781,7 @@ class Studio:
         matches = [(path, title) for path, title in self.archive_entries
                    if query in searchable(title) or query in searchable(path.name)]
         self.reports = [path for path, _ in matches]
+        self.archive_count.set(f'{len(matches)} / {len(self.archive_entries)}' if query else f'{len(matches)} kayıt')
         self.archive.delete(0, 'end')
         if matches:
             self.archive.insert('end', *(title for _, title in matches))
@@ -917,6 +972,17 @@ class Studio:
             w.see(f'source:{ident}.first')
         return None
 
+    def show_decisions(self):
+        if not self.selected or self.job:
+            return
+        self.tabs.select(1)
+        w = self.views['Tam özet']
+        ranges = w.tag_ranges('heading')
+        for first, last in zip(ranges[::2], ranges[1::2]):
+            if w.get(first, last).strip() == LABELS['decisions']:
+                w.see(first)
+                break
+
     def show_report(self, _=None):
         self.batch_source_signatures = {}
         self.batch_audio_indices = {}
@@ -925,7 +991,10 @@ class Studio:
         self.remove_button.configure(state='normal' if path else 'disabled')
         self.rename_button.configure(state='normal' if self.selected else 'disabled')
         self.report_button.configure(state='normal' if self.selected else 'disabled')
+        for button in self.review_buttons.values():
+            button.configure(state='disabled')
         self.report_meta.set('')
+        self.candidate_strip.pack_forget()
         self.citations = {}
         self.batch_review = False
         if not self.selected:
@@ -952,6 +1021,9 @@ class Studio:
             return
         data_path = self.selected/'transcript.json'
         self.batch_review = not data_path.is_file()
+        if not self.batch_review:
+            for button in self.review_buttons.values():
+                button.configure(state='normal')
         if self.batch_review:
             data_path = self.selected/'batch-transcript.json'
         data = {}
@@ -974,6 +1046,13 @@ class Studio:
             note_data = None
         if isinstance(data, dict) and isinstance(data.get('rows'), list):
             self.report_meta.set(report_metadata(data, note_data if isinstance(note_data, dict) else {}, self.batch_review))
+            if isinstance(note_data, dict) and isinstance(note_data.get('sections'), dict):
+                decisions, tasks = report_candidate_counts(data, note_data)
+                self.decision_button.configure(text=f'{decisions} karar adayı',
+                                               state='normal' if decisions else 'disabled')
+                self.task_summary_button.configure(text=f'{tasks} görev adayı',
+                                                   state='normal' if tasks else 'disabled')
+                self.candidate_strip.pack(fill='x',padx=12,pady=(4,0),before=self.tabs)
         for name, file in TABS.items():
             if name == 'Transkript' and self.citations:
                 continue
@@ -1510,6 +1589,8 @@ class Studio:
         visit(self.root)
         self.motion_buttons.set_dark(self.dark)
         apply_theme(self.root, self.dark)
+        self.brand_logo = self.brand_drawings[self.dark]
+        self.brand_logo_label.configure(image=self.brand_logo)
         accent = ACTIVE_LINK if self.dark else TEAL
         self.status_label.configure(fg=accent)
         for w in self.views.values():
@@ -1670,6 +1751,7 @@ class Studio:
         self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False
         self.completed_count = 0
         self.update_queue_hint()
+        self.progress_value.set('')
         self.bar.pack(fill='x', pady=(3,0))
         if kind in ('analysis','template','translation','isolation'): self.cancel_button.pack(side='right',padx=(4,0))
         self.start_button.configure(state='disabled'); self.cancel_button.configure(state='normal' if kind in ('analysis','template','translation','isolation') else 'disabled'); self.replace('İşlem günlüğü',''); self.status.set('Başlatılıyor…'); self.bar.configure(mode='indeterminate'); self.bar.start(12)
@@ -1706,9 +1788,19 @@ class Studio:
                     except (TypeError,ValueError): pass
                     continue
                 if value.startswith('@progress '):
-                    _, pct, stage = value.strip().split(' ',2); self.status.set(stage)
-                    if pct=='?': self.bar.configure(mode='indeterminate'); self.bar.start(12)
-                    else: self.bar.stop(); self.bar.configure(mode='determinate',value=float(pct))
+                    parsed = progress_message(value)
+                    if parsed is None:
+                        continue
+                    stage, pct = parsed
+                    self.status.set(stage)
+                    self.bar.stop()
+                    if pct is None:
+                        self.progress_value.set('')
+                        self.bar.configure(mode='indeterminate')
+                        self.bar.start(12)
+                    else:
+                        self.progress_value.set(f'Aşama %{pct:g}')
+                        self.bar.configure(mode='determinate',value=pct)
                 else:
                     self.job_lines.append(value); self.job_lines = self.job_lines[-100:]
                     if value.startswith('CUDA:'): self.gpu_failed = True
@@ -1716,6 +1808,7 @@ class Studio:
                     w=self.views['İşlem günlüğü']; w.configure(state='normal'); w.insert('end',value); w.see('end'); w.configure(state='disabled')
             else:
                 self.bar.pack_forget()
+                self.progress_value.set('')
                 self.bar.stop(); self.bar.configure(mode='determinate',value=100 if value==0 else 0); self.job.cleanup(); self.job=None; self.start_button.configure(state='normal'); self.cancel_button.configure(state='disabled'); self.cancel_button.pack_forget(); self.status.set('Tamamlandı' if value==0 else 'İptal edildi' if value==130 else 'İşlem tamamlanamadı · günlüğü inceleyin'); self.refresh(); self.update_queue_hint()
                 partial = self.kind == 'analysis' and value != 0 and self.completed_count > 0
                 if self.kind == 'analysis':

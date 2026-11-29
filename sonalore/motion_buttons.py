@@ -9,7 +9,7 @@ STEPS=6
 PALETTES={
     (False,True):(ACCENT,'#3066ae','#174078',WHITE,'#d9e2ee','#64748b',ACCENT),
     (False,False):(WHITE,'#e1edff','#c6dcff',INK,'#edf0f4','#8493a7','#becbdb'),
-    (True,True):(ACCENT,'#3066ae','#174078',WHITE,'#293c53','#9daec2','#537eb8'),
+    (True,True):('#e9c778','#f7dc9b','#c9a359','#17212b','#293c53','#9daec2','#e9c778'),
     (True,False):('#1d2c3c','#29476b','#355c8b','#eaf0f6','#202a37','#8b9aae','#3c516c'),
 }
 
