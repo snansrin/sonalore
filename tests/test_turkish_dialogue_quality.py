@@ -27,3 +27,16 @@ class TurkishDialogueQualityTests(unittest.TestCase):
         np.testing.assert_array_equal(candidates['raw'],estimates)
         for name in ('consistent_equal','consistent_power'):
             np.testing.assert_allclose(candidates[name].sum(axis=0),mix,atol=1e-12)
+
+
+    def test_dialogue_block_selection_uses_reference_only_when_first_has_no_overlap(self):
+        from scripts.turkish_dialogue_quality import choose_dialogue_block
+        turns=[dict(start=0,end=15,speaker='SOURCE_A'),
+               dict(start=20,end=40,speaker='SOURCE_B'),
+               dict(start=120,end=140,speaker='SOURCE_A'),
+               dict(start=124,end=142,speaker='SOURCE_B')]
+        offset,clipped,windows=choose_dialogue_block(turns,240)
+        self.assertEqual(offset,120)
+        self.assertEqual(clipped[0]['start'],0)
+        self.assertTrue(windows)
+        with self.assertRaises(ValueError): choose_dialogue_block(turns,120)

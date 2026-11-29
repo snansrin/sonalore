@@ -75,6 +75,19 @@ def select_windows(turns,duration=SECONDS,limit=2):
     return sorted(result)
 
 
+def choose_dialogue_block(turns,duration,seconds=SECONDS):
+    """First full non-overlapping block with eligible overlap, reference only."""
+    for offset in range(0,duration-seconds+1,seconds):
+        clipped=[dict(start=max(t['start'],offset)-offset,end=min(t['end'],offset+seconds)-offset,speaker=t['speaker'])
+                 for t in turns if t['end']>offset and t['start']<offset+seconds]
+        try:
+            windows=select_windows(clipped,seconds)
+        except ValueError:
+            continue
+        return offset,clipped,windows
+    raise ValueError('No eligible overlap block in published dialogue.')
+
+
 def prepare(folder):
     import numpy as np
     from huggingface_hub import hf_hub_download
@@ -83,7 +96,7 @@ def prepare(folder):
         def public(suffix):
             return Path(hf_hub_download(DATASET,f'{record}/{record}__{suffix}',repo_type='dataset',revision=REVISION,token=False))
         case=folder/str(index); case.mkdir()
-        turns=read_activity(public('speech_activity.csv'),left,right)
+        activity=public('speech_activity.csv')
         channels=[]
         with tempfile.TemporaryDirectory() as tmp:
             for suffix in (f'L_{left}.webm',f'R_{right}.webm'):
@@ -91,12 +104,16 @@ def prepare(folder):
                 normalize(public(suffix),wav)
                 samples=pcm_input(wav)
                 if len(samples)<SECONDS*RATE: raise ValueError('Incomplete fixed audio prefix.')
-                channels.append(samples[:SECONDS*RATE].copy())
+                channels.append(samples)
+        duration=min(len(x) for x in channels)//RATE
+        turns=read_activity(activity,left,right,duration)
+        offset,turns,windows=choose_dialogue_block(turns,duration)
+        channels=[x[offset*RATE:(offset+SECONDS)*RATE].copy() for x in channels]
         gain=.85/max(float(np.max(np.abs(channels[0]+channels[1]))),.85)
         a,b=[x*gain for x in channels]
         for name,signal in [('mixture',a+b),('source-a',a),('source-b',b)]:
             write_wav(case/(name+'.wav'),signal)
-        (case/'reference.json').write_text(json.dumps(dict(turns=turns,split=split,windows=select_windows(turns))),encoding='utf-8')
+        (case/'reference.json').write_text(json.dumps(dict(turns=turns,split=split,windows=windows,offset_seconds=offset)),encoding='utf-8')
 
 
 def consistency_candidates(mixture,estimates):
@@ -128,7 +145,7 @@ def speakers(folder,home):
             model=sp.build(home,threshold=threshold)
             predictions.append((threshold,sp.turns(model,pcm)))
             del model
-        cases.append(dict(case=int(case.name),split=meta['split'],results=sweep_turns(meta['turns'],predictions)))
+        cases.append(dict(case=int(case.name),split=meta['split'],offset_seconds=meta['offset_seconds'],results=sweep_turns(meta['turns'],predictions)))
     def pooled(split,threshold):
         rows=[next(x for x in c['results'] if x['threshold']==threshold) for c in cases if c['split']==split]
         return sum(x['miss_seconds']+x['false_alarm_seconds']+x['confusion_seconds'] for x in rows)/sum(x['reference_speaker_seconds'] for x in rows)
@@ -158,7 +175,7 @@ def isolation(folder,home):
             candidates=consistency_candidates(signal,estimates)
             scores={name:separation_scores(signal,[r[interval] for r in refs],pair)
                     for name,pair in candidates.items()}
-            cases.append(dict(case=int(case.name),split=meta['split'],window_seconds=WINDOW,scores=scores))
+            cases.append(dict(case=int(case.name),split=meta['split'],offset_seconds=meta['offset_seconds']+start,window_seconds=WINDOW,scores=scores))
     def mean(split,method):
         values=[x['scores'][method]['si_sdri_db'] for x in cases if x['split']==split]
         return sum(values)/len(values)
