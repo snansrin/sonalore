@@ -1444,7 +1444,7 @@ class Studio:
                 'Yerel AI ve transkript kurulumu',
                 f'RAM: {ram:.1f} GiB · Dil modeli: {model}\n'
                 f'Whisper: {whisper} (en çok yaklaşık {WHISPER_GB.get(whisper, 3.2):g} GB)\n\n'
-                f'{estimate}; ayrıca Whisper ve gerekirse Ollama kurulumu disk alanı ve internet kullanır. '
+                f'{estimate}; ayrıca yaklaşık 639 MB hafıza modeli, 47 MB konuşmacı ağırlıkları, Whisper ve gerekirse Ollama kurulumu disk alanı ve internet kullanır. '
                 'Mevcut modeller tekrar indirilmez. Windows üzerinde eksik FFmpeg ve Ollama, WinGet ile kurulur; '
                 'onayınız WinGet kaynak/paket koşullarını da kapsar. '
                 'Model yerelde çalışır; kayıtlar gönderilmez.\n\n'
@@ -1651,7 +1651,7 @@ class Studio:
                         if self.save_workspace():
                             try: save(self.model_setup_marker, {'decision': 'ready', 'llm': model})
                             except OSError: pass
-                        self.status.set('Whisper ve yerel AI hazır · sonraki analizlerde kullanılacak')
+                        self.status.set('Whisper, konuşmacı, yerel AI ve hafıza hazır')
                 if self.kind=='speaker-model':
                     resume=self.resume_speaker_analysis; self.resume_speaker_analysis=False
                     resume_paths=self.resume_speaker_paths; self.resume_speaker_paths=None
