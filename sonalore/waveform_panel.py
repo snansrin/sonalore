@@ -42,14 +42,15 @@ class WaveformPanel:
         self.busy=True; self.button.configure(state='disabled')
         self.label.set('Gerçek ses örnekleri okunuyor…')
         generation=self.generation; interval=self.interval; source=self.source
+        signature, audio_index, events = self.signature, self.audio_index, self.events
         def worker():
             try:
-                verify_playback_source(source,self.signature)
-                value=waveform(source,*interval,audio_index=self.audio_index)
-                verify_playback_source(source,self.signature)
-                self.events.put((generation,value,None))
-            except (OSError,ValueError,RuntimeError) as exc: self.events.put((generation,None,str(exc)))
-            except __import__('subprocess').SubprocessError as exc: self.events.put((generation,None,str(exc)))
+                verify_playback_source(source,signature)
+                value=waveform(source,*interval,audio_index=audio_index)
+                verify_playback_source(source,signature)
+                events.put((generation,value,None))
+            except (OSError,ValueError,RuntimeError) as exc: events.put((generation,None,str(exc)))
+            except __import__('subprocess').SubprocessError as exc: events.put((generation,None,str(exc)))
         threading.Thread(target=worker,daemon=True).start()
         self.pending=self.canvas.after(100,self.poll)
 
