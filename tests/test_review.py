@@ -56,6 +56,13 @@ class ReviewTests(unittest.TestCase):
                 root.update()
                 self.assertTrue(app.playback_panel.winfo_ismapped())
                 self.assertFalse(app.playback_button.instate(['disabled']))
+                root.geometry('820x580')
+                root.update()
+                app.show_report_search()
+                root.update()
+                self.assertTrue(app.report_search.winfo_ismapped())
+                self.assertTrue(app.tabs.winfo_ismapped())
+                self.assertTrue(app.playback_panel.winfo_ismapped())
                 app.playback_start.set('00:00:42')
                 with patch.object(app,'play') as play:
                     app.playback_button.invoke()

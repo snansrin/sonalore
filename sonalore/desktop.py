@@ -457,17 +457,24 @@ class Studio:
         self.playback_stop = self.button(transport,'Durdur',self.stop_player)
         self.playback_stop.pack(side='left',padx=(4,0))
         self.playback_stop.configure(state='disabled')
-        self.button(transport,'Kaynaklar',self.show_citations).pack(side='right')
-        audio_options = tk.Frame(self.playback_panel,bg=PAPER); audio_options.pack(fill='x',pady=(3,0))
-        tk.Label(audio_options,text='Hız',bg=PAPER,fg=MUTED,font=(self.family,9)).pack(side='left')
-        ttk.Combobox(audio_options,textvariable=self.play_speed,values=('0.75','1.0','1.25','1.5','2.0'),
-                     state='readonly',width=5).pack(side='left',padx=(4,8))
-        tk.Label(audio_options,text='Ses',bg=PAPER,fg=MUTED,font=(self.family,9)).pack(side='left')
-        ttk.Scale(audio_options,from_=0,to=100,variable=self.play_volume,length=72).pack(side='left',padx=4)
-        tk.Label(audio_options,textvariable=self.playback_state,bg=PAPER,fg=INK,font=(self.family,9),
+        options = ttk.Menubutton(transport,text='Ses / hız')
+        menu = tk.Menu(options,tearoff=False)
+        speed_menu = tk.Menu(menu,tearoff=False)
+        for speed in ('0.75','1.0','1.25','1.5','2.0'):
+            speed_menu.add_radiobutton(label=speed+'×',variable=self.play_speed,value=speed)
+        volume_menu = tk.Menu(menu,tearoff=False)
+        for volume in (0,25,50,75,80,100):
+            volume_menu.add_radiobutton(label=f'%{volume}',variable=self.play_volume,value=volume)
+        menu.add_cascade(label='Sonraki oynatma hızı',menu=speed_menu)
+        menu.add_cascade(label='Sonraki oynatma ses düzeyi',menu=volume_menu)
+        menu.add_separator()
+        menu.add_command(label='Kaynak bölümleri',command=self.show_citations)
+        options.configure(menu=menu); options.pack(side='right')
+        audio_info = tk.Frame(self.playback_panel,bg=PAPER); audio_info.pack(fill='x',pady=(3,0))
+        tk.Label(audio_info,textvariable=self.playback_source_hint,bg=PAPER,fg=MUTED,
+                 font=(self.family,9),width=1,anchor='w').pack(side='left',fill='x',expand=True)
+        tk.Label(audio_info,textvariable=self.playback_state,bg=PAPER,fg=INK,font=(self.family,9),
                  width=1,anchor='e').pack(side='right',fill='x',expand=True)
-        tk.Label(self.playback_panel,textvariable=self.playback_source_hint,bg=PAPER,fg=MUTED,
-                 font=(self.family,9),anchor='w').pack(fill='x')
         self.selected = None; self.refresh()
         self.restore_workspace()
         from .workspace_ui import Workspace
@@ -1106,13 +1113,19 @@ class Studio:
         self.configure_recording_player(data)
 
     def configure_recording_player(self, data):
-        if not self.selected:
+        if not self.selected or not isinstance(data, dict):
+            return
+        if self.batch_review:
+            if not any(source for _, source in self.citations.values()):
+                return
+        elif not data.get('source'):
+            # Text-only reports have nothing to play; keep the report area available.
             return
         self.playback_panel.pack(side='bottom',fill='x',padx=10,pady=(0,6),before=self.tabs)
         self.playback_button.configure(state='disabled')
         self.playback_entry.configure(state='disabled')
         if self.batch_review:
-            self.playback_source_hint.set('Toplu rapor · dinlemek için Kaynaklar bölümünü kullanın.')
+            self.playback_source_hint.set('Toplu rapor · Ses / hız → Kaynak bölümleri')
             return
         try:
             _, ordinal = recording_playback_source(data)
@@ -1122,7 +1135,7 @@ class Studio:
         self.playback_button.configure(state='normal')
         self.playback_entry.configure(state='normal')
         verified = 'Kaynak doğrulandı' if data.get('source_signature') is not None else 'Eski kayıt · kaynak kimliği doğrulanmadı'
-        self.playback_source_hint.set(f'{verified} · İz {ordinal+1} · Hız ve ses sonraki oynatmada uygulanır.')
+        self.playback_source_hint.set(f'{verified} · İz {ordinal+1}')
 
     def play_selected_recording(self):
         if self.job or self.recording_session is not None or not self.selected or self.batch_review:
@@ -1420,7 +1433,10 @@ class Studio:
 
     def show_report_search(self):
         if not self.report_search.winfo_manager():
-            self.report_search.pack(fill='x', padx=12, pady=(6,0), before=self.tabs)
+            # Search has priority over secondary report/player summaries on short windows.
+            before = self.candidate_strip if self.candidate_strip.winfo_manager() else (
+                self.playback_panel if self.playback_panel.winfo_manager() else self.tabs)
+            self.report_search.pack(fill='x', padx=12, pady=(6,0), before=before)
         self.search_entry.focus_set()
 
     def search_text(self):
