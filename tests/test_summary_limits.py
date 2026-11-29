@@ -238,3 +238,64 @@ class SummaryLimitsTests(unittest.TestCase):
                 raise OSError('local connection failed')
             with self.assertRaisesRegex(OSError,'local connection failed'):
                 wait_for_response(broken)
+
+
+    def test_cancel_exits_cli_with_real_blocked_loopback_connection(self):
+        import os
+        import subprocess
+        import sys
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        entered=threading.Event()
+        release=threading.Event()
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path=='/health':
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b'ok')
+                    return
+                entered.set()
+                release.wait(15)
+                try:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b'late response')
+                except OSError:
+                    pass
+            def log_message(self,*args):
+                pass
+        with tempfile.TemporaryDirectory() as tmp:
+            cancel=Path(tmp)/'cancel'
+            server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+            thread=threading.Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            url=f'http://127.0.0.1:{server.server_port}'
+            script=(
+                "import sys; from urllib.request import build_opener,ProxyHandler; "
+                "from sonalore.progress import wait_for_response; "
+                "opener=build_opener(ProxyHandler({})); "
+                "exec('def fetch():\\n with opener.open(sys.argv[1],timeout=20) as r: return r.read()'); "
+                "exec('try:\\n wait_for_response(fetch)\\nexcept KeyboardInterrupt:\\n sys.exit(130)')"
+            )
+            child=None
+            try:
+                child=subprocess.Popen([sys.executable,'-c',script,url+'/blocked'],
+                    env=dict(os.environ,SONALORE_CANCEL_FILE=str(cancel)),
+                    stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                self.assertTrue(entered.wait(8),'CLI did not reach local server')
+                cancel.touch()
+                out,err=child.communicate(timeout=5)
+                self.assertEqual(child.returncode,130,err.decode(errors='replace'))
+                self.assertFalse(release.is_set())
+                from urllib.request import build_opener,ProxyHandler
+                with build_opener(ProxyHandler({})).open(url+'/health',timeout=3) as response:
+                    self.assertEqual(response.read(),b'ok')
+            finally:
+                release.set()
+                if child is not None and child.poll() is None:
+                    child.kill()
+                    child.communicate(timeout=5)
+                server.shutdown()
+                server.server_close()
+                thread.join(3)
