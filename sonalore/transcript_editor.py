@@ -10,16 +10,19 @@ from .review import bookmark_for, bookmarks, set_bookmark, verify_playback_sourc
 from .waveform_panel import WaveformPanel
 from .media_clock import track_index
 from .targeted_review import uncertain_words
+from .ui_theme import DARK, WHITE, INK, SELECT, LINE
 
 
 class TranscriptEditor:
-    def __init__(self, app, data, *, focus_id=None):
+    def __init__(self, app, data, *, focus_id=None, base_revision=None):
         self.app, self.data, self.directory = app, data, app.selected
         self.rows = {r['id']:r for r in data['rows']}
         self.uncertain = uncertain_words(data)
         self.pending = {}
+        self.draft_dirty = False
+        self.autosave_id = None
         self.draft_path = self.directory/'transcript-edits.pending.json'
-        self.base_revision = key(data)
+        self.base_revision = key(data) if base_revision is None else base_revision
         self.stale_draft = False
         try:
             saved = load(self.draft_path)
@@ -63,7 +66,11 @@ class TranscriptEditor:
         self.table.bind('<Double-1>',lambda _: self.listen())
         self.detail = tk.StringVar(master=w, value='Bir konuşma bölümü seçin.')
         ttk.Label(frame,textvariable=self.detail).pack(anchor='w')
-        self.text = tk.Text(frame,height=4,wrap='word',font=(app.family,12),undo=True,padx=8,pady=6)
+        palette = DARK if app.dark else {}
+        self.text = tk.Text(frame,height=4,wrap='word',font=(app.family,12),undo=True,padx=12,pady=8,
+                            bg=palette.get(WHITE,WHITE),fg=palette.get(INK,INK),
+                            insertbackground=palette.get(INK,INK),selectbackground=palette.get(SELECT,SELECT),
+                            relief='flat',highlightthickness=1,highlightbackground=palette.get(LINE,LINE))
         self.text.pack(fill='x',pady=6)
         self.word_warning=tk.StringVar(master=w)
         ttk.Label(frame,textvariable=self.word_warning,wraplength=680).pack(anchor='w')
@@ -100,8 +107,12 @@ class TranscriptEditor:
         self.state = tk.StringVar(master=w, value=f'{len(self.pending)} değişiklik · henüz rapora yazılmadı')
         bottom=ttk.Frame(frame); bottom.pack(fill='x',pady=(12,0))
         ttk.Label(bottom,textvariable=self.state).pack(side='left')
-        ttk.Button(bottom,text='Düzeltmeleri uygula ve raporu yenile',command=self.apply).pack(side='right')
+        ttk.Button(bottom,text='Düzeltmeleri uygula ve raporu yenile',command=self.apply,
+                   style='WorkspacePrimary.TButton').pack(side='right')
         self.refresh(focus_id)
+        self.text.edit_modified(False)
+        self.text.bind('<<Modified>>', self.schedule_autosave)
+        w.bind('<Destroy>', self.cancel_autosave, add='+')
         w.grab_set()
 
     def value(self, ident):
@@ -121,20 +132,61 @@ class TranscriptEditor:
             text = 'Ölçülmedi'
         return '★ ' + text if bookmark_for(self.bookmarks, r) is not None else text
 
-    def capture(self):
-        if self.current is None: return True
+    def cancel_autosave(self, event=None):
+        if event is not None and event.widget is not self.window:
+            return
+        if self.autosave_id is not None:
+            self.window.after_cancel(self.autosave_id)
+            self.autosave_id = None
+
+    def schedule_autosave(self, event=None):
+        if not self.text.edit_modified():
+            return
+        self.text.edit_modified(False)
+        self.cancel_autosave()
+        self.autosave_id = self.window.after(650, self.autosave)
+
+    def autosave(self):
+        self.autosave_id = None
+        self.capture(quiet=True)
+
+    def persist_draft(self, quiet=False):
+        if not self.draft_dirty:
+            return True
+        try:
+            save(self.draft_path, dict(version=1, base_revision=self.base_revision,
+                                       changes=self.pending))
+        except OSError as exc:
+            self.state.set('Taslak kaydedilemedi · rapor değişmedi')
+            if not quiet:
+                messagebox.showerror('Taslağı kaydet',str(exc),parent=self.window)
+            return False
+        self.draft_dirty = False
+        self.state.set(f'{len(self.pending)} değişiklik · yerel taslak kaydedildi')
+        return True
+
+    def capture(self, quiet=False):
+        if self.current is None:
+            return self.persist_draft(quiet)
         raw = self.text.get('1.0','end-1c')
-        if raw == self.value(self.current): return True
-        try: value=validate_text(' '.join(raw.split()))
+        if raw == self.value(self.current):
+            return self.persist_draft(quiet)
+        try:
+            value=validate_text(' '.join(raw.split()))
         except ValueError as exc:
-            messagebox.showwarning('Metni düzelt',str(exc),parent=self.window); return False
+            self.state.set('Metin geçersiz · son geçerli taslak korundu')
+            if not quiet:
+                messagebox.showwarning('Metni düzelt',str(exc),parent=self.window)
+            return False
         ident=self.current
-        if value == self.rows[ident]['text']: self.pending.pop(ident,None)
-        else: self.pending[ident]=value
+        if value == self.rows[ident]['text']:
+            self.pending.pop(ident,None)
+        else:
+            self.pending[ident]=value
+        self.draft_dirty = True
         if self.table.exists(ident):
             self.table.set(ident,'text',value); self.table.set(ident,'confidence',self.label(self.rows[ident]))
-        self.state.set(f'{len(self.pending)} değişiklik · henüz rapora yazılmadı')
-        return True
+        return self.persist_draft(quiet)
 
     def refresh(self, focus_id=None):
         if not self.capture():
@@ -266,11 +318,20 @@ class TranscriptEditor:
 
     def close(self):
         if not self.capture(): return
-        if self.pending and not messagebox.askyesno('Metni düzelt','Kaydedilmemiş değişikliklerden vazgeçilsin mi?',parent=self.window): return
         if self.pending:
-            try: self.draft_path.unlink(missing_ok=True)
-            except OSError as exc:
-                messagebox.showerror('Metni düzelt',str(exc),parent=self.window); return
+            keep = messagebox.askyesnocancel('Yerel taslak',
+                'Düzeltmeleri daha sonra sürdürmek için taslağı saklayalım mı?\n\n'
+                'Evet: sakla · Hayır: taslağı sil · İptal: düzenlemeye dön.',
+                parent=self.window)
+            if keep is None:
+                return
+            if not keep:
+                try:
+                    self.draft_path.unlink(missing_ok=True)
+                except OSError as exc:
+                    messagebox.showerror('Metni düzelt',str(exc),parent=self.window)
+                    return
+        self.cancel_autosave()
         self.app.stop_player(); self.window.destroy()
 
     def apply(self):
@@ -290,4 +351,5 @@ class TranscriptEditor:
             messagebox.showerror('Metni düzelt',str(exc),parent=self.window); return
         args=[sys.executable,'-u','-m','sonalore','edit-transcript',str(directory),str(path),'--cache',str(app.home/'cache'),'--out',str(app.home/'reports'),'--report-language',data.get('report_language','Turkish')]
         if model: args+=['--llm',model]
+        self.cancel_autosave()
         app.stop_player(); app.review_target=directory; self.window.destroy(); app.spawn(args,cwd=app.home,kind='review')
