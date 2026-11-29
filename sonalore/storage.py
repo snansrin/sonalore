@@ -171,7 +171,7 @@ def clear_memory_index(home, *, dry_run=True):
         return 0
 
 
-def maintain_default_cache(root, path):
+def maintain_default_cache(root, path=None):
     if Path(root) != data_home()/'cache':
         return
     try:
