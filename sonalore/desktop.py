@@ -370,6 +370,8 @@ class Studio:
             text.tag_bind('source-link', '<Button-1>', self.click_citation)
         self.selected = None; self.refresh()
         self.restore_workspace()
+        from .workspace_ui import Workspace
+        self.navigation = Workspace(self)
         self.poll_id = root.after(100, self.poll)
         root.bind("<Destroy>", self.stop_poll, add="+")
 
