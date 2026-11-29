@@ -56,7 +56,6 @@ jobs:
           MATRIX_RESULT: ${{ needs.test.result }}
         run: test "$MATRIX_RESULT" = success
   release-candidate:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: required-tests
     runs-on: ubuntu-latest
     steps:
@@ -70,11 +69,14 @@ jobs:
         shell: bash
         run: |
           python -m pip wheel --no-deps --wheel-dir dist .
-          python scripts/release_manifest.py dist "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then python scripts/release_manifest.py dist "$GITHUB_REF_NAME" "$(git rev-parse HEAD)"; fi
+          python scripts/build_installers.py dist bundles
           python -m pip install --no-deps dist/*.whl
           python -I -m sonalore --help
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sonalore-release-candidate
-          path: dist/
+          path: |
+            dist/
+            bundles/
           if-no-files-found: error
