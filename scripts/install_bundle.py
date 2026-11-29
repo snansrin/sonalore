@@ -82,7 +82,7 @@ def create_launcher(root, python):
         shutil.copyfile(source, destination)
     if os.name == 'nt':
         launcher = root/'SonaLore.cmd'
-        write(launcher, '@echo off\nstart "" "%~dp0runtime\\Scripts\\pythonw.exe" -m sonalore desktop\n')
+        write(launcher, '@echo off\nstart "" "%~dp0runtime\\Scripts\\pythonw.exe" "%~dp0launch_studio.py" --studio\n')
         icon = BUNDLE/'SonaLore-quill-v5.ico'
         if icon.is_file():
             import shutil
@@ -126,6 +126,8 @@ def install(bundle, root):
             previous = json.loads(marker.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             previous = {}
+        if runtime.is_symlink():
+            raise ValueError('Çalışma ortamı bağlantı olamaz.')
         if not python.is_file():
             run([sys.executable, '-m', 'venv', runtime])
             previous = {}
