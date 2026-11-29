@@ -30,9 +30,12 @@ def snapshot(home, view='home', query='', limit=120, cancel=None):
                 if not isinstance(rows, list): continue
                 title = archive_title(directory)
                 rowmap = {r['id']:r for r in rows if isinstance(r,dict) and isinstance(r.get('id'),str)}
-                notes = load(directory/'notes.json')
-                ledger = ledger_entries(rows,notes['sections'])
-                states = task_states(directory)
+                try: notes = load(directory/'notes.json')
+                except (OSError,ValueError): notes = {}
+                sections = notes.get('sections',{}) if isinstance(notes,dict) else {}
+                ledger = ledger_entries(rows,sections)
+                try: states = task_states(directory)
+                except (OSError,ValueError): states = {}
                 names = data.get('speaker_names',{})
                 if not isinstance(names,dict): names={}
             except (OSError,ValueError,KeyError,TypeError,AttributeError):
@@ -73,7 +76,7 @@ def snapshot(home, view='home', query='', limit=120, cancel=None):
                     row=rowmap[entry['ident']]
                     extra=dict(evidence=entry['evidence'],refs=entry['refs'],owner=entry['owner'],due=entry['due'])
                     if category=='actions':
-                        note=next((n for n in notes['sections']['actions'] if n.get('text')==entry['text'] and set(n.get('refs',[]))==set(entry['refs'])),None)
+                        note=next((n for n in sections.get('actions',[]) if isinstance(n,dict) and n.get('text')==entry['text'] and set(n.get('refs',[]))==set(entry['refs'])),None)
                         if note is not None:
                             extra['status']=states.get(task_id(note),'Açık') if isinstance(states,dict) else 'Açık'
                     candidates.append(hit(row,entry['kind'],entry['text'],**extra))
