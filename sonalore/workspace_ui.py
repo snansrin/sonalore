@@ -183,6 +183,8 @@ class Workspace:
             self.panel.pack_forget()
             self.app.workspace_panes.pack(fill='both',expand=True)
             return
+        if self.app.player is not None:
+            self.app.stop_player()
         self.app.workspace_panes.pack_forget()
         self.panel.pack(fill='both',expand=True)
         self.heading.configure(text='Bilgi hafızası' if view=='memory' else dict(NAV)[view])
