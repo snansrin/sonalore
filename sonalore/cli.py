@@ -207,7 +207,7 @@ def run(a, analyst):
                         timing['diar_seconds'] = perf_counter()-started
                 data = dict(data, analysis_metrics=timing)
                 # Processing revisions get their own output so prior reviews and speaker names stay intact.
-                report_key = key([config, dconfig if turns is not None else None, a.llm, a.report_language, SPEAKER_EVIDENCE_VERSION if turns is not None else None])
+                report_key = key([config, dconfig if turns is not None else None, a.llm, a.report_language] + ([SPEAKER_EVIDENCE_VERSION] if turns is not None else []))
                 base = f'{slug}-{filehash[:12]}-{report_key[:8]}'
                 legacy = a.out / base
                 directory = a.out / f'{base}-{key(os.path.normcase(str(source)))[:16]}'
