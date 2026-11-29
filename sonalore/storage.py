@@ -52,12 +52,39 @@ def size_tree(root):
     return total
 
 
+def memory_status():
+    """Physical RAM in bytes, where the OS exposes it without another dependency."""
+    if os.name == 'nt':
+        import ctypes
+        class Memory(ctypes.Structure):
+            _fields_ = [('length', ctypes.c_uint32), ('load', ctypes.c_uint32)] + [
+                (name, ctypes.c_uint64) for name in ('total', 'available', 'page_total', 'page_available',
+                                                     'virtual_total', 'virtual_available', 'extended')]
+        result = Memory()
+        result.length = ctypes.sizeof(result)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(result)):
+            return {'total': result.total, 'available': result.available}
+    else:
+        try:
+            values = {}
+            for line in Path('/proc/meminfo').read_text(encoding='ascii').splitlines():
+                if line.startswith(('MemTotal:', 'MemAvailable:')):
+                    name, value = line.split(':', 1)
+                    values[name] = int(value.split()[0]) * 1024
+            return {'total': values.get('MemTotal'), 'available': values.get('MemAvailable')}
+        except (OSError, ValueError):
+            pass
+    return {'total': None, 'available': None}
+
+
 def inventory(home=None):
     home = Path(home or data_home())
     hf = Path(os.environ.get('HF_HUB_CACHE') or os.environ.get('HUGGINGFACE_HUB_CACHE') or
               Path(os.environ.get('HF_HOME') or Path(os.environ.get('XDG_CACHE_HOME') or Path.home()/'.cache')/'huggingface')/'hub')
     ollama = Path(os.environ.get('OLLAMA_MODELS') or Path.home()/'.ollama'/'models')
+    app_root = home.with_name('SonaLoreApp' if os.name == 'nt' else 'sonalore-app')
     roots = {
+        'installed_runtime': app_root,
         'reports': home/'reports', 'recordings': home/'recordings',
         'cache': home/'cache', 'memory_index': home/'memory-vectors.json',
         'speaker_models': home/'speaker-onnx-v1', 'isolation_models': home/'separation-models',
@@ -69,7 +96,7 @@ def inventory(home=None):
         nearest = nearest.parent
     disk = shutil.disk_usage(nearest)
     return {'data_home': str(home), 'disk_free': disk.free, 'disk_total': disk.total,
-            'cache_limit': CACHE_LIMIT, 'data_bytes': size_tree(home),
+            'cache_limit': CACHE_LIMIT, 'data_bytes': size_tree(home), 'ram': memory_status(),
             'categories': {k: {'path': str(p), 'bytes': size_tree(p)} for k,p in roots.items()}}
 
 
