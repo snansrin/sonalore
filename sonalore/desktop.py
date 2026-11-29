@@ -168,7 +168,7 @@ class Studio:
         self.llm = tk.StringVar(); self.diarize = tk.BooleanVar(value=True); self.tracks = tk.BooleanVar(); self.offline = tk.BooleanVar(); self.token = tk.StringVar()
         self.cleanup = tk.BooleanVar(value=True)
         self.speaker_count=tk.StringVar(value='Otomatik')
-        self.status = tk.StringVar(value='Hazır'); self.filter = tk.StringVar(); self.find = tk.StringVar()
+        self.status = tk.StringVar(value=os.environ.pop('SONALORE_UPDATE_NOTICE','Hazır')); self.filter = tk.StringVar(); self.find = tk.StringVar()
         self.family = configure(root)
         self.motion_buttons = MotionButtons(root,self.family,lambda:self.motion.get())
         from . import __version__

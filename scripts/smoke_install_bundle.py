@@ -44,7 +44,11 @@ def run_smoke(bundle, version):
             python = app/'runtime'/'bin'/'python'
         marker = app/'installed.json'
         before = marker.stat().st_mtime_ns
-        assert json.loads(marker.read_text())['wheel'].startswith('sonalore-'+version+'-')
+        info=json.loads(marker.read_text())
+        assert info['wheel'].startswith('sonalore-'+version+'-')
+        cached=app/'update-wheels'/info['wheel']
+        assert hashlib.sha256(cached.read_bytes()).hexdigest()==info['sha256']
+        assert not (app/'update-pending.json').exists()
         # Verify imports and a real Tk workspace from installed files, without model downloads.
         code = """from importlib.metadata import version
 from importlib.resources import files
