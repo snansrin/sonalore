@@ -73,6 +73,13 @@ def run(args):
 
 
 def create_launcher(root, python):
+    # Installed launcher retains the lock for the Studio session. Direct CLI calls
+    # remain developer operations and should not be run during an upgrade.
+    import shutil
+    source = Path(__file__).resolve()
+    destination = root/'launch_studio.py'
+    if source != destination:
+        shutil.copyfile(source, destination)
     if os.name == 'nt':
         launcher = root/'SonaLore.cmd'
         write(launcher, '@echo off\nstart "" "%~dp0runtime\\Scripts\\pythonw.exe" -m sonalore desktop\n')
@@ -81,14 +88,14 @@ def create_launcher(root, python):
             import shutil
             shutil.copyfile(icon, root/'SonaLore.ico')
         # Use an argument-free script with environment data rather than interpolating paths.
-        command = """
+        command = r"""
 $ErrorActionPreference='Stop'
 $root=$env:SONALORE_INSTALL_HOME
 $shell=New-Object -ComObject WScript.Shell
 $desktop=$shell.SpecialFolders.Item('Desktop')
 $link=$shell.CreateShortcut((Join-Path $desktop 'SonaLore Studio.lnk'))
 $link.TargetPath=Join-Path $root 'runtime\Scripts\pythonw.exe'
-$link.Arguments='-m sonalore desktop'
+$link.Arguments='"'+(Join-Path $root 'launch_studio.py')+'" --studio'
 $link.WorkingDirectory=$root
 $icon=Join-Path $root 'SonaLore.ico'
 if(Test-Path -LiteralPath $icon){$link.IconLocation=$icon+',0'}
@@ -101,7 +108,7 @@ $link.Save()
             print('Masaüstü kısayolu oluşturulamadı; SonaLore.cmd kullanılabilir.')
     else:
         launcher = root/'SonaLore.sh'
-        write(launcher, '#!/bin/sh\nset -eu\nbase=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$base/runtime/bin/python" -m sonalore desktop "$@"\n')
+        write(launcher, '#!/bin/sh\nset -eu\nbase=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$base/runtime/bin/python" "$base/launch_studio.py" --studio "$@"\n')
         launcher.chmod(0o700)
     return launcher
 
@@ -125,6 +132,7 @@ def install(bundle, root):
         if previous.get('sha256') != signature:
             marker.unlink(missing_ok=True)
             run([python, '-m', 'pip', '--disable-pip-version-check', 'install', '--no-cache-dir', str(wheel)+'[asr]'])
+            run([python, '-m', 'pip', '--disable-pip-version-check', 'install', '--no-cache-dir', '--no-deps', '--force-reinstall', wheel])
             run([python, '-m', 'pip', 'check'])
             run([python, '-m', 'sonalore', '--help'])
             write(marker, json.dumps({'sha256': signature, 'wheel': wheel.name}))
@@ -134,11 +142,26 @@ def install(bundle, root):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--yes', action='store_true')
+    p.add_argument('--studio', action='store_true', help=argparse.SUPPRESS)
     p.add_argument('--no-launch', action='store_true')
     args = p.parse_args(argv)
     if sys.version_info < (3,10) or sys.version_info >= (3,13):
         p.exit(1, 'Python 3.10–3.12 gerekli (3.12 önerilir).\n')
     root = install_home()
+    if args.studio:
+        try:
+            with exclusive(BUNDLE):
+                if not (BUNDLE/'installed.json').is_file():
+                    raise ValueError('Kurulum tamamlanmamış. Kurulum paketini yeniden çalıştırın.')
+                from sonalore.desktop import main as desktop
+                return desktop()
+        except (OSError, ValueError) as exc:
+            if os.name == 'nt':
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(None, str(exc), 'SonaLore', 0x10)
+            else:
+                print(str(exc), file=sys.stderr)
+            return 1
     try:
         verified_wheel(BUNDLE)
         if not args.yes:
@@ -151,7 +174,7 @@ def main(argv=None):
         print('İndirilen ZIP ve açılan geçici kurulum klasörü artık silinebilir.')
         if not args.no_launch:
             executable = python.with_name('pythonw.exe') if os.name=='nt' else python
-            subprocess.Popen([str(executable),'-m','sonalore','desktop'],cwd=root,
+            subprocess.Popen([str(executable),str(root/'launch_studio.py'),'--studio'],cwd=root,
                              start_new_session=os.name!='nt')
         return 0
     except (OSError, ValueError, subprocess.SubprocessError, EOFError) as exc:
