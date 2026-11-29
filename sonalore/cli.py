@@ -308,7 +308,7 @@ def batch_report(a, batch, analyst):
     mode=next(iter(modes)) if len(modes)==1 else 'mixed'
     save(directory/'sources.json', sources)
     save(directory/'batch-transcript.json', dict(rows=rows, sources=sources))
-    render(directory, 'Toplu analiz — '+str(len(batch))+' kayıt', rows, notes, mode, analyst.overview(notes))
+    render(directory, 'Toplu analiz — '+str(len(batch))+' kayıt', rows, notes, mode, analyst.overview(notes,rows,mode))
     print(f'TOPLU: {directory / "report.html"}')
 
 
