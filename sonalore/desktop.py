@@ -26,6 +26,7 @@ from .ui_theme import (ACTIVE_LINK, CONTROL_BORDER, DARK, INK, PAPER, SIDEBAR, W
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
+from .model_setup import recommended_llm, MODEL_GB, WHISPER_GB, ram_gib, refresh_windows_path
 from . import open_speakers
 from .media_clock import track_index, audio_selector, probe_media
 from .source_identity import relink as relink_recording, resolve_source
@@ -90,6 +91,8 @@ class Studio:
         self.job = None
         self.recording_session = None
         self.speaker_setup_deferred=False
+        self.model_setup_pending = None
+        self.model_setup_marker = home / 'local-model-setup-v1.json'
         self.resume_speaker_analysis=False
         self.resume_speaker_paths = None
         self.active_paths = ()
@@ -270,7 +273,7 @@ class Studio:
         ttk.Combobox(advanced,textvariable=self.speaker_count,values=('Otomatik',*map(str,range(1,13))),state='readonly',width=10).grid(row=11,column=2,sticky='ew',pady=(5,0))
         tk.Label(advanced, text='Yerel Ollama modeli (boş = alıntı modu)', bg=PAPER, fg=MUTED).grid(row=0, column=0, columnspan=3, sticky='w')
         ttk.Entry(advanced, textvariable=self.llm).grid(row=1, column=0, columnspan=2, sticky='ew', padx=(0, 12), pady=(2, 8))
-        self.button(advanced, 'Özet modeli hazırla', self.prepare_llm, light=True).grid(row=1, column=2, sticky='ew', pady=(2,8))
+        self.button(advanced, 'Yerel modelleri hazırla', self.prepare_llm, light=True).grid(row=1, column=2, sticky='ew', pady=(2,8))
         for i, (label, var) in enumerate([('Otomatik konuşmacı ayrımı', self.diarize), ('Ayrı sesler*', self.tracks), ('Çevrimdışı ASR', self.offline)]):
             ttk.Checkbutton(advanced, text=label, variable=var).grid(row=2, column=i, sticky='w')
         tk.Label(advanced, text='* Zaman aralıklarına göre, fiziksel ses izolasyonu değil.', bg=PAPER, fg=MUTED, font=(self.family, 9)).grid(row=3, column=0, columnspan=3, sticky='w')
@@ -1474,18 +1477,40 @@ class Studio:
     def recommend(self):
         self.model.set('auto'); self.save_workspace(); self.status.set('Akıllı seçim etkin · donanım ve indirilen modeller analizde kontrol edilecek.')
 
-    def prepare_llm(self):
-        if self.job: return
-        exe = shutil.which('ollama')
-        if not exe:
-            if messagebox.askyesno('Yerel özet modeli', 'Ollama kurulu veya PATH üzerinde değil. Resmi indirme sayfası açılsın mı?'):
-                webbrowser.open('https://ollama.com/download')
+    def first_model_setup(self):
+        if not self.model_setup_marker.exists() and not self.offline.get():
+            self.prepare_llm(first_run=True)
+
+    def prepare_llm(self, first_run=False):
+        if self.job or self.recording_session is not None: return
+        if self.offline.get():
+            messagebox.showinfo('Çevrimdışı mod', 'Model hazırlığı için çevrimdışı modu kapatın.', parent=self.root)
             return
-        model = self.llm.get().strip() or 'qwen2.5:3b'
+        ram = ram_gib()
+        model = self.llm.get().strip() or recommended_llm(ram)
         try: local_model_name(model)
-        except ValueError as exc: messagebox.showerror('Model', str(exc)); return
-        if not messagebox.askyesno('Yerel model', f'{model} yerel ağırlıkları indirilecek. Disk alanı ve internet gerekebilir. Ollama bulut desteğini kapalı tutun. Devam?'): return
-        self.llm.set(model); self.spawn([exe, 'pull', model], cwd=self.home, kind='setup')
+        except ValueError as exc: messagebox.showerror('Model', str(exc), parent=self.root); return
+        size = MODEL_GB.get(model)
+        estimate = f'Yaklaşık {size:g} GB dil modeli ağırlığı' if size else 'Dil modeli boyutu seçilen modele bağlı'
+        whisper = self.model.get()
+        if not messagebox.askyesno(
+                'Yerel AI ve transkript kurulumu',
+                f'RAM: {ram:.1f} GiB · Dil modeli: {model}\n'
+                f'Whisper: {whisper} (en çok yaklaşık {WHISPER_GB.get(whisper, 3.2):g} GB)\n\n'
+                f'{estimate}; ayrıca yaklaşık 639 MB hafıza modeli, 47 MB konuşmacı ağırlıkları, Whisper ve gerekirse Ollama kurulumu disk alanı ve internet kullanır. '
+                'Mevcut modeller tekrar indirilmez. Windows üzerinde eksik FFmpeg ve Ollama, WinGet ile kurulur; '
+                'onayınız WinGet kaynak/paket koşullarını da kapsar. '
+                'Model yerelde çalışır; kayıtlar gönderilmez.\n\n'
+                'Eksik bileşenler otomatik hazırlansın mı? Hayır: kurulum atlanır; Ayarlar üzerinden tekrar açabilirsiniz.',
+                parent=self.root):
+            if first_run:
+                try: save(self.model_setup_marker, {'decision': 'declined'})
+                except OSError: pass
+            return
+        self.model_setup_pending = model
+        self.spawn([sys.executable, '-u', '-m', 'sonalore.model_setup',
+                    '--whisper', whisper, '--llm', model, '--consent'],
+                   cwd=self.home, kind='local-model-setup')
 
     def setup(self):
         if self.job: return
@@ -1591,7 +1616,7 @@ class Studio:
         self.spawn(command(self.active_paths, self.model.get(), self.language.get(), self.device.get(),
                            self.llm.get(), tracks, tracks, self.offline.get(), self.quality.get(),
                            self.vocabulary.get(), adaptive_cleanup=self.cleanup.get(), auto_diarize=self.diarize.get(),speakers=count,audio_index=ordinal)
-                   + ['--studio-queue'],
+                   + ['--studio-queue', '--no-model-download'],
                    cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
@@ -1670,6 +1695,16 @@ class Studio:
                     self.show_failure(value, pending=pending if self.kind == 'analysis' else None)
                 if value == 0 and self.speaker_warning:
                     self.status.set('Tamamlandı · konuşmacı ayrımı yok. Konuşmacılar düğmesinden kurulumu kontrol edin.')
+                if self.kind == 'local-model-setup':
+                    model = self.model_setup_pending
+                    self.model_setup_pending = None
+                    if value == 0 and model:
+                        refresh_windows_path()
+                        self.llm.set(model)
+                        if self.save_workspace():
+                            try: save(self.model_setup_marker, {'decision': 'ready', 'llm': model})
+                            except OSError: pass
+                        self.status.set('Whisper, konuşmacı, yerel AI ve hafıza hazır')
                 if self.kind=='speaker-model':
                     resume=self.resume_speaker_analysis; self.resume_speaker_analysis=False
                     resume_paths=self.resume_speaker_paths; self.resume_speaker_paths=None
@@ -1717,9 +1752,10 @@ class Studio:
 
 def main():
     root = create_root()
-    try: Studio(root, private_home())
+    try: studio = Studio(root, private_home())
     except (OSError, ValueError) as exc: messagebox.showerror('SonaLore',str(exc)); root.destroy(); return 1
     if os.environ.get("SONALORE_WINDOWED") == "1":
         refresh_windows_shortcut()
         print("@desktop-ready", flush=True)
+    root.after(300, studio.first_model_setup)
     root.mainloop(); return 0

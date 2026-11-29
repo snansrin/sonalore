@@ -113,6 +113,10 @@ class Analyst:
         opener = build_opener(ProxyHandler({}), NoRedirect())
         if self.model_digest is None:
             local_model_name(a.llm)
+            if getattr(a, 'no_model_download', False):
+                from .model_setup import server_ready, ensure_ollama
+                if not server_ready():
+                    ensure_ollama(allow_install=False)
             probe = Request('http://127.0.0.1:11434/api/show', json.dumps({'model': a.llm}).encode(), {'Content-Type':'application/json'})
             with opener.open(probe, timeout=15) as response:
                 check_model_info(json.load(response))
