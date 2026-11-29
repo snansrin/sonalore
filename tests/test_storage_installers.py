@@ -100,6 +100,25 @@ class StorageTests(unittest.TestCase):
 
 
 class InstallerTests(unittest.TestCase):
+    def test_success_message_survives_legacy_console_encoding(self):
+        import subprocess
+        import sys
+        # Reproduce redirected Windows output using an ASCII-only stream on all OSes.
+        # Exercise the actual main() completion path without downloading dependencies.
+        code = """
+from pathlib import Path
+from unittest.mock import patch
+from scripts import install_bundle as installer
+with patch.object(installer, 'verified_wheel'), patch.object(installer, 'install',
+        return_value=(Path('Türkçe/başlatıcı'), Path('python'))):
+    raise SystemExit(installer.main(['--yes', '--no-launch']))
+"""
+        result = subprocess.run([sys.executable, '-c', code],
+                                env=dict(os.environ, PYTHONIOENCODING='ascii:strict'),
+                                capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b'Kurulum tamamland', result.stdout)
+
     def test_wheel_validation_and_tamper_rejection(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

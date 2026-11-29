@@ -156,7 +156,22 @@ def install(bundle, root):
         return create_launcher(root, python), python
 
 
+def configure_console():
+    """Console encoding must not turn a successful install into a failure.
+
+    pythonw has no standard streams. Redirected Windows output may use an
+    ANSI code page that cannot encode Turkish text or a user's path.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, 'reconfigure'):
+            try:
+                stream.reconfigure(errors='backslashreplace')
+            except (OSError, ValueError):
+                pass
+
+
 def main(argv=None):
+    configure_console()
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--yes', action='store_true')
     p.add_argument('--studio', action='store_true', help=argparse.SUPPRESS)

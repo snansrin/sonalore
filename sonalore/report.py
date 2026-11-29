@@ -5,7 +5,7 @@ from pathlib import Path
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from .core import write, save, load, key
+from .core import write, save, load, key, digest
 from .report_profiles import PROFILES
 import tempfile
 from .mindmap import evidence_map, MAP_CSS
@@ -231,23 +231,61 @@ def report_publish_lock(directory):
 
 _NO_REVISION_CHECK = object()
 REVISION_DIRECTORY = '.revisions'
-_BUNDLE_FILES = ('transcript.txt', 'transcript.srt', 'transcript.vtt',
-                 'overview.md', 'summary.md', 'notes.json', 'report.html',
-                 'transcript.json')
+_CONTENT_FILES = ('transcript.txt', 'transcript.srt', 'transcript.vtt',
+                  'overview.md', 'summary.md', 'notes.json', 'report.html',
+                  'transcript.json')
+ARTIFACT_MANIFEST = 'artifact-manifest.json'
+_BUNDLE_FILES = (*_CONTENT_FILES, ARTIFACT_MANIFEST)
+
+
+def bundle_manifest(folder):
+    """Describe every rendered artifact, without copying private contents or paths."""
+    artifacts={}
+    for name in _CONTENT_FILES:
+        path=folder/name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('Rapor çıktı dosyası eksik veya güvenli değil: '+name)
+        size=path.stat().st_size
+        fingerprint=digest(path)
+        if path.stat().st_size!=size:
+            raise ValueError('Rapor çıktı dosyası değişti: '+name)
+        artifacts[name]=dict(bytes=size,sha256=fingerprint)
+    return dict(schema_version=1,artifacts=artifacts)
+
+
+def verify_bundle_manifest(folder):
+    path=folder/ARTIFACT_MANIFEST
+    if path.is_symlink() or not path.is_file():
+        raise ValueError('Rapor çıktı manifesti eksik veya güvenli değil.')
+    stored=load(path)
+    if stored!=bundle_manifest(folder):
+        raise ValueError('Rapor çıktı doğrulaması başarısız.')
+
+
+def prepare_bundle_manifest(folder):
+    # A pre-manifest legacy snapshot may be restored, but new writes are verified.
+    path=folder/ARTIFACT_MANIFEST
+    if not path.exists() and not path.is_symlink():
+        save(path,bundle_manifest(folder))
+    verify_bundle_manifest(folder)
 
 
 def restore_bundle(backup, directory, present):
-    if not isinstance(present, list) or any(name not in _BUNDLE_FILES for name in present):
+    if (not isinstance(present, list) or any(name not in _BUNDLE_FILES for name in present)
+            or len(set(present)) != len(present)):
         raise ValueError('Rapor kurtarma dosya listesi geçersiz.')
     if any(not (backup/name).is_file() or (backup/name).is_symlink() for name in present):
         raise ValueError('Önceki raporun kurtarma kopyası eksik.')
     with tempfile.TemporaryDirectory(prefix='.restore-', dir=directory) as temporary:
         recovery = Path(temporary)
+        # Finish copying and verify the entire recovery snapshot before changing active files.
+        for filename in present:
+            shutil.copy2(backup/filename, recovery/filename)
+        if ARTIFACT_MANIFEST in present:
+            verify_bundle_manifest(recovery)
         for filename in _BUNDLE_FILES:
-            previous = backup/filename
             current = directory/filename
             if filename in present:
-                shutil.copy2(previous, recovery/filename)
                 os.replace(recovery/filename, current)
             else:
                 current.unlink(missing_ok=True)
@@ -283,10 +321,24 @@ def report_revision_info(folder):
         result['mode'] = mode if isinstance(mode, str) else None
         result['complete'] = result['mode'] in NOTE_WARNINGS and all(
             (folder/name).is_file() and not (folder/name).is_symlink()
-            for name in _BUNDLE_FILES
+            for name in _CONTENT_FILES
         )
+        manifest=folder/ARTIFACT_MANIFEST
+        marker=folder/'pending.json'
+        requires_manifest=False
+        if marker.is_symlink(): return dict(result,complete=False)
+        if marker.is_file():
+            inventory = load(marker)
+            if not isinstance(inventory, dict) or inventory.get('version') != 1:
+                return dict(result, complete=False)
+            present = inventory.get('present')
+            if not isinstance(present, list) or any(name not in _BUNDLE_FILES for name in present):
+                return dict(result, complete=False)
+            requires_manifest=ARTIFACT_MANIFEST in present
+        if result['complete'] and (requires_manifest or manifest.exists() or manifest.is_symlink()):
+            verify_bundle_manifest(folder)
     except (OSError, ValueError, TypeError, AttributeError):
-        pass
+        result['complete']=False
     return result
 
 
@@ -315,8 +367,10 @@ def restore_report_revision(directory, revision):
             raise ValueError('Önceki sürümün rapor dosyaları eksik.')
         with tempfile.TemporaryDirectory(prefix='.report-', dir=directory) as temporary:
             stage = Path(temporary)
-            for name in _BUNDLE_FILES:
+            for name in _CONTENT_FILES:
                 shutil.copy2(source/name, stage/name)
+            if (source/ARTIFACT_MANIFEST).is_file():
+                shutil.copy2(source/ARTIFACT_MANIFEST,stage/ARTIFACT_MANIFEST)
             publish_bundle(stage, directory)
 
 
@@ -352,11 +406,15 @@ def write_bundle(directory, name, data, notes, mode, overview, *, expected_revis
 
 
 def publish_bundle(target, directory):
+    prepare_bundle_manifest(target)
     history = directory/REVISION_DIRECTORY
     if history.is_symlink() or (history.exists() and not history.is_dir()):
         raise ValueError('Rapor sürüm klasörü güvenli değil.')
     if any((directory/name).is_symlink() for name in _BUNDLE_FILES):
         raise ValueError('Rapor dosyası güvenli değil.')
+    # Never overwrite an active bundle that fails its own integrity check.
+    if (directory/ARTIFACT_MANIFEST).is_file():
+        verify_bundle_manifest(directory)
     backup = Path(tempfile.mkdtemp(prefix='.report-backup-', dir=directory))
     marker = backup/'pending.json'
     present = []
@@ -366,6 +424,8 @@ def publish_bundle(target, directory):
             if current.exists():
                 shutil.copy2(current, backup/filename)
                 present.append(filename)
+        if ARTIFACT_MANIFEST in present:
+            verify_bundle_manifest(backup)
         save(marker, {'version': 1, 'present': present})
         for filename in _BUNDLE_FILES:
             os.replace(target/filename, directory/filename)
@@ -376,12 +436,12 @@ def publish_bundle(target, directory):
             os.replace(backup, history/f'{timestamp}-{backup.name.removeprefix(".report-backup-")}')
         else:
             marker.unlink()
-    except OSError:
+    except (OSError, ValueError):
         try:
             if marker.is_file():
                 restore_bundle(backup, directory, present)
                 marker.unlink()
-        except OSError as recovery_error:
+        except (OSError, ValueError) as recovery_error:
             raise OSError(f'Rapor geri yüklenemedi. Kurtarma dosyaları: {backup}') from recovery_error
         shutil.rmtree(backup, ignore_errors=True)
         raise
