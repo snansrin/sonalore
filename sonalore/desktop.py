@@ -26,7 +26,7 @@ from .ui_theme import (ACTIVE_LINK, CONTROL_BORDER, DARK, INK, PAPER, SIDEBAR, W
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
-from .model_setup import recommended_llm, MODEL_GB, WHISPER_GB, ram_gib, refresh_windows_path
+from .model_setup import recommended_llm, MODEL_GB, WHISPER_GB, ram_gib, refresh_windows_path, preparation_summary
 from . import open_speakers
 from .speaker_evidence import STATUS_LABELS, overlap_windows
 from .memory_ledger import ledger_entries
@@ -141,6 +141,7 @@ class Studio:
         self.speaker_setup_deferred=False
         self.model_setup_pending = None
         self.model_setup_marker = home / 'local-model-setup-v1.json'
+        self.model_component_state = home / 'local-model-components-v1.json'
         self.resume_speaker_analysis=False
         self.resume_speaker_paths = None
         self.active_paths = ()
@@ -354,6 +355,7 @@ class Studio:
         self.vocabulary_button.grid(row=6,column=2,sticky='ew')
         tk.Label(advanced,text='Ses izi · varsayılan ilk iz',bg=PAPER,fg=MUTED).grid(row=12,column=0,columnspan=2,sticky='w',pady=(8,0))
         self.button(advanced,'Ses izini seç',self.choose_audio_track).grid(row=12,column=2,sticky='ew',pady=(8,0))
+        self.button(advanced,'Son model hazırlığı',self.show_model_preparation).grid(row=13,column=0,columnspan=3,sticky='w',pady=(8,0))
         status_panel=tk.Frame(analysis_card,bg=WHITE,padx=12,pady=5)
         status_panel.pack(fill='x')
         status_row=tk.Frame(status_panel,bg=WHITE); status_row.pack(fill='x')
@@ -1607,6 +1609,9 @@ class Studio:
     def recommend(self):
         self.model.set('auto'); self.save_workspace(); self.status.set('Akıllı seçim etkin · donanım ve indirilen modeller analizde kontrol edilecek.')
 
+    def show_model_preparation(self):
+        messagebox.showinfo('Yerel model hazırlığı', preparation_summary(self.model_component_state), parent=self.root)
+
     def first_model_setup(self):
         if not self.model_setup_marker.exists() and not self.offline.get():
             self.prepare_llm(first_run=True)
@@ -1637,9 +1642,16 @@ class Studio:
                 try: save(self.model_setup_marker, {'decision': 'declined'})
                 except OSError: pass
             return
+        # Consent is one-time; interrupted/failed setup remains explicitly retryable in Settings.
+        try:
+            save(self.model_setup_marker, {'decision':'attempted','llm':model})
+        except OSError as exc:
+            messagebox.showerror('Model hazırlığı',str(exc),parent=self.root)
+            return
         self.model_setup_pending = model
         self.spawn([sys.executable, '-u', '-m', 'sonalore.model_setup',
-                    '--whisper', whisper, '--llm', model, '--consent'],
+                    '--whisper', whisper, '--llm', model, '--consent',
+                    '--state-file',str(self.model_component_state)],
                    cwd=self.home, kind='local-model-setup')
 
     def setup(self):
@@ -1847,6 +1859,8 @@ class Studio:
                             try: save(self.model_setup_marker, {'decision': 'ready', 'llm': model})
                             except OSError: pass
                         self.status.set('Whisper, konuşmacı, yerel AI ve hafıza hazır')
+                    elif value != 0:
+                        self.status.set('Model hazırlığı tamamlanmadı · Analiz ayarları → Son model hazırlığı')
                 if self.kind=='speaker-model':
                     resume=self.resume_speaker_analysis; self.resume_speaker_analysis=False
                     resume_paths=self.resume_speaker_paths; self.resume_speaker_paths=None

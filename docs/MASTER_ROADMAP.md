@@ -103,3 +103,7 @@ Aşamalar öncelik sırası ve bağımlılık önerisidir; kesin tarih veya kapa
 ## İş kapatma kuralı
 
 Her işte: test edilen commit, önce/sonra ölçüm, ilgili PR, tekrar üretim senaryosu, log veya cihaz/izinli veri kanıtı, veri koruma ve geri alma adımı. Kodu yazmak, taslak PR açmak, README'ye bağlantı koymak, örnek ekran göstermek veya test sıraya almak tamamlanmış iş değildir. Kullanıcıya yalnızca doğrulanmış sürüm indirmesi ve ölçülmüş performans sunulur.
+
+### MODEL-01 bileşen hazırlığı (geliştirme)
+
+Son hazırlık adımları FFmpeg, Whisper, yerel dil modeli, hafıza ve konuşmacı bazında atomik bir durum dosyasına yazılır. Başarısız/yarıda kalan kurulum diğer bileşenleri hazır göstermez; yeniden deneme mevcut ağırlıkları yeniden kontrol eder. İlk kurulum onayı tekrar tekrar sorulmaz; kullanıcı Analiz ayarları üzerinden elle yeniden deneyebilir. Gerçek model, bozuk ağırlık ve çevrimdışı cihaz kabulü açık kalır.
