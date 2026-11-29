@@ -103,3 +103,7 @@ Aşamalar öncelik sırası ve bağımlılık önerisidir; kesin tarih veya kapa
 ## İş kapatma kuralı
 
 Her işte: test edilen commit, önce/sonra ölçüm, ilgili PR, tekrar üretim senaryosu, log veya cihaz/izinli veri kanıtı, veri koruma ve geri alma adımı. Kodu yazmak, taslak PR açmak, README'ye bağlantı koymak, örnek ekran göstermek veya test sıraya almak tamamlanmış iş değildir. Kullanıcıya yalnızca doğrulanmış sürüm indirmesi ve ölçülmüş performans sunulur.
+
+### 0.3.10 düzeltme adayı
+
+Kullanıcı bildirimi: sıfır süreli Whisper kelimesinde konuşmacı örtüşme alanı eksikliği analizi durduruyordu. Eksiksiz belirsiz konuşmacı şeması ve güvenli birleştirme düzeltmesi, sentetik regresyon ve sürüm başlığında açık sürüm numarası eklendi. Önceki 0.3.9 varlıkları değiştirilmez; güncel GUI ancak yeni paket yayımlanınca kurulabilir. Gerçek kayıt ve yeni paket doğrulaması açık.

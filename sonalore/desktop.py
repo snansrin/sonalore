@@ -166,7 +166,8 @@ class Studio:
         self.status = tk.StringVar(value='Hazır'); self.filter = tk.StringVar(); self.find = tk.StringVar()
         self.family = configure(root)
         self.motion_buttons = MotionButtons(root,self.family,lambda:self.motion.get())
-        root.title('SonaLore Studio')
+        from . import __version__
+        root.title(f'SonaLore Studio · v{__version__}')
         # Geometry uses device pixels; keep the window within the current display.
         scale = max(1.0, root.winfo_fpixels('1i') / 96)
         width = min(round(1160 * scale), int(root.winfo_screenwidth() * .93))

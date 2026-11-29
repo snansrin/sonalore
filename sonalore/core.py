@@ -220,7 +220,7 @@ def group_words(words, turns):
         if rows and all(rows[-1].get(k) == evidence[k] for k in ('speaker', 'speaker_status', 'speaker_candidates')) and 0 <= w['start'] - rows[-1]['end'] < 1.2 and w['end'] - rows[-1]['start'] < 25:
             rows[-1]['end'] = w['end']
             rows[-1]['text'] += w['text']
-            rows[-1]['speaker_overlap'] = max(rows[-1]['speaker_overlap'], evidence.get('speaker_overlap', 0))
+            rows[-1]['speaker_overlap'] = max(rows[-1].get('speaker_overlap', 0.0), evidence.get('speaker_overlap', 0.0))
             rows[-1]['word_probs'].append(w.get('probability'))
         else:
             rows.append(dict(start=w['start'], end=w['end'], text=w['text'], word_probs=[w.get('probability')], **evidence))
