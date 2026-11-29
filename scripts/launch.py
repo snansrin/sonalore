@@ -109,7 +109,7 @@ def main(argv=None):
         return 1
     try:
         with exclusive(ROOT):
-            if not no_update:
+            if update_only and not no_update:
                 print(update(ROOT), flush=True)
             print("@startup Hazırlık ve bağımlılıklar kontrol ediliyor", flush=True)
             python = sync(ROOT, speakers)

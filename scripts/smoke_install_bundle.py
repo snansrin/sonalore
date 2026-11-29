@@ -8,14 +8,21 @@ import subprocess
 import sys
 import tempfile
 from zipfile import ZipFile
+if __package__:
+    from .install_bundle import long_path
+else:
+    from install_bundle import long_path
 
 
 def run_smoke(bundle, version):
     bundle = bundle.resolve()
     expected = bundle.with_suffix('.zip.sha256').read_text(encoding='ascii').split()[0]
     assert hashlib.sha256(bundle.read_bytes()).hexdigest() == expected, 'ZIP checksum mismatch'
-    with tempfile.TemporaryDirectory(prefix='sonalore-install-smoke-') as temp:
-        root = Path(temp)
+    parent = Path(tempfile.gettempdir())
+    with tempfile.TemporaryDirectory(dir=long_path(parent), prefix='sonalore-install-smoke-') as temp:
+        # cmd.exe needs a normal working directory. The cleanup and size scan
+        # must also reach deeply nested dependency files on older Windows hosts.
+        root = parent / Path(temp).name
         extracted = root/'extracted'
         extracted.mkdir()
         with ZipFile(bundle) as archive:
@@ -40,12 +47,14 @@ def run_smoke(bundle, version):
         assert json.loads(marker.read_text())['wheel'].startswith('sonalore-'+version+'-')
         # Verify imports and a real Tk workspace from installed files, without model downloads.
         code = """from importlib.metadata import version
+from importlib.resources import files
 import sonalore
 import faster_whisper
 from sonalore.desktop import Studio
 from sonalore.ui_theme import create_root
 from sonalore.privacy import private_home
 assert version('sonalore') == sonalore.__version__ == EXPECTED
+assert files('sonalore').joinpath('logo.png').read_bytes().startswith(b'\\x89PNG\\r\\n\\x1a\\n')
 root = create_root()
 root.withdraw()
 try:
@@ -58,8 +67,17 @@ finally:
     root.destroy()
 """.replace('EXPECTED',repr(version))
         run([python,'-I','-c',code],cwd=app)
+        def runtime_bytes():
+            return sum(p.stat().st_size for p in Path(long_path(app/'runtime')).rglob('*') if p.is_file() and not p.is_symlink())
+        first_size = runtime_bytes()
+        first_python = python.stat()
         run([sys.executable,extracted/'install_bundle.py','--yes','--no-launch'])
         assert marker.stat().st_mtime_ns == before, 'Identical install did not reuse runtime'
+        assert os.path.samestat(first_python, python.stat()), 'Runtime interpreter was replaced'
+        second_size = runtime_bytes()
+        assert second_size == first_size, 'Identical install changed runtime size'
+        assert list(app.rglob('pyvenv.cfg')) == [app/'runtime'/'pyvenv.cfg']
+        print('Runtime logical bytes before and after identical install:', first_size, second_size)
         assert not (app/'.git').exists()
         print('Verified actual extracted installer and installed Studio', bundle.name)
 

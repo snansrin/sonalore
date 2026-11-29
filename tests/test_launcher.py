@@ -10,7 +10,20 @@ def git(root, *args):
     return subprocess.check_output(['git', '-C', str(root), *args], stderr=subprocess.PIPE, text=True).strip()
 
 
+class StudioLaunchTests(unittest.TestCase):
+    def test_opening_studio_does_not_fetch_unverified_main(self):
+        from scripts import launch
+        with patch.object(launch, 'exclusive'), patch.object(launch, 'update') as update, \
+                patch.object(launch, 'sync'), patch.object(launch.subprocess, 'call', return_value=0), \
+                patch.dict(launch.os.environ, {'SONALORE_AUTO_UPDATE': '1'}):
+            self.assertEqual(launch.main(['desktop']), 0)
+            update.assert_not_called()
+            self.assertEqual(launch.main(['--update-only']), 0)
+            update.assert_called_once_with(launch.ROOT)
+
+
 class LauncherTests(unittest.TestCase):
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

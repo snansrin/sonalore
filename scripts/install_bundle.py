@@ -68,8 +68,21 @@ def write(path, content):
             name.unlink(missing_ok=True)
 
 
+def long_path(path):
+    path = os.path.abspath(path)
+    if os.name != 'nt' or path.startswith('\\\\?\\'):
+        return path
+    if path.startswith('\\\\'):
+        return '\\\\?\\UNC\\' + path[2:]
+    return '\\\\?\\' + path
+
+
 def run(args):
-    subprocess.run([str(x) for x in args], check=True)
+    command = [str(x) for x in args]
+    if command[1:3] == ['-m', 'pip']:
+        # Python derives its site-packages path from the executable.
+        command[0] = long_path(command[0])
+    subprocess.run(command, check=True)
 
 
 def create_launcher(root, python):

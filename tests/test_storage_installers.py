@@ -13,6 +13,15 @@ from scripts.build_installers import build
 
 
 class StorageTests(unittest.TestCase):
+    def test_disabled_pip_cache_still_reports_existing_downloads(self):
+        from subprocess import CompletedProcess
+        from sonalore.storage import pip_cache_path
+        with tempfile.TemporaryDirectory() as temp:
+            result = CompletedProcess([], 1, '', 'pip cache commands can not function since cache is disabled.')
+            with patch.dict(os.environ, {'PIP_CACHE_DIR':temp}), \
+                    patch('sonalore.storage.subprocess.run', return_value=result):
+                self.assertEqual(pip_cache_path(), Path(temp))
+
     def test_lru_prune_only_recognized_cache_and_dry_run(self):
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)

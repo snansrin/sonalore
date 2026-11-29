@@ -81,11 +81,36 @@ def memory_status():
 
 def pip_cache_path():
     """Report the real shared pip cache without modifying it."""
+    def pip(*args):
+        return subprocess.run([sys.executable, '-m', 'pip', '--disable-pip-version-check', *args],
+                              capture_output=True, text=True, timeout=8,
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     try:
-        result = subprocess.run([sys.executable, '-m', 'pip', '--disable-pip-version-check', 'cache', 'dir'],
-                                capture_output=True, text=True, timeout=8, check=True,
-                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        path = Path(result.stdout.strip())
+        result = pip('cache', 'dir')
+        if result.returncode == 0:
+            path = Path(result.stdout.strip())
+            return path if path.is_absolute() else None
+        if 'cache is disabled' not in result.stderr:
+            return None
+        # Disabling future writes leaves existing wheels on disk. Respect
+        # explicit pip paths before looking for the platform's existing cache.
+        location = os.environ.get('PIP_CACHE_DIR')
+        for key in ('cache.cache-dir', 'global.cache-dir'):
+            if location:
+                break
+            setting = pip('config', 'get', key)
+            if setting.returncode == 0:
+                location = setting.stdout.strip()
+        if location:
+            path = Path(location).expanduser()
+        elif os.name == 'nt':
+            path = Path(os.environ.get('LOCALAPPDATA') or Path.home()/'AppData'/'Local')/'pip'/'Cache'
+        elif sys.platform == 'darwin':
+            path = Path.home()/'Library'/'Caches'/'pip'
+        else:
+            path = Path(os.environ.get('XDG_CACHE_HOME') or Path.home()/'.cache')/'pip'
+        if not path.is_dir():
+            return None
         return path if path.is_absolute() else None
     except (OSError, subprocess.SubprocessError, ValueError):
         return None

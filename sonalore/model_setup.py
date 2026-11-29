@@ -58,10 +58,15 @@ def whisper_path(name):
         except Exception:
             return None
     try:
-        if all((path / f).is_file() and (path / f).stat().st_size > 0
-               for f in ('model.bin', 'config.json', 'tokenizer.json')):
-            return path
-    except OSError:
+        weights = path / 'model.bin'
+        if not weights.is_file() or weights.stat().st_size == 0:
+            return None
+        for name in ('config.json', 'tokenizer.json'):
+            with (path / name).open(encoding='utf-8') as file:
+                if not isinstance(json.load(file), dict):
+                    return None
+        return path
+    except (OSError, ValueError):
         pass
     return None
 

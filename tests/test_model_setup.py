@@ -17,11 +17,20 @@ class LocalModelSetupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             model = Path(directory)
             for name in ('model.bin', 'config.json', 'tokenizer.json'):
-                (model / name).write_bytes(b'fixture')
+                (model / name).write_bytes(b'fixture' if name == 'model.bin' else b'{"model": {}}')
             with patch.object(setup, 'stage') as stage:
                 self.assertEqual(setup.prepare_whisper(str(model)), model)
                 self.assertEqual(setup.prepare_whisper(str(model), offline=True), model)
                 stage.assert_not_called()
+
+    def test_corrupt_local_metadata_is_rejected_offline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path/'model.bin').write_bytes(b'fixture')
+            (path/'tokenizer.json').write_text('{"model":{}}')
+            (path/'config.json').write_text('{')
+            with self.assertRaises(ValueError):
+                setup.prepare_whisper(str(path), offline=True)
 
     def test_incomplete_whisper_is_not_ready_and_offline_never_downloads(self):
         with tempfile.TemporaryDirectory() as directory:

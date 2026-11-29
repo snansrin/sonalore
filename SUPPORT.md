@@ -26,3 +26,7 @@ Disk alanı için Studio'daki Depolama ekranını kullanın. Yalnızca yeniden �
 [Hata bildir](https://github.com/snansrin/sonalore/issues/new?template=bug_report.md) · [Mevcut sorunlar](https://github.com/snansrin/sonalore/issues)
 
 Sürümü, işletim sistemini, Python sürümünü, hata mesajını ve tekrar üretme adımlarını ekleyin. Kişisel ses kayıtlarını, transkriptleri, özel dosya yollarını, erişim anahtarlarını ve diğer hassas verileri göndermeyin.
+
+## Eski Git kurulumunu açma
+
+Bu başlatıcı sürümünde Studio açılırken kurulu kod kullanılır. Geliştirici, temiz bir resmi Git klonunda `python scripts/launch.py --update-only` komutuyla açıkça `main` güncellemesi isteyebilir. Bu komut aynı klonu ve Python ortamını kullanır. Kararlı yayın doğrulaması ayrıca izlenir.

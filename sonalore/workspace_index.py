@@ -86,7 +86,11 @@ def snapshot(home, view='home', query='', limit=120, cancel=None):
             for candidate in candidates:
                 if not candidate: continue
                 words = terms(' '.join(str(candidate.get(k) or '') for k in ('title','kind','text','speaker','owner','due','evidence')))
-                matched = len(q & words)
+                # Match Turkish possessive forms such as bütçe / bütçesi in source text.
+                matched = sum(word in words or (
+                    len(word) >= 3 and word.isalpha() and
+                    any(word + suffix in words for suffix in ('ı', 'i', 'u', 'ü', 'sı', 'si', 'su', 'sü'))
+                ) for word in q)
                 if q and not matched: continue
                 matches += 1
                 yield dict(candidate,score=matched/max(1,len(q)))

@@ -3,8 +3,8 @@
 <p align="center">Yerel yapay zekâ destekli dijital bilgi hafızası</p>
 
 <p align="center">
-  <a href="https://github.com/snansrin/sonalore/releases"><img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4"></a>
-  <a href="https://github.com/snansrin/sonalore/releases"><img alt="Linux x86-64" src="https://img.shields.io/badge/Linux-x86--64-806c2d"></a>
+  <a href="#indir-ve-kur"><img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4"></a>
+  <a href="#indir-ve-kur"><img alt="Linux x86-64" src="https://img.shields.io/badge/Linux-x86--64-806c2d"></a>
   <a href="https://www.python.org/downloads/"><img alt="Python 3.10–3.12" src="https://img.shields.io/badge/Python-3.10%E2%80%933.12-3776AB"></a>
   <a href="LICENSE"><img alt="MIT lisansı" src="https://img.shields.io/badge/Lisans-MIT-238636"></a>
   <a href="https://ollama.com/"><img alt="Yerel AI" src="https://img.shields.io/badge/AI-Local--first-5865a8"></a>
@@ -19,6 +19,15 @@
 
 <p align="center"><strong>v0.3.9 · Kaynak kurulum araçları (ön sürüm). Test edilmiş Release hazırlanıyor.</strong></p>
 <p align="center"><a href="https://github.com/snansrin/sonalore/actions/workflows/ci.yml">Test ve yayın durumu</a> · <a href="SUPPORT.md">Destek ve sorun giderme</a></p>
+
+<details><summary>Kaynak kurulum ZIP dosyalarının SHA-256 değerleri</summary>
+
+| Platform | SHA-256 |
+| --- | --- |
+| Windows | `25e4805df6fc66b5fad06cc46212fb47e388dd3a9e332039506debe1d1d1f678` |
+| Linux | `7501726b63fcd0efd1e90b733d52de6e406bd249effcff595ffcdd61f622c10a` |
+
+</details>
 <!-- /release-downloads -->
 
 ---
@@ -27,22 +36,15 @@ SonaLore; Türkçe toplantılar, dersler ve görüşmeler için masaüstü trans
 
 ## İndir ve kur
 
-**v0.3.9 ön sürümü:** Üstteki düğmeler şimdilik sabit sürümün doğrulanabilir kaynak kurulum araçlarını indirir; Git klonu oluşturmaz. Bu araçlar uçtan uca CI kurulum testinden henüz geçmedi. Paketler Windows ve Linux testleri ile temiz sanal ortam kurulum denetimleri başarıyla tamamlandığında GitHub Releases üzerinden yayımlanır. İndirme bağlantıları, gerçek yayın dosyalarının doğrulanmasından sonra otomatik olarak etkinleşir. İmzalı EXE/MSI değildir; gerçek kayıt ve donanım doğrulaması devam etmektedir.
-
-| İşletim sistemi | Paket | Kurulum |
-| --- | --- | --- |
-| Windows 10/11 x64 | `SonaLore-0.3.9-windows-bootstrap.zip` | ZIP'i aç, `Setup.cmd` çalıştır, onay ver. |
-| Linux x86-64 | `SonaLore-0.3.9-linux-bootstrap.zip` | ZIP'i aç, terminalde `sh setup.sh` çalıştır, onay ver. |
-
-Her paket için SHA-256 doğrulama dosyası yayımlanır. Bu bir kod imzası değildir.
+Üstte işletim sisteminize uygun ZIP dosyasını seçin. Windows PowerShell'de `Get-FileHash -Algorithm SHA256 .\dosya.zip`, Linux'ta `sha256sum dosya.zip` ile indirmeyi kontrol edin. Komutta indirdiğiniz dosyanın adını kullanın ve sonucu o paketin yayımlanan SHA-256 değeriyle karşılaştırın.
 
 ### Windows kurulumu
 
-Windows kaynak kurulum ZIP dosyasını açın ve `Setup.cmd` dosyasını çalıştırın. Python eksikse resmi WinGet kurulumunu onaylayabilir veya python.org üzerinden kurabilirsiniz. Studio ilk açılışında yerel modeller için izin ister.
+Windows ZIP dosyasını açın ve `Setup.cmd` dosyasını çalıştırın. Python eksikse resmi WinGet kurulumunu onaylayabilir veya python.org üzerinden kurabilirsiniz. Studio ilk açılışında yerel modeller için izin ister.
 
 ### Linux kurulumu
 
-Linux kaynak kurulum ZIP dosyasını açın, desteklenen Python/Tk/venv ve FFmpeg paketlerini dağıtımınızın paket yöneticisiyle kurun ve `sh setup.sh` çalıştırın. Ollama ayrıca gerekebilir.
+Linux ZIP dosyasını açın, desteklenen Python/Tk/venv ve FFmpeg paketlerini dağıtımınızın paket yöneticisiyle kurun ve `sh setup.sh` çalıştırın. Ollama ayrıca gerekebilir.
 
 **Ön koşullar:** Python 3.10–3.12 (3.12 önerilir), Tk ve FFmpeg/FFprobe/FFplay. Windows'ta Python'u [python.org](https://www.python.org/downloads/windows/) üzerinden kurun. Linux'ta dağıtımınızın paket yöneticisini kullanın; örneğin Debian/Ubuntu'da `sudo apt install python3-venv python3-tk ffmpeg` (desteklenen Python sürümü gereklidir). Linux mikrofon erişimi ses sunucusu ve FFmpeg yapılandırmasına bağlıdır.
 

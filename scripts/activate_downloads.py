@@ -2,11 +2,13 @@
 import argparse
 import base64
 import hashlib
+import io
 import json
 import re
 import subprocess
 from urllib.request import urlopen
 import time
+from zipfile import BadZipFile, ZipFile
 
 
 def gh(*args, data=None):
@@ -30,25 +32,49 @@ def fetch_public(url, limit):
             time.sleep(3 * (attempt + 1))
 
 
-def verify_release(repo, version):
+def verify_release(repo, version, commit):
     tag = 'v' + version
     release = gh(f'repos/{repo}/releases/tags/{tag}')
     if release['draft'] or release['tag_name'] != tag:
         raise ValueError('Release is not public')
     assets = {a['name']: a for a in release['assets'] if a['state'] == 'uploaded' and a['size'] > 0}
+    base = f'https://github.com/{repo}/releases/download/{tag}/'
+    def download(name, limit):
+        url = base + name
+        asset = assets.get(name)
+        if not asset or asset['browser_download_url'] != url or asset['size'] > limit:
+            raise ValueError('Missing or unexpected release asset: ' + name)
+        data = fetch_public(url, limit)
+        if len(data) != asset['size']:
+            raise ValueError('Incomplete release asset: ' + name)
+        return data
+    manifest = json.loads(download('release-manifest.json', 65536))
+    if manifest.get('commit') != commit or manifest.get('tag') != tag:
+        raise ValueError('Release manifest does not match the tested commit and tag')
+    artifacts = manifest.get('artifacts', [])
+    wheel_name = f'sonalore-{version}-py3-none-any.whl'
+    if len(artifacts) != 1 or artifacts[0].get('filename') != wheel_name:
+        raise ValueError('Unexpected release wheel')
     links = {}
     for platform in ('windows', 'linux'):
         name = f'SonaLore-{version}-{platform}.zip'
         checksum = name + '.sha256'
-        urls = [f'https://github.com/{repo}/releases/download/{tag}/{n}' for n in (name, checksum)]
-        for n, url in zip((name, checksum), urls):
-            if assets[n]['browser_download_url'] != url:
-                raise ValueError('Unexpected download URL')
-        payload = fetch_public(urls[0], 50 * 1024**2)
-        digest = fetch_public(urls[1], 4096).decode('ascii').split()[0]
-        if len(payload) != assets[name]['size'] or hashlib.sha256(payload).hexdigest() != digest:
+        payload = download(name, 50 * 1024**2)
+        if download(checksum, 4096).decode('ascii').split() != [hashlib.sha256(payload).hexdigest(), name]:
             raise ValueError('Public download checksum mismatch')
-        links[platform] = urls[0]
+        try:
+            with ZipFile(io.BytesIO(payload)) as archive:
+                launcher = 'Setup.cmd' if platform == 'windows' else 'setup.sh'
+                names = archive.namelist()
+                if (len(set(names)) != len(names) or launcher not in names or wheel_name not in names or
+                        sum(entry.file_size for entry in archive.infolist()) > 64 * 1024**2 or archive.testzip()):
+                    raise ValueError('Invalid installer contents')
+                wheel = archive.read(wheel_name)
+        except BadZipFile as exc:
+            raise ValueError('Invalid installer ZIP') from exc
+        if len(wheel) != artifacts[0]['bytes'] or hashlib.sha256(wheel).hexdigest() != artifacts[0]['sha256']:
+            raise ValueError('Installer wheel differs from release manifest')
+        links[platform] = base + name
     return links
 
 
@@ -64,8 +90,8 @@ def render(repo, version, links):
 <!-- /release-downloads -->'''
 
 
-def activate(repo, version):
-    links = verify_release(repo, version)
+def activate(repo, version, commit):
+    links = verify_release(repo, version, commit)
     path = f'repos/{repo}/contents/README.md'
     current = gh(path + '?ref=main')
     text = base64.b64decode(current['content']).decode('utf-8')
@@ -77,6 +103,8 @@ def activate(repo, version):
     if updated == text:
         print('Public download links are already enabled')
         return
+    if gh(f'repos/{repo}/git/ref/heads/main')['object']['sha'] != commit:
+        raise ValueError('Main has advanced; skipping README update')
     gh(path, '--method', 'PUT', '--input', '-', data={
         'message': f'docs: activate verified v{version} download links',
         'content': base64.b64encode(updated.encode()).decode(),
@@ -88,5 +116,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('repo')
     parser.add_argument('version')
+    parser.add_argument('commit')
     args = parser.parse_args()
-    activate(args.repo, args.version)
+    activate(args.repo, args.version, args.commit)
