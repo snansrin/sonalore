@@ -54,7 +54,7 @@ def revise(directory, changes, analyst):
         if changes.get('base_revision') != key(previous):
             raise ValueError('Rapor taslak açıldıktan sonra değişti. Taslak diskte korundu.')
         changes = changes.get('changes')
-    if not analyst.a.llm and (directory/'notes.json').exists() and load(directory/'notes.json').get('mode') == 'ollama':
+    if not analyst.a.llm and (directory/'notes.json').exists() and load(directory/'notes.json').get('mode') in ('ollama','mixed'):
         raise ValueError('Önceki AI raporu için yerel Ollama modeli seçilmelidir.')
     data = corrected(previous, changes)
     data['llm'] = analyst.a.llm
@@ -62,5 +62,5 @@ def revise(directory, changes, analyst):
     rows = data['rows']
     notes, mode = analyst.summarize(rows)
     name = Path(data.get('source') or directory.name).name
-    write_bundle(directory, name, data, notes, mode, analyst.overview(notes), expected_revision=key(previous))
+    write_bundle(directory, name, data, notes, mode, analyst.overview(notes,rows,mode), expected_revision=key(previous))
     return data

@@ -6,7 +6,7 @@ Keep simultaneous speakers distinct from a sequential boundary or silence.
 import math
 from collections import defaultdict
 
-VERSION = 'speaker-evidence-v2'
+VERSION = 'speaker-evidence-v3-partial-word-alignment'
 
 
 def activity_spans(turns, start=None, end=None):

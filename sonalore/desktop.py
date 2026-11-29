@@ -971,16 +971,27 @@ class Studio:
             widget.tag_delete(*source_tags)
 
     def replace_notes(self, name, report):
+        from .recall import recall_overview, RECALL_ORDER, RECALL_LABELS
         w = self.views[name]
         preview = name == 'Tek bakışta'
         self.clear_review_text(w)
         w.insert('end', NOTE_WARNINGS.get(report['mode'], NOTE_WARNINGS['extractive']) + '\n', 'report-note')
-        for section in REPORT_ORDER[:-1] if preview else REPORT_ORDER:
-            items = report['sections'].get(section, [])
+        sections=recall_overview(report['sections'],[row for row,_ in self.citations.values()]) if preview else report['sections']
+        if preview:
+            w.insert('end','Hatırlama kartları · tüm kayıttaki kaynaklı notlardan seçim\n','title')
+        if preview:
+            sections['_main_idea']=recall_overview({'topics':report.get('main_idea',[])},[row for row,_ in self.citations.values()],limit=3)['topics']
+        order=(('_main_idea',)+RECALL_ORDER if sections.get('_main_idea') else RECALL_ORDER) if preview else REPORT_ORDER
+        labels=dict(RECALL_LABELS,_main_idea='Ana fikir · seçili kaynaklardan yerel AI sentezi')
+        for section in order:
+            items = sections.get(section, [])
             if not items:
+                if preview:
+                    w.insert('end', RECALL_LABELS[section] + '\n', 'heading')
+                    w.insert('end','Kaynaklı not bulunamadı.\n','report-note')
                 continue
-            w.insert('end', LABELS[section] + '\n', 'heading')
-            for note in items[:5] if preview else items:
+            w.insert('end', (labels[section] if preview else LABELS[section]) + '\n', 'heading')
+            for note in items:
                 if report['mode'] != 'extractive':
                     w.insert('end', note['title'] + '\n', 'bullet')
                 w.insert('end', note['text'] + '\n', 'bullet')
@@ -1763,6 +1774,15 @@ class Studio:
         window = tk.Toplevel(self.root); window.title('Konuşmacı kimlikleri'); window.geometry('760x520'); window.transient(self.root)
         ttk.Label(window,text='Ses örneklerini dinle, isimleri kendin doğrula.',font=(self.family,15,'bold')).pack(anchor='w',padx=18,pady=12)
         ttk.Label(window,text='İsimler bu kayıtla sınırlıdır; sesler otomatik kimlik olarak tanınmaz.').pack(anchor='w',padx=18)
+        review=data.get('voice_review',{})
+        if isinstance(review,dict) and isinstance(review.get('pairs'),list):
+            pairs=[p for p in review['pairs'] if isinstance(p,dict) and p.get('first') in labels and p.get('second') in labels
+                   and isinstance(p.get('similarity'),(int,float)) and math.isfinite(p['similarity']) and -1<=p['similarity']<=1]
+            flagged=[p for p in pairs if p.get('review')]
+            lines=['Benzer sesler · kayıt içi karşılaştırma (olasılık değildir).']
+            for p in (flagged or pairs)[:3]:
+                lines.append(f"{p['first']} / {p['second']} · benzerlik {p['similarity']:.2f} · örnekleri karşılaştırın")
+            ttk.Label(window,text='\n'.join(lines),wraplength=690,justify='left').pack(anchor='w',padx=18,pady=6)
         frame = ttk.Frame(window); frame.pack(fill='both',expand=True,padx=18,pady=10)
         canvas = tk.Canvas(frame,highlightthickness=0); scroll=ttk.Scrollbar(frame,orient='vertical',command=canvas.yview); canvas.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); canvas.pack(side='left',fill='both',expand=True)
         inner = ttk.Frame(canvas); canvas.create_window((0,0),window=inner,anchor='nw'); inner.bind('<Configure>',lambda _:canvas.configure(scrollregion=canvas.bbox('all')))

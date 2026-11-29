@@ -12,7 +12,7 @@ from pathlib import Path
 from .archive import TRASH, archive_title
 from .source_identity import register as register_recording, resolve_source
 from .core import (Engine, SPEECH_FILTER, asr_options, auto_diarization_ready, cached, cached_with_status,
-                   digest, discover, ffmpeg_signature, group_words, key, load,
+                   digest, discover, ffmpeg_signature, group_words, group_segments, key, load,
                    model_signature, normalize, package, save, speaker_at, tracks)
 from .summary import Analyst, merge
 from .report import REVISION_DIRECTORY, render, transcript, stamp, ai_template_report, write_bundle, report_revision, recover_report
@@ -51,6 +51,8 @@ def parser():
     speaker_mode.add_argument('--auto-diarize', action='store_true', help='Model erişimi hazırsa anonim konuşmacı ayrımı yap')
     run.add_argument('--diar-model', default=open_speakers.MODEL)
     run.add_argument('--speakers', type=int); run.add_argument('--speaker-tracks', action='store_true'); run.add_argument('--offline', action='store_true')
+    score = sub.add_parser('speaker-score', help='İzinli etiketli referansa karşı konuşmacı hatasını ölç')
+    score.add_argument('reference', type=Path); score.add_argument('hypothesis', type=Path)
     notes = sub.add_parser('notes', help='Mevcut transcript JSON dosyasını özetle')
     notes.add_argument('transcript', type=Path)
     rename = sub.add_parser('rename-speakers', help='Konuşmacı adlarıyla raporu yeniden üret')
@@ -95,7 +97,7 @@ def report(a, directory, name, data, analyst):
     stage("Özet hazırlanıyor")
     notes, mode = analyst.summarize(rows)
     stage("Rapor yazılıyor")
-    write_bundle(directory, name, data, notes, mode, analyst.overview(notes), expected_revision=revision)
+    write_bundle(directory, name, data, notes, mode, analyst.overview(notes,rows,mode), expected_revision=revision)
     print(f'OK: {directory / "report.html"}')
     return rows, notes, mode
 
@@ -226,11 +228,13 @@ def run(a, analyst):
                 if turns is not None:
                     if not turns:
                         print('UYARI: Model konuşmacı aralığı bulamadı; konuşmacılar bilinmiyor.',file=sys.stderr)
-                    if turns and data['words'] and data.get('words_complete'):
-                        data['rows'] = group_words(data['words'], turns)
-                    else:
-                        data['rows'] = [dict(r, **attribution(r['start'], r['end'], turns)) for r in data['rows']]
+                    data['rows'] = group_segments(data, turns)
                     data['speaker_turns'] = turns
+                    if turns and a.quality=='precision' and a.diar_model==open_speakers.MODEL:
+                        try:
+                            data['voice_review']=open_speakers.voice_review(audio(),turns)
+                        except (OSError,ValueError,RuntimeError,ImportError,AttributeError,TypeError) as exc:
+                            print('SES BİLGİSİ: Ek ses benzerliği karşılaştırması yapılamadı; konuşmacı ayrımı korunuyor.',file=sys.stderr)
                     if not (directory/'samples'/'index.json').exists():
                         stage('Konuşmacı örnekleri hazırlanıyor')
                         samples(audio(), turns, directory)
@@ -365,6 +369,13 @@ def main(argv=None):
             return 0
         if a.command == 'doctor':
             return doctor(a)
+        if a.command == 'speaker-score':
+            from .speaker_score import score_turns
+            def read_turns(path):
+                data=load(path)
+                return data.get('speaker_turns') if isinstance(data,dict) else data
+            print(json.dumps(score_turns(read_turns(a.reference),read_turns(a.hypothesis)),ensure_ascii=False,indent=2))
+            return 0
         if a.command == 'export-clip':
             data = resolve_source(a.transcript.resolve().parent.parent,load(a.transcript))
             row = next((item for item in data['rows'] if item['id'] == a.segment), None)

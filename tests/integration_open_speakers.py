@@ -21,3 +21,11 @@ with tempfile.TemporaryDirectory() as d:
     exact=sp.turns(sp.build(home,num_speakers=4),pcm_input(pcm))
     assert len({t['speaker'] for t in exact})==4
     print('Known count mode: four anonymous speaker clusters.')
+
+    review=sp.voice_review(pcm,exact,home)
+    assert review['method']=='local-cosine-review-v1'
+    assert review['compared_speakers']>=2, review
+    assert review['pairs'], review
+    assert not review['calibrated']
+    assert all(-1<=p['similarity']<=1 for p in review['pairs'])
+    print(f"Real installed embedding comparison: {review['compared_speakers']} anonymous clusters; {len(review['pairs'])} review pairs.")

@@ -80,6 +80,18 @@ def build(home=None,num_speakers=None,threshold=.8):
     return model
 
 
+def voice_review(wav,turns,home=None):
+    """Use the already installed embedding model for optional review only."""
+    import sherpa_onnx as so
+    from .voice_review import review_recording
+    if not ready(home):
+        raise ValueError('Yerel ses karşılaştırma modeli hazır değil.')
+    config=so.SpeakerEmbeddingExtractorConfig(model=str(folder(home)/'embedding.onnx'),num_threads=1,provider='cpu')
+    if not config.validate():
+        raise ValueError('Ses karşılaştırma modeli yapılandırılamadı.')
+    return review_recording(wav,turns,so.SpeakerEmbeddingExtractor(config))
+
+
 def prepare(home=None):
     p=folder(home); p.mkdir(parents=True,exist_ok=True)
     (p/'ready').unlink(missing_ok=True)

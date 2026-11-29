@@ -11,6 +11,7 @@ import tempfile
 from .mindmap import evidence_map, MAP_CSS
 from .speaker_evidence import STATUS_LABELS
 from .memory_ledger import ledger_entries
+from .recall import recall_overview, RECALL_ORDER, RECALL_LABELS
 
 LABELS = dict(topics='Ana konular', projects='Projeler', decisions='Kararlar', actions='Yapılacaklar', risks='Riskler / sorunlar', questions='Açık sorular', details='Detaylı notlar')
 REPORT_ORDER = ('decisions', 'actions', 'topics', 'projects', 'risks', 'questions', 'details')
@@ -46,6 +47,8 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_pr
     if profile and view is None: raise ValueError('Geçersiz rapor şablonu.')
     html_order = view['order'] if view else REPORT_ORDER
     source = {r['id']:r for r in rows}
+    main_ideas=recall_overview({'topics':overview.get('_main_idea',[])},rows,limit=3)['topics']
+    overview=recall_overview(notes,rows)
     def item(n):
         refs = ', '.join(f"{i} · {stamp(source[i]['start'])}" for i in n['refs'] if i in source)
         suffix = ''
@@ -56,8 +59,11 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_pr
     ledger = ledger_entries(rows, notes)
     warning = NOTE_WARNINGS[mode]
     lines = [f'# {md(title)}', '', warning, '', '## Tek bakışta', '']
-    for f in REPORT_ORDER[:-1]:
-        lines.extend([f'### {LABELS[f]} ({len(notes[f])})', *[item(n) for n in overview[f]], *(['- Belirlenmedi.'] if not notes[f] else []), ''])
+    if main_ideas:
+        lines.extend(['### Ana fikir · seçili kaynaklardan yerel AI sentezi',*[item(n) for n in main_ideas],''])
+    lines.extend(['Kaynaklı hatırlama kartları; öncelik veya kesin karar iddiası değildir.',''])
+    for f in RECALL_ORDER:
+        lines.extend([f'### {RECALL_LABELS[f]} ({len(notes[f])})', *[item(n) for n in overview[f]], *(['- Belirlenmedi.'] if not notes[f] else []), ''])
     write(directory/'overview.md', '\n'.join(lines))
     full = [f'# {md(title)} — Tam ve detaylı özet', '', warning, '']
     for f in REPORT_ORDER:
@@ -66,7 +72,9 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_pr
     for entry in ledger:
         full.append(f"- {stamp(entry['start'])} · **{md(entry['kind'])}** · {md(entry['text'])} ({md(', '.join(entry['refs']))})")
     write(directory/'summary.md', '\n'.join(full))
-    save(directory/'notes.json', dict(mode=mode, sections=notes))
+    stored=dict(mode=mode,sections=notes)
+    if main_ideas: stored['main_idea']=main_ideas
+    save(directory/'notes.json',stored)
     # Standalone safe offline HTML, no scripts, network requests or remote fonts.
     esc = html.escape
     counts = Counter(r['speaker'] for r in rows)
@@ -97,17 +105,16 @@ def render(directory, title, rows, notes, mode, overview, *, profile=None, ai_pr
         ledger_cards.append(f'<article class="memory-entry"><time>{stamp(entry["start"])[:8]}</time><div><span class="meta">{esc(entry["kind"])}</span><h3>{esc(entry["title"])}</h3><p>{esc(entry["text"])}</p>{meta}<blockquote>{esc(entry["evidence"])}</blockquote><footer>{source_links(entry["refs"])}</footer></div></article>')
     ledger_html = '<section id="memory"><h2>Hafıza zaman çizelgesi</h2><p class="meta">Kaynak zamanı sıralı not adayları. Alıntıyı kontrol edin; doğrulanmış karar veya görev değildir.</p>' + (''.join(ledger_cards) or '<p class="empty">Kaynaklı not adayı yok.</p>') + '</section>'
     map_html = evidence_map(notes, LABELS, source, source_links)
-    focus = []
-    if view:
-        for category in view['focus']:
-            if overview[category]:
-                focus.append(overview[category][0])
-    else:
-        focus = overview['topics'][:3]
-    highlights = ''.join(
-        f'<li><strong>{esc(n["title"])}</strong><p>{esc(n["text"])}</p>{source_links(n["refs"])}</li>'
-        for n in focus)
-    overview_html = f'<section id="overview"><h2>Tek bakışta</h2><ul class="highlights">{highlights}</ul></section>' if highlights else ''
+    focus_order=view['focus'] if view else RECALL_ORDER
+    overview_cards=[]
+    for category in focus_order:
+        selected=overview[category][:3 if category=='topics' else 2]
+        items=''.join(f'<li><strong>{esc(n["title"])}</strong><p>{esc(n["text"])}</p>{source_links(n["refs"])}</li>' for n in selected)
+        overview_cards.append(f'<article><h3>{esc(RECALL_LABELS[category])}</h3><ul class="highlights">{items}</ul></article>' if items else f'<article><h3>{esc(RECALL_LABELS[category])}</h3><p class="empty">Kaynaklı not bulunamadı.</p></article>')
+    if main_ideas:
+        items=''.join(f'<li><strong>{esc(n["title"])}</strong><p>{esc(n["text"])}</p>{source_links(n["refs"])}</li>' for n in main_ideas)
+        overview_cards.insert(0,'<article><h3>Ana fikir · seçili kaynaklardan yerel AI sentezi</h3><ul class="highlights">'+items+'</ul></article>')
+    overview_html='<section id="overview"><h2>Hatırlama kartları · Tek bakışta</h2><p class="meta">Kaydın tamamındaki mevcut kaynaklı notlardan seçilmiştir; önem sıralaması veya kesin karar iddiası değildir.</p><div class="cards">'+''.join(overview_cards)+'</div></section>'
     sections = []
     for f in html_order:
         cards = []
@@ -171,6 +178,7 @@ def template_report(directory, title, profile):
     target = directory/f'report-{profile}-{ident}.html'
     if target.exists(): return target
     overview = {name:notes[name][:5] for name in REPORT_ORDER}
+    overview['_main_idea']=stored.get('main_idea',[])
     with tempfile.TemporaryDirectory(prefix='.template-',dir=directory) as tmp:
         from pathlib import Path
         work=Path(tmp)
