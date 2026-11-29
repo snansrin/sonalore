@@ -27,7 +27,7 @@ from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
 from . import open_speakers
-from .speaker_evidence import STATUS_LABELS
+from .speaker_evidence import STATUS_LABELS, overlap_windows
 from .media_clock import track_index, audio_selector, probe_media
 from .source_identity import relink as relink_recording, resolve_source
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
@@ -987,7 +987,21 @@ class Studio:
         panel=ttk.Frame(window,padding=18); panel.pack(fill='both',expand=True)
         ttk.Label(panel,text='İki sesi ayır',font=(self.family,18,'bold')).pack(anchor='w')
         ttk.Label(panel,text='İki kişinin üst üste konuştuğu 1–12 saniyelik bölümü seç. İki anonim ses dosyası üretilir; kimlik veya kusursuz ayrım garantisi yoktur.',wraplength=430).pack(anchor='w',pady=(5,10))
+        windows=overlap_windows(data.get('speaker_turns') or [], data.get('duration') or 0)
         start=tk.StringVar(master=window,value='0'); end=tk.StringVar(master=window,value='8')
+        if windows:
+            ttk.Label(panel,text='Tespit edilen üst üste konuşmalar').pack(anchor='w')
+            choices=ttk.Combobox(panel,state='readonly',values=[f'{stamp(x["start"])[:8]}–{stamp(x["end"])[:8]} · {len(x["speakers"])} etiket' for x in windows])
+            choices.pack(fill='x',pady=(0,8))
+            def choose_overlap(event=None):
+                index=choices.current()
+                if index<0: return
+                selected=windows[index]
+                start.set(str(selected['start'])); end.set(str(selected['end']))
+            choices.bind('<<ComboboxSelected>>',choose_overlap)
+            choices.current(0); choose_overlap()
+        else:
+            ttk.Label(panel,text='Otomatik örtüşme aralığı bulunamadı. İstersen elle bir zaman aralığı seç.',wraplength=430).pack(anchor='w',pady=(0,8))
         for label,var in [('Başlangıç (saniye)',start),('Bitiş (saniye)',end)]:
             ttk.Label(panel,text=label).pack(anchor='w'); ttk.Entry(panel,textvariable=var).pack(fill='x',pady=(0,7))
         def begin():
