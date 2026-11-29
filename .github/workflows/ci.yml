@@ -142,6 +142,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Publish immutable release candidate after installer tests
+        id: publish
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -161,6 +162,10 @@ jobs:
           if gh release view "$TAG" --json isDraft --jq '.isDraft' > existing.txt; then
             if [[ "$(cat existing.txt)" == "false" ]]; then
               echo "Release $TAG already published; not replacing assets."
+              # Retry public link verification only for this exact release commit.
+              if [[ "$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish)" == "$GITHUB_SHA" ]]; then
+                echo "activate=true" >> "$GITHUB_OUTPUT"
+              fi
               exit 0
             fi
             echo "A draft for $TAG already exists; inspect it before publishing."
@@ -188,7 +193,9 @@ jobs:
           check_main
           gh release edit "$TAG" --draft=false
           gh release view "$TAG" --json url,isDraft,isPrerelease,assets
+          echo "activate=true" >> "$GITHUB_OUTPUT"
       - name: Verify public downloads and enable README links
+        if: steps.publish.outputs.activate == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

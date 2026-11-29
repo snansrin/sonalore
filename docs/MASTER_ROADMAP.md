@@ -115,3 +115,5 @@ Kullanıcı bildirimi: sıfır süreli Whisper kelimesinde konuşmacı örtüşm
 ### REL-04 — 0.3.11 otomatik güncelleme adayı
 
 Paketli başlatıcı aynı kurulum kilidi altında resmi Release listesini kontrol eder. Yalnız daha yeni, yayınlanmış ve manifest SHA-256 değeri doğrulanmış wheel; bağımlılık metadatası aynı ise mevcut tek runtime içinde uygulanır. Küçük mevcut wheel ve atomik işlem günlüğü ile başarısız/yarıda kalan güncellemede geri alma yapılır. Çevrimdışı ayara uyulur. Yeni sürüm yükleme sağlık kontrolü ve pip check içerir. İmzalı dağıtım, bağımlılık değişikliklerinde otomatik geri alma ve fiziksel cihaz kabulü açık. İlk geçiş için 0.3.11 ZIP gerekir.
+
+Yayın iş akışı: sürüm numarası değişmeden main ilerlediğinde mevcut değişmez paketi koru; yalnız aynı yayın commit'i ise herkese açık bağlantı doğrulamasını tekrar çalıştır. Yeni sürüm doğrulama kapısı korunur.
