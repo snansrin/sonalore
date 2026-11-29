@@ -12,6 +12,11 @@ import re
 import subprocess
 import sys
 import tempfile
+import shutil
+from email import message_from_bytes
+from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from zipfile import ZipFile
 from contextlib import contextmanager
 
 BUNDLE = Path(__file__).resolve().parent
@@ -85,6 +90,241 @@ def run(args):
     subprocess.run(command, check=True)
 
 
+REPO = 'snansrin/sonalore'
+MAX_WHEEL = 16 * 1024**2
+WHEEL_PATTERN = r'sonalore-(\d+\.\d+\.\d+)-py3-none-any\.whl'
+
+
+def version_tuple(value):
+    if not isinstance(value,str) or not re.fullmatch(r'\d{1,5}\.\d{1,5}\.\d{1,5}',value):
+        raise ValueError('Güncelleme sürümü geçersiz.')
+    return tuple(map(int,value.split('.')))
+
+
+def wheel_version(name):
+    match = re.fullmatch(WHEEL_PATTERN, name) if isinstance(name,str) else None
+    if not match:
+        raise ValueError('Güncelleme paket adı geçersiz.')
+    version_tuple(match[1])
+    return match[1]
+
+
+def read_json(path):
+    value = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(value,dict):
+        raise ValueError('Güncelleme kaydı geçersiz.')
+    return value
+
+
+def update_directory(root):
+    path = root/'update-wheels'
+    path.mkdir(exist_ok=True)
+    if path.is_symlink() or path.resolve().parent != root.resolve():
+        raise ValueError('Güncelleme klasörü bağlantı olamaz.')
+    return path
+
+
+def checked_cached_wheel(root, marker):
+    name = marker.get('wheel')
+    wheel_version(name)
+    path = update_directory(root)/name
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_WHEEL:
+        raise ValueError('Önceki doğrulanmış paket bulunamadı.')
+    if hashlib.sha256(path.read_bytes()).hexdigest() != marker.get('sha256'):
+        raise ValueError('Önceki paket doğrulanamadı.')
+    return path
+
+
+def cache_wheel(root, wheel, signature):
+    wheel_version(wheel.name)
+    folder = update_directory(root)
+    if wheel.stat().st_size > MAX_WHEEL:
+        raise ValueError('Güncelleme paketi çok büyük.')
+    destination = folder/wheel.name
+    if destination.is_symlink():
+        raise ValueError('Güncelleme paketi bağlantı olamaz.')
+    payload = wheel.read_bytes()
+    if hashlib.sha256(payload).hexdigest() != signature:
+        raise ValueError('Güncelleme paketi değişti.')
+    with tempfile.NamedTemporaryFile(dir=folder,delete=False) as tmp:
+        name = Path(tmp.name)
+        try:
+            tmp.write(payload)
+            tmp.close()
+            name.replace(destination)
+        finally:
+            name.unlink(missing_ok=True)
+    return destination
+
+
+def trim_wheels(root, keep):
+    for path in update_directory(root).iterdir():
+        if re.fullmatch(WHEEL_PATTERN,path.name) and path.name not in keep and not path.is_symlink():
+            try: path.unlink()
+            except OSError: pass
+
+
+def public_bytes(url, limit, timeout=5):
+    request = Request(url,headers={'User-Agent':'SonaLore-Updater','Accept':'application/json' if 'api.github.com' in url else 'application/octet-stream'})
+    with urlopen(request,timeout=timeout) as response:
+        target = urlsplit(response.geturl())
+        if target.scheme != 'https' or target.hostname not in (
+                'api.github.com','github.com','release-assets.githubusercontent.com',
+                'objects.githubusercontent.com','github-releases.githubusercontent.com'):
+            raise ValueError('Güncelleme bağlantısı güvenli değil.')
+        if response.status != 200:
+            raise ValueError('Güncelleme sunucusu yanıt vermedi.')
+        payload = response.read(limit+1)
+    if len(payload)>limit:
+        raise ValueError('Güncelleme boyutu sınırı aşıldı.')
+    return payload
+
+
+def release_candidate(current):
+    releases = json.loads(public_bytes(f'https://api.github.com/repos/{REPO}/releases?per_page=20', 2*1024**2))
+    if not isinstance(releases,list):
+        raise ValueError('Sürüm listesi geçersiz.')
+    choices = []
+    for release in releases:
+        if not isinstance(release,dict) or release.get('draft') is not False:
+            continue
+        tag = release.get('tag_name')
+        if not isinstance(tag,str) or not tag.startswith('v'):
+            continue
+        try: v = version_tuple(tag[1:])
+        except ValueError: continue
+        if v > version_tuple(current):
+            choices.append((v,tag,release))
+    if not choices:
+        return None
+    _,tag,release = max(choices,key=lambda item:item[0])
+    version = tag[1:]
+    name = f'sonalore-{version}-py3-none-any.whl'
+    base = f'https://github.com/{REPO}/releases/download/{tag}/'
+    assets = {a.get('name'):a for a in release.get('assets',[]) if isinstance(a,dict) and a.get('state')=='uploaded'}
+    def get_asset(filename,limit):
+        asset = assets.get(filename,{})
+        size = asset.get('size')
+        if type(size) is not int or not 0<size<=limit or asset.get('browser_download_url')!=base+filename:
+            raise ValueError('Yayın varlığı geçersiz.')
+        payload=public_bytes(base+filename,limit)
+        if len(payload)!=size:
+            raise ValueError('Yayın varlığı eksik.')
+        return payload
+    manifest=json.loads(get_asset('release-manifest.json',65536))
+    commit=manifest.get('commit')
+    if (manifest.get('schema_version')!=1 or manifest.get('project')!='sonalore' or
+            manifest.get('version')!=version or manifest.get('tag')!=tag or
+            not isinstance(commit,str) or not re.fullmatch(r'[0-9a-f]{40}',commit) or
+            commit!=release.get('target_commitish')):
+        raise ValueError('Yayın manifesti eşleşmiyor.')
+    entries=manifest.get('artifacts')
+    if not isinstance(entries,list) or len(entries)!=1 or not isinstance(entries[0],dict):
+        raise ValueError('Yayın paketi listesi geçersiz.')
+    entry=entries[0]
+    if entry.get('filename')!=name or not isinstance(entry.get('sha256'),str) or not re.fullmatch(r'[0-9a-f]{64}',entry['sha256']):
+        raise ValueError('Yayın paketi doğrulanamadı.')
+    payload=get_asset(name,MAX_WHEEL)
+    if len(payload)!=entry.get('bytes') or hashlib.sha256(payload).hexdigest()!=entry['sha256']:
+        raise ValueError('Yayın paketi SHA-256 doğrulaması başarısız.')
+    return name,payload,entry['sha256']
+
+
+def dependency_signature(wheel):
+    with ZipFile(wheel) as archive:
+        name=wheel.name.split('-py3-none-any.whl')[0]+'.dist-info/METADATA'
+        metadata=message_from_bytes(archive.read(name))
+    if metadata['Name']!='sonalore' or metadata['Version']!=wheel_version(wheel.name):
+        raise ValueError('Wheel üst verisi geçersiz.')
+    return metadata['Requires-Python'],sorted(metadata.get_all('Requires-Dist',[]))
+
+
+def installed_health(python, version):
+    # Fresh isolated interpreter: check actual installed version, imports and resources.
+    code = ("import sys; from importlib.metadata import version; "
+            "from importlib.resources import files; import sonalore, sonalore.desktop, faster_whisper; "
+            "assert version('sonalore') == sonalore.__version__ == sys.argv[1]; "
+            "assert files('sonalore').joinpath('logo.png').is_file()")
+    run([python,'-I','-c',code,version])
+
+
+def install_app_only(python, wheel):
+    run([python,'-m','pip','--disable-pip-version-check','install','--no-cache-dir','--no-deps','--force-reinstall',wheel])
+    run([python,'-m','pip','check'])
+    installed_health(python,wheel_version(wheel.name))
+
+
+def recover_update(root, python):
+    journal=root/'update-pending.json'
+    if not journal.exists():
+        return False
+    previous=read_json(journal)
+    old=checked_cached_wheel(root,previous)
+    install_app_only(python,old)
+    write(root/'installed.json',json.dumps(previous))
+    journal.unlink()
+    trim_wheels(root,{old.name})
+    return True
+
+
+def automatic_updates_enabled(root):
+    if os.environ.get('SONALORE_AUTO_UPDATE')=='0' or os.environ.get('HF_HUB_OFFLINE')=='1':
+        return False
+    data = (Path(os.environ.get('LOCALAPPDATA') or Path.home()/'AppData'/'Local')/'SonaLoreData'
+            if os.name=='nt' else Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local'/'share')/'sonalore')
+    for name in ('workspace.json','workspace.previous.json'):
+        try:
+            settings=read_json(data/name).get('settings',{})
+            if isinstance(settings,dict) and settings.get('offline') is True:
+                return False
+            break
+        except (OSError,ValueError):
+            continue
+    return True
+
+
+def auto_update(root, python):
+    """Called with install lock held, before Studio starts. Never fetch Git main."""
+    recovered=recover_update(root,python)
+    if recovered or not automatic_updates_enabled(root):
+        return
+    marker_path=root/'installed.json'
+    previous=read_json(marker_path)
+    old=checked_cached_wheel(root,previous)
+    candidate=release_candidate(wheel_version(old.name))
+    if candidate is None:
+        return
+    name,payload,digest=candidate
+    with tempfile.TemporaryDirectory(dir=update_directory(root)) as temp:
+        wheel=Path(temp)/name
+        wheel.write_bytes(payload)
+        if dependency_signature(wheel)!=dependency_signature(old):
+            raise ValueError('Yeni sürüm bağımlılık değiştiriyor; resmi ZIP kurulumu gerekli.')
+        new=cache_wheel(root,wheel,digest)
+    journal=root/'update-pending.json'
+    write(journal,json.dumps(previous))
+    try:
+        install_app_only(python,new)
+        write(marker_path,json.dumps({'wheel':name,'sha256':digest}))
+        journal.unlink()
+    except (OSError,ValueError,subprocess.SubprocessError):
+        # If rollback itself fails, leave journal and refuse to launch mixed code.
+        recover_update(root,python)
+        raise
+    trim_wheels(root,{new.name})
+
+
+def check_for_update(root,python):
+    try:
+        auto_update(root,python)
+    except Exception as exc:
+        if (root/'update-pending.json').exists():
+            raise ValueError('Güncelleme geri alınamadı. Resmi kurulum paketini yeniden çalıştırın.') from exc
+        # Network failure or incompatible release must not stop offline work.
+        try: write(root/'update-status.txt','Güncelleme atlandı: '+str(exc))
+        except OSError: pass
+
+
 def create_launcher(root, python):
     # Installed launcher retains the lock for the Studio session. Direct CLI calls
     # remain developer operations and should not be run during an upgrade.
@@ -146,6 +386,9 @@ def install(bundle, root):
         if not python.is_file():
             run([sys.executable, '-m', 'venv', runtime])
             previous = {}
+        if (root/'update-pending.json').exists():
+            recover_update(root,python)
+            previous=read_json(marker)
         if previous.get('sha256') != signature:
             marker.unlink(missing_ok=True)
             run([python, '-m', 'pip', '--disable-pip-version-check', 'install', '--no-cache-dir', str(wheel)+'[asr]'])
@@ -153,6 +396,12 @@ def install(bundle, root):
             run([python, '-m', 'pip', 'check'])
             run([python, '-m', 'sonalore', '--help'])
             write(marker, json.dumps({'sha256': signature, 'wheel': wheel.name}))
+        # Keep one small verified wheel, not a second Python environment.
+        try:
+            checked_cached_wheel(root,{'wheel':wheel.name,'sha256':signature})
+        except (OSError,ValueError):
+            cache_wheel(root,wheel,signature)
+        trim_wheels(root,{wheel.name})
         return create_launcher(root, python), python
 
 
@@ -191,12 +440,10 @@ def main(argv=None):
             with exclusive(BUNDLE):
                 if not (BUNDLE/'installed.json').is_file():
                     raise ValueError('Kurulum tamamlanmamış. Kurulum paketini yeniden çalıştırın.')
-                if os.name == 'nt':
-                    python = Path(sys.executable).with_name('python.exe')
-                    return subprocess.call([str(python), '-m', 'sonalore', 'desktop'],
-                                           cwd=BUNDLE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-                from sonalore.desktop import main as desktop
-                return desktop()
+                python = Path(sys.executable).with_name('python.exe') if os.name=='nt' else Path(sys.executable)
+                check_for_update(BUNDLE,python)
+                return subprocess.call([str(python), '-I', '-m', 'sonalore', 'desktop'],
+                                       cwd=BUNDLE, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             if os.name == 'nt':
                 import ctypes

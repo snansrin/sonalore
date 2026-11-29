@@ -11,13 +11,14 @@
   <a href="https://github.com/snansrin/sonalore/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/snansrin/sonalore/actions/workflows/ci.yml/badge.svg?branch=main"></a>
 </p>
 
-<!-- release-downloads:v0.3.10 -->
+<!-- release-downloads:v0.3.11 -->
 <p align="center">
   <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.10/SonaLore-0.3.10-windows.zip"><img src="docs/assets/download-windows.svg" width="340" alt="Windows indir"></a>
   <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.10/SonaLore-0.3.10-linux.zip"><img src="docs/assets/download-linux.svg" width="340" alt="Linux indir"></a>
 </p>
 
-<p align="center"><strong>v0.3.10 · Windows ve Linux ön sürümü</strong></p>
+<p align="center"><strong>v0.3.10 · Önceki doğrulanmış paket</strong></p>
+<p align="center">v0.3.11 otomatik güncelleme adayı doğrulanıyor.</p>
 <p align="center"><a href="https://github.com/snansrin/sonalore/releases/tag/v0.3.10">Sürüm ve SHA-256 doğrulama dosyaları</a> · <a href="SUPPORT.md">Destek ve sorun giderme</a></p>
 <!-- /release-downloads -->
 
@@ -39,7 +40,7 @@ Linux ZIP dosyasını açın, desteklenen Python/Tk/venv ve FFmpeg paketlerini d
 
 **Ön koşullar:** Python 3.10–3.12 (3.12 önerilir), Tk ve FFmpeg/FFprobe/FFplay. Windows'ta Python'u [python.org](https://www.python.org/downloads/windows/) üzerinden kurun. Linux'ta dağıtımınızın paket yöneticisini kullanın; örneğin Debian/Ubuntu'da `sudo apt install python3-venv python3-tk ffmpeg` (desteklenen Python sürümü gereklidir). Linux mikrofon erişimi ses sunucusu ve FFmpeg yapılandırmasına bağlıdır.
 
-Paketli kurulum Git gerektirmez. Aynı kullanıcı için tek çalışma ortamını kullanır. Kurulum tamamlandıktan sonra indirilen ZIP ve çıkarılan geçici kurulum klasörü silinebilir. Uygulama Windows'ta masaüstü kısayolundan, Linux'ta kurulum sonunda gösterilen `SonaLore.sh` başlatıcısından açılır. Yeni paket aynı çalışma ortamına yüklenir; eski raporlar ve model dosyaları korunur. Paketli kurulum kendiliğinden Git güncellemesi yapmaz. İmzalı yükleyici ve otomatik geri alma henüz yoktur.
+Paketli kurulum Git gerektirmez. Aynı kullanıcı için tek çalışma ortamını kullanır. Kurulum tamamlandıktan sonra indirilen ZIP ve çıkarılan geçici kurulum klasörü silinebilir. Uygulama Windows'ta masaüstü kısayolundan, Linux'ta kurulum sonunda gösterilen `SonaLore.sh` başlatıcısından açılır. Yeni paket aynı çalışma ortamına yüklenir; eski raporlar ve model dosyaları korunur. 0.3.11 ile paketli başlatıcı açılışta resmi GitHub Releases sürümlerini kontrol eder; daha yeni ve bağımlılıkları aynı wheel paketini SHA-256 doğrulaması sonrası mevcut ortamda günceller. Çevrimdışı modda veya SONALORE_AUTO_UPDATE=0 ile ağ kontrolü yapılmaz. Başarısız otomatik kurulum önceki doğrulanmış wheel ile geri alınır; bağımlılık değişikliğinde resmi ZIP gerekir. 0.3.10 ve önceki başlatıcılar için bir defalık yeni ZIP kurulumu gerekir. İmzalı yükleyici henüz yoktur.
 
 ## Çalışma alanı
 
