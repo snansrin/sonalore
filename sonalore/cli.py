@@ -72,6 +72,10 @@ def parser():
     doctor = sub.add_parser('doctor', help='Kurulum ve yerel bağımlılıkları kontrol et')
     doctor.add_argument('--diarize', action='store_true')
     doctor.add_argument('--llm', help='Ollama modelinin hazır olduğunu kontrol et')
+    storage = sub.add_parser('storage', help='Yerel disk ve model kullanımını göster; önbellek temizliği önizlemesi')
+    storage.add_argument('--clean-cache', action='store_true')
+    storage.add_argument('--clear-memory-index', action='store_true')
+    storage.add_argument('--yes', action='store_true', help='Seçilen yeniden üretilebilir verileri silmeyi onayla')
     search = sub.add_parser('search', help='Transkriptlerde yerel kelime araması')
     search.add_argument('query'); search.add_argument('--out', type=Path, default=data_home() / 'reports'); search.add_argument('--limit', type=int, default=20)
     return p
@@ -344,6 +348,18 @@ def main(argv=None):
             local_model_name(a.llm)
         if a.command in ('run', 'notes', 'rename-speakers', 'edit-transcript', 'ask-recording', 'template-ai') and (a.out == data_home() / 'reports' or a.cache == data_home() / 'cache'):
             private_home()
+        if a.command == 'storage':
+            from .storage import inventory, prune_cache, clear_memory_index
+            home = data_home()
+            result = {}
+            if a.clean_cache:
+                result['cache_cleanup'] = prune_cache(home, limit=0, dry_run=not a.yes)
+            if a.clear_memory_index:
+                result['memory_index_bytes'] = clear_memory_index(home, dry_run=not a.yes)
+                result['dry_run'] = not a.yes
+            result['storage'] = inventory(home)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
         if a.command == 'doctor':
             return doctor(a)
         if a.command == 'export-clip':
