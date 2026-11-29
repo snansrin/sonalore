@@ -38,3 +38,7 @@ Kapasite CI ölçümü Linux 3.12 testinde iki saatlik sparse PCM ve 10.000 sent
 ## 0.3.20 kullanıcı arayüzü
 
 Yedekleme/doğrulama/ayrı klasöre çıkarma modal pencere; işlem sırasında başka Studio işlemi başlatılmaz. Şifresiz ZIP olduğu ve dış medya kapsamı açıkça belirtilir. Konuşmacı DER referansı kalite penceresinden seçilebilir. Toplu analiz de ana fikir sentezini kullanır. Gerçek Türkçe doğruluk veri seti ve insan denetimi hâlâ kabul şartıdır.
+
+## Türkçe gerçek konuşma karşılaştırması
+
+Ayrı CI kalite işi Google FLEURS tr_tr/test, CC BY 4.0 (https://huggingface.co/datasets/google/fleurs), sabit 70bb2e84b976b7e960aa89f1c648e09c59f894dd sürümü. 24 farklı cümle dosya adı SHA-256 sırası ile deterministik seçilir. Aynı küçük Whisper CPU int8 modeli, standart ve hassas profil; toplam kelime/karakter hatası, süre ve model dosya hashleri. Kullanıcı verisi, ham ses veya transkript artefaktı yok; model/dataset yalnız ayrı CI'da indirilir. Bu küçük okunmuş konuşma örneği toplantı diarization veya örtüşen konuşma testi değildir; eğitim seti çakışması bilinmiyor. Sonuç alınana dek WER iyileşmesi iddia edilmez.
