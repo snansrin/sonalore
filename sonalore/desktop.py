@@ -27,6 +27,7 @@ from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
 from . import open_speakers
+from .speaker_evidence import STATUS_LABELS
 from .media_clock import track_index, audio_selector, probe_media
 from .source_identity import relink as relink_recording, resolve_source
 from .help_guide import LANGUAGES, QUALITIES, GUIDE
@@ -1378,7 +1379,9 @@ class Studio:
             w.tag_configure(tag,foreground=palette[colors[label]],font=(self.family,11,'bold'))
             w.insert('end',f'{stamp(r["start"])[:8]}  {label}\n',(tag, f'source:{ident}'))
             if r.get('edited'): w.insert('end','[Düzeltilmiş] ')
-            elif isinstance(r.get('confidence'),(int,float)) and r['confidence']<.65: w.insert('end','[Dinleyerek kontrol edin] ')
+            if r.get('speaker_status') in STATUS_LABELS:
+                w.insert('end', '[' + STATUS_LABELS[r['speaker_status']] + '] ')
+            if isinstance(r.get('confidence'),(int,float)) and r['confidence']<.65: w.insert('end','[Dinleyerek kontrol edin] ')
             w.insert('end',r['text']+'\n\n')
         w.configure(state='disabled')
 
