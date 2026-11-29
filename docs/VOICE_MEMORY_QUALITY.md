@@ -62,3 +62,7 @@ CI 46317705743: dört karışımda SepFormer SI-SDRi sırasıyla -5.437, +1.798,
 ### Gerçek diyalog doğrulama ve izolasyon adayları
 
 Real-TurnTurk (Apache-2.0, Bayrak et al., 2026, arXiv:2608.22071; https://huggingface.co/datasets/tugrulbayrak/Real-TurnTurk), sabit cfe5a85098654fffe01d5a18f58ffa15bd29913a. rec01 ve rec05 kalibrasyon; rec04 ve rec06 doğrulama, konuşmacı kimliği grupları kesişmez. Her diyalog ilk 120 saniye, ayrı kanallar aynı kazanç ile toplanır. Yayımlanmış ayrı-kanal Silero VAD aktivite etiketlerine karşı DER (insan sınır etiketi değildir). Her diyalogdan ayrı, örtüşmeli 8 saniyelik pencereler; ham SepFormer ile referans gerektirmeyen eşit artık dağıtımı ve güç ağırlıklı mixture consistency adayları karşılaştırılır. Yalnız kalibrasyon grubuyla aday seçilir, doğrulama grubunda raporlanır. Yüz verisi veya transkript indirilmez; sadece sayısal metrikler artefakt olur. Hiçbir varsayılan eşik veya model henüz değiştirilmez. Sonuçlar bekleniyor.
+
+## 0.3.22 adayı — insan kaynak denetimi
+
+Her rapor notu (ana fikir dahil) ilgili kaynak satırlarıyla birlikte kullanıcı tarafından destekleniyor/çelişiyor/belirsiz olarak işaretlenebilir; karar/görev hatası ayrıca işaretlenir. Eksik kaynaklar saklanmaz, uyarılır. Notlar/ses değiştirilmez; revizyon özetiyle bağlı ayrı yerel JSON yalnız iddia hash'i ve insan kararı saklar. Rapor değişirse eski denetim korunur, yeni revizyon sıfır değerlendirmeyle başlar. 100 bağımsız insan incelemesi hâlâ yapılmamıştır; UI ve sentetik testler bu kabul yerine geçmez.
