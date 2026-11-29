@@ -228,6 +228,34 @@ def prepare_llm(model):
     stage('Yerel dil modeli hazır: ' + model, 100)
 
 
+def prepare_embedding():
+    from .semantic_memory import MODEL, unit
+    if not model_ready(MODEL):
+        exe = ensure_ollama()
+        if not model_ready(MODEL):
+            require_space(os.environ.get('OLLAMA_MODELS') or Path.home() / '.ollama' / 'models', 1.7)
+            stage('Yerel hafıza modeli indiriliyor: ' + MODEL)
+            subprocess.run([exe, 'pull', MODEL], check=True, timeout=7200, env=env())
+    if not model_ready(MODEL):
+        raise RuntimeError('Yerel hafıza modeli doğrulanamadı.')
+    result = api('/api/embed', {'model': MODEL, 'input': ['Türkçe hafıza testi']}, timeout=180)
+    vectors = result.get('embeddings')
+    if not isinstance(vectors, list) or len(vectors) != 1:
+        raise RuntimeError('Yerel hafıza modeli geçersiz çıktı üretti.')
+    unit(vectors[0])
+    stage('Yerel hafıza modeli hazır')
+
+
+def prepare_speakers():
+    from . import open_speakers
+    if not open_speakers.ready():
+        stage('Yerel konuşmacı motoru hazırlanıyor')
+        open_speakers.prepare()
+    if not open_speakers.ready():
+        raise RuntimeError('Yerel konuşmacı modeli doğrulanamadı.')
+    stage('Yerel konuşmacı motoru hazır')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--whisper', default='auto')
@@ -244,6 +272,9 @@ def main(argv=None):
         ensure_ffmpeg()
         prepare_whisper(args.whisper)
         prepare_llm(args.llm)
+        prepare_embedding()
+        prepare_speakers()
+        stage('Ses, konuşmacı, yapay zekâ ve hafıza modelleri hazır', 100)
         return 0
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         print('Model hazırlığı başarısız: ' + str(exc), file=sys.stderr, flush=True)
