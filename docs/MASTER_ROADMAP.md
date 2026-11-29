@@ -139,3 +139,7 @@ Seçilen yerel kanıtların yalnız ilk bütçe grubu yerine tüm grupları ince
 İlerleme, tamamlanan kaynak satırları / toplam kaynak satırı olarak raporlanır; yeniden denemeler sayacı artırmaz, alıntı olarak korunan satırlar tamamlanan işlem sayısına dahil edilir. %100 işlem kapsamıdır, AI kalite ölçümü değildir. İptal, her tamamlanan model çağrısından sonra kontrol edilir; başarılı önbellek saklanır, yarım rapor yayımlanmaz. Devam eden bloklayan HTTP isteğinin anında iptali henüz sağlanmaz. Yeni model ve bağımlılık eklenmedi.
 
 Kayda sor işinde de iptal düğmesi etkin. İptal işareti oluşturulduktan sonra sırada kalan ilerleme olayları iptal durumunu değiştirmez; normal iptal çıkışında geçici soru/yanıt dosyaları temizlenir. Gerçek çocuk süreçle GUI regresyonu eklendi.
+
+### 0.3.17 adayı — model yanıtı beklerken iptal
+
+Yerel AI chat yanıtı, iptal işareti olan CLI işleminde yalnız ağ okuyan daemon işçisiyle beklenir. Ana işçi 100 ms aralıkla iptali kontrol eder; iptalde yanıtı işleme/önbelleğe yazma/yayımlama yapılmaz. CLI çıkışında soket kapanır; ortak Ollama sunucusu zorla durdurulmaz. Model sunucusunun kendi üretimini anında durdurduğu garanti edilmez. Model hazırlığı ve ASR iptali bu değişiklik kapsamında değildir. Bloklanmış yanıtı taklit eden regresyon ve hata iletimi testi eklendi.

@@ -4,7 +4,7 @@ import re
 from contextlib import contextmanager
 from urllib.request import Request, build_opener, ProxyHandler
 from .core import cached
-from .progress import stage
+from .progress import stage, wait_for_response
 from .privacy import local_model_digest, local_model_name, check_model_info
 from .report_profiles import PROFILE_INSTRUCTIONS
 from .quality import tokens
@@ -187,8 +187,10 @@ class Analyst:
         def request():
             body = dict(model=a.llm, stream=False, format=notes_schema(), messages=[dict(role='system', content=SYSTEM), dict(role='user', content=f'Language: {a.report_language}. {instruction}\nDATA JSON:\n'+json.dumps(data, ensure_ascii=False))], options=dict(temperature=0, num_ctx=a.context, num_predict=a.predict))
             req = Request('http://127.0.0.1:11434/api/chat', json.dumps(body).encode(), {'Content-Type':'application/json'})
-            with opener.open(req, timeout=600) as response:
-                result = json.load(response)
+            def read_response():
+                with opener.open(req, timeout=600) as response:
+                    return json.load(response)
+            result = wait_for_response(read_response)
             self.calls += 1
             self.input_tokens += result.get('prompt_eval_count', 0)
             self.output_tokens += result.get('eval_count', 0)
