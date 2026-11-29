@@ -37,6 +37,20 @@ class WorkspaceIndexTests(unittest.TestCase):
             self.assertTrue(hits['hits'])
             self.assertTrue(all(x['ident']=='S1' for x in hits['hits']))
 
+    def test_task_status_filter_is_applied_before_limit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home=Path(temp)
+            directory,note=self.fixture(home,'one')
+            self.fixture(home,'two')
+            set_task(directory,note,'Tamamlandı')
+            result=snapshot(home,'tasks',limit=1,task_status='Tamamlandı')
+            self.assertEqual(result['total'],1)
+            self.assertEqual(result['hits'][0]['status'],'Tamamlandı')
+            self.assertEqual(result['counts']['tasks'],2)
+            self.assertEqual(snapshot(home,'tasks',task_status='Devam ediyor')['total'],0)
+            with self.assertRaises(ValueError):
+                snapshot(home,'memory',task_status='Açık')
+
     def test_missing_notes_does_not_hide_recording(self):
         with tempfile.TemporaryDirectory() as temp:
             home=Path(temp); directory,_=self.fixture(home,'one')

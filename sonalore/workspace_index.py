@@ -11,9 +11,11 @@ from .review import task_id, task_states
 VIEWS = ('home', 'records', 'memory', 'graph', 'tasks', 'people', 'projects')
 
 
-def snapshot(home, view='home', query='', limit=120, cancel=None):
+def snapshot(home, view='home', query='', limit=120, cancel=None, task_status=None):
     if view not in VIEWS:
         raise ValueError('Bilinmeyen çalışma alanı.')
+    if task_status is not None and (view != 'tasks' or task_status not in ('Açık','Devam ediyor','Tamamlandı')):
+        raise ValueError('Geçersiz görev filtresi.')
     limit = min(200, max(1, int(limit)))
     q = terms(query[:400])
     counts = Counter()
@@ -85,6 +87,7 @@ def snapshot(home, view='home', query='', limit=120, cancel=None):
                         candidates.append(hit(row,'Transkript',row.get('text','')))
             for candidate in candidates:
                 if not candidate: continue
+                if task_status is not None and candidate.get('status') != task_status: continue
                 words = terms(' '.join(str(candidate.get(k) or '') for k in ('title','kind','text','speaker','owner','due','evidence')))
                 # Match Turkish possessive forms such as bütçe / bütçesi in source text.
                 matched = sum(word in words or (

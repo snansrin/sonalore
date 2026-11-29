@@ -79,22 +79,36 @@ class Workspace:
         ttk.Button(search_controls,text='Temizle',command=self.clear_search).pack(side='left')
         self.semantic_button=ttk.Button(search_controls,text='Anlamsal arama',command=self.open_semantic)
         self.semantic_button.pack(side='left',padx=(5,0))
+        self.task_filter=tk.StringVar(master=self.root,value='Tümü')
+        self.task_filter_control=ttk.Combobox(search_controls,textvariable=self.task_filter,
+                                               values=('Tümü','Açık','Devam ediyor','Tamamlandı'),
+                                               state='readonly',width=14)
+        self.task_filter_control.bind('<<ComboboxSelected>>',lambda _:self.run())
         self.result_heading=ttk.Label(self.panel,text='Son kayıtlar',font=(app.family,12,'bold'))
         self.result_heading.pack(anchor='w',pady=(0,5))
         split=ttk.Panedwindow(self.panel,orient='vertical'); split.pack(fill='both',expand=True)
+        self.split=split
         top=ttk.Frame(split); split.add(top,weight=3)
         self.table=ttk.Treeview(top,columns=('record','time','kind','content'),show='headings',selectmode='browse')
         for key,label,width in [('record','Kayıt',140),('time','Zaman',80),('kind','Tür',140),('content','İçerik',350)]:
             self.table.heading(key,text=label); self.table.column(key,width=width,minwidth=50,stretch=key=='content')
         scroll=ttk.Scrollbar(top,command=self.table.yview); self.table.configure(yscrollcommand=scroll.set)
-        scroll.pack(side='right',fill='y'); self.table.pack(fill='both',expand=True)
+        scroll.pack(side='right',fill='y')
+        horizontal=ttk.Scrollbar(top,orient='horizontal',command=self.table.xview)
+        self.table.configure(xscrollcommand=horizontal.set)
+        horizontal.pack(side='bottom',fill='x')
+        self.table.pack(fill='both',expand=True)
         bottom=ttk.Frame(split,padding=(0,8)); split.add(bottom,weight=2)
         ttk.Label(bottom,text='Kaynak ve ayrıntılar',font=(app.family,12,'bold')).pack(anchor='w')
-        self.detail=tk.Text(bottom,height=5,wrap='word',state='disabled',font=(app.family,11),
+        detail_frame=ttk.Frame(bottom); detail_frame.pack(fill='both',expand=True,pady=5)
+        self.detail=tk.Text(detail_frame,height=4,wrap='word',state='disabled',font=(app.family,11),
                             relief='flat',padx=12,pady=10,highlightthickness=0,
                             bg=DARK[WHITE] if app.dark else WHITE, fg=DARK[INK] if app.dark else INK,
                             selectbackground=DARK[SELECT] if app.dark else SELECT)
-        self.detail.pack(fill='both',expand=True,pady=5)
+        detail_scroll=ttk.Scrollbar(detail_frame,command=self.detail.yview)
+        self.detail.configure(yscrollcommand=detail_scroll.set)
+        detail_scroll.pack(side='right',fill='y')
+        self.detail.pack(fill='both',expand=True)
         controls=ttk.Frame(bottom); controls.pack(fill='x')
         self.source=ttk.Button(controls,text='Kaynağı aç ve dinle',style='WorkspacePrimary.TButton',command=self.jump,state='disabled'); self.source.pack(side='right')
         self.task=ttk.Button(controls,text='Görev durumunu düzenle',command=lambda:self.jump(tasks=True),state='disabled'); self.task.pack(side='right',padx=5)
@@ -140,6 +154,7 @@ class Workspace:
 
     def clear_search(self):
         self.query.set('')
+        self.task_filter.set('Tümü')
         self.run()
 
     def paint_nav(self):
@@ -180,6 +195,15 @@ class Workspace:
             self.semantic_button.pack(side='left',padx=(5,0))
         else:
             self.semantic_button.pack_forget()
+        if view=='home':
+            self.metric_strip.pack(fill='x',pady=(0,12),before=self.result_heading)
+        else:
+            self.metric_strip.pack_forget()
+        if view=='tasks':
+            self.task_filter_control.pack(side='left',padx=(5,0))
+        else:
+            self.task_filter_control.pack_forget()
+        self.task_filter.set('Tümü')
         self.query.set('')
         self.run()
 
@@ -200,8 +224,10 @@ class Workspace:
         self.status.set('Yerel arşiv okunuyor…')
         view,query=self.view,self.query.get()
         self.completed_query=query
+        task_status=self.task_filter.get() if view=='tasks' else 'Tümü'
         def worker():
-            try: result=snapshot(self.app.home,view,query,cancel=cancel)
+            try: result=snapshot(self.app.home,view,query,cancel=cancel,
+                                 task_status=None if task_status=='Tümü' else task_status)
             except InterruptedError: return
             except Exception: result=None
             self.events.put((generation,result))
