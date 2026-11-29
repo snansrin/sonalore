@@ -73,6 +73,25 @@ def quality_dialog(app, data):
             window.after_cancel(pending[0]); pending[0]=None
         window.destroy()
     button=ttk.Button(frame,text='Referans TXT seç',command=choose); button.pack(anchor='w',pady=8)
+    turns=data.get('speaker_turns')
+    if isinstance(turns,list) and turns:
+        def speaker_reference():
+            from .speaker_score import score_turns
+            import json
+            filename=filedialog.askopenfilename(parent=window,filetypes=[('Anonim konuşmacı referansı','*.json')])
+            if not filename: return
+            try:
+                path=Path(filename)
+                if path.stat().st_size>2*1024**2: raise ValueError('Referans dosyası çok büyük.')
+                ref=json.loads(path.read_text(encoding='utf-8-sig'))
+                if isinstance(ref,dict): ref=ref.get('speaker_turns')
+                scores=score_turns(ref,turns)
+                result.set(f"Konuşmacı DER %{100*scores['der']:.1f} · kaçırılan {scores['miss_seconds']:.2f} sn · "
+                           f"fazladan {scores['false_alarm_seconds']:.2f} sn · yanlış etiket {scores['confusion_seconds']:.2f} sn. "
+                           "Sıfır tolerans aralığı, çakışma dahil; yalnız bu referans.")
+            except (OSError,ValueError,TypeError,KeyError) as exc:
+                result.set('Konuşmacı ölçümü yapılamadı: '+str(exc))
+        ttk.Button(frame,text='Konuşmacı referans JSON seç',command=speaker_reference).pack(anchor='w',pady=4)
     ttk.Button(frame,text='Kapat',command=close).pack(side='bottom',anchor='e')
     window.protocol('WM_DELETE_WINDOW',close); window.bind('<Escape>',close)
     return window
