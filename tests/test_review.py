@@ -54,7 +54,7 @@ class ReviewTests(unittest.TestCase):
                 app=Studio(root,home)
                 app.refresh(select=folder)
                 root.update()
-                self.assertTrue(app.playback_panel.winfo_ismapped())
+                self.assertTrue(app.playback_available)
                 self.assertFalse(app.playback_button.instate(['disabled']))
                 root.geometry('820x580')
                 root.update()
@@ -62,18 +62,25 @@ class ReviewTests(unittest.TestCase):
                 root.update()
                 self.assertTrue(app.report_search.winfo_ismapped())
                 self.assertTrue(app.tabs.winfo_ismapped())
-                self.assertTrue(app.playback_panel.winfo_ismapped())
+                self.assertFalse(app.playback_panel.winfo_ismapped())
+                popup=app.open_recording_player()
+                root.update()
+                self.assertTrue(popup.winfo_ismapped())
+                from tkinter import ttk
+                transport=popup.winfo_children()[0].winfo_children()[1]
+                play_button=next(w for w in transport.winfo_children() if isinstance(w,ttk.Button) and w.cget('text')=='Dinle')
                 app.playback_start.set('00:00:42')
                 with patch.object(app,'play') as play:
-                    app.playback_button.invoke()
+                    play_button.invoke()
                     play.assert_called_once_with(source,42,audio_index=1)
                 source.write_bytes(b'changed source')
                 with patch.object(app,'play') as play, patch('sonalore.desktop.messagebox.showinfo'):
-                    app.playback_button.invoke()
+                    play_button.invoke()
                     play.assert_not_called()
                 app.filter.set('eşleşmeyen')
                 root.update()
                 self.assertFalse(app.playback_panel.winfo_ismapped())
+                self.assertIsNone(app.playback_window)
                 self.assertEqual(app.playback_start.get(),'00:00:00')
             finally:
                 root.destroy()

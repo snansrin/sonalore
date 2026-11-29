@@ -56,3 +56,5 @@ Geçerli metin düzeltmeleri 650 ms yazma duraklamasından sonra veya başka bö
 Kayıt görünümündeki sabit alt panelde açık başlangıç zamanından dinleme, durdurma, hız/ses tercihi ve kaynak bölümleri bulunur. Her dinlemede güncel kaynak bağlantısı, dosya imzası ve seçili ses izi tekrar denetlenir; kaynak değişirse oynatma başlamaz. Eski imzasız kayıtlar doğrulanmış olarak gösterilmez. Başka kayda veya çalışma alanına geçince oynatma durur. Zaman alanı gerçek zamanlı oynatma konumu değildir. Duraklat/devam, anlık seek, A/B ve medya saati doğrulaması ayrı açık işlerdir.
 
 Küçük pencerelerde arama satırı önceliklidir; metin-only raporda oynatıcı gösterilmez. Ses/hız seçenekleri ve kaynak bölümleri kompakt menüye alınır.
+
+Oynatıcı yalnız yeterli rapor yüksekliği olduğunda sabit alt paneldir. Dar/kısa ekran veya rapor araması sırasında Diğer işlemler → Ses oynatıcı (Ctrl+Shift+P) aynı denetimleri küçük ayrı pencerede sunar; rapor metni gizlenmez.
