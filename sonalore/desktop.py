@@ -15,7 +15,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import webbrowser
 from datetime import datetime
 
-from .core import MEDIA, package, load, save, write
+from .core import MEDIA, package, key, load, save, write
 from .archive import archive_title, move_to_trash, report_index, restore, set_title
 from .report import (LABELS, NOTE_WARNINGS, REPORT_ORDER, REVISION_DIRECTORY,
                      recover_report, restore_report_revision, list_report_revisions, stamp, template_report)
@@ -1363,11 +1363,12 @@ class Studio:
         while (hit := w.search(query, pos, stopindex='end', nocase=True)):
             pos = f'{hit}+{len(query)}c'; w.tag_add('match',hit,pos); first = first or hit
         if first: w.see(first)
-    def selected_data(self):
+    def selected_data(self, *, resolved=True):
         if not self.selected:
             messagebox.showinfo('Kayıt', 'Önce arşivden bir kayıt seçin.'); return None
         try:
-            return resolve_source(self.selected.parent,load(self.selected/'transcript.json'))
+            stored = load(self.selected/'transcript.json')
+            return resolve_source(self.selected.parent,stored) if resolved else stored
         except (OSError, ValueError):
             messagebox.showinfo('Kayıt', 'Bu işlem için toplu rapor yerine tek bir kayıt seçin.'); return None
 
@@ -1513,9 +1514,10 @@ class Studio:
 
     def timeline(self, *, focus_id=None, autoplay=False):
         if self.job: return
-        data=self.selected_data()
-        if data is None: return
-        editor = TranscriptEditor(self, data, focus_id=focus_id)
+        stored=self.selected_data(resolved=False)
+        if stored is None: return
+        data=resolve_source(self.selected.parent,stored)
+        editor = TranscriptEditor(self, data, focus_id=focus_id, base_revision=key(stored))
         if autoplay:
             editor.listen()
         return editor

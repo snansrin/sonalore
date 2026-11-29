@@ -14,7 +14,7 @@ from .ui_theme import DARK, WHITE, INK, SELECT, LINE
 
 
 class TranscriptEditor:
-    def __init__(self, app, data, *, focus_id=None):
+    def __init__(self, app, data, *, focus_id=None, base_revision=None):
         self.app, self.data, self.directory = app, data, app.selected
         self.rows = {r['id']:r for r in data['rows']}
         self.uncertain = uncertain_words(data)
@@ -22,7 +22,7 @@ class TranscriptEditor:
         self.draft_dirty = False
         self.autosave_id = None
         self.draft_path = self.directory/'transcript-edits.pending.json'
-        self.base_revision = key(data)
+        self.base_revision = key(data) if base_revision is None else base_revision
         self.stale_draft = False
         try:
             saved = load(self.draft_path)

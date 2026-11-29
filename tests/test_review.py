@@ -175,7 +175,13 @@ class ReviewTests(unittest.TestCase):
                 folder=p/'reports'/'record'; folder.mkdir(parents=True)
                 data=dict(rows=[dict(id='S1',speaker='Ayşe',start=0,end=1,text='Atlaş',confidence=.4),dict(id='S2',speaker='Deniz',start=1,end=2,text='Merhaba',confidence=.9)])
                 save(folder/'transcript.json',data)
-                app.selected=folder; edit=app.timeline(); root.update()
+                app.selected=folder
+                from sonalore.core import key
+                # Rebinding only affects the playback view, not the stored revision.
+                with patch('sonalore.desktop.resolve_source',return_value=dict(data,source=str(p/'rebound.wav'))):
+                    edit=app.timeline()
+                root.update()
+                self.assertEqual(edit.base_revision,key(data))
                 self.assertEqual(edit.current,'S1')
                 self.assertEqual(edit.waveform.interval,(0,1))
                 edit.text.delete('1.0','end'); edit.text.insert('1.0','Atlas')
