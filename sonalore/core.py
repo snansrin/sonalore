@@ -13,6 +13,7 @@ from .progress import check_cancel, stage
 from .media_clock import audio_selector, source_filter
 from .runtime import check_cuda
 from .speaker_setup import model_location
+from .speaker_evidence import attribution
 from . import open_speakers
 
 MEDIA = set('.wav .mp3 .m4a .aac .flac .ogg .opus .wma .aiff .mp4 .mkv .mov .webm .avi .mpeg .mpg .m4v .ts .3gp .mts .m2ts'.split())
@@ -67,11 +68,19 @@ def cached(root, namespace, config, create):
 def cached_with_status(root, namespace, config, create):
     path = root / namespace / (key(config) + '.json')
     try:
-        return load(path), True
+        value = load(path)
+        from .storage import is_link
+        from .privacy import data_home
+        if root == data_home()/'cache' and not is_link(path) and not is_link(path.parent):
+            try: os.utime(path, None, follow_symlinks=False)
+            except OSError: pass
+        return value, True
     except (FileNotFoundError, ValueError):
         pass  # Replace incomplete or invalid JSON only after successful recomputation.
     value = create()
     save(path, value)
+    from .storage import maintain_default_cache
+    maintain_default_cache(root, path)
     return value, False
 
 
@@ -188,9 +197,7 @@ def auto_diarization_ready(model, offline):
 
 
 def speaker_at(start, end, turns):
-    overlaps = [(max(0., min(end, t['end']) - max(start, t['start'])), t['speaker']) for t in turns]
-    score, label = max(overlaps, default=(0, 'UNKNOWN'))
-    return label if score > 0 else 'UNKNOWN'
+    return attribution(start, end, turns)['speaker']
 
 
 def group_words(words, turns):
@@ -209,13 +216,14 @@ def group_words(words, turns):
                 active.append(upcoming)
                 upcoming = next(ordered, None)
             active = [turn for turn in active if turn['end'] > start]
-        label = speaker_at(start, end, active if sorted_words else turns)
-        if rows and rows[-1]['speaker'] == label and w['start'] - rows[-1]['end'] < 1.2 and w['end'] - rows[-1]['start'] < 25:
+        evidence = attribution(start, end, active if sorted_words else turns)
+        if rows and all(rows[-1].get(k) == evidence[k] for k in ('speaker', 'speaker_status', 'speaker_candidates')) and 0 <= w['start'] - rows[-1]['end'] < 1.2 and w['end'] - rows[-1]['start'] < 25:
             rows[-1]['end'] = w['end']
             rows[-1]['text'] += w['text']
+            rows[-1]['speaker_overlap'] = max(rows[-1]['speaker_overlap'], evidence.get('speaker_overlap', 0))
             rows[-1]['word_probs'].append(w.get('probability'))
         else:
-            rows.append(dict(start=w['start'], end=w['end'], speaker=label, text=w['text'], word_probs=[w.get('probability')]))
+            rows.append(dict(start=w['start'], end=w['end'], text=w['text'], word_probs=[w.get('probability')], **evidence))
     for r in rows:
         probs = [p for p in r.pop('word_probs') if isinstance(p, (int,float))]
         r['confidence'] = sum(probs)/len(probs) if probs else None
@@ -288,7 +296,7 @@ class Engine:
         import torch
         result = self.diarizer(dict(waveform=torch.from_numpy(pcm_input(wav)).unsqueeze(0),
                                     sample_rate=16000), **kwargs)
-        annotation = result.exclusive_speaker_diarization
+        annotation = result.speaker_diarization
         return [dict(start=t.start, end=t.end, speaker=str(s)) for t, _, s in annotation.itertracks(yield_label=True)]
 
 
