@@ -41,7 +41,7 @@ from .isolation import environment as isolation_python,ready as isolation_ready,
 from .memory_window import open_memory
 from .record_window import open_recorder
 from .workspace import read_vocabulary_profiles, read_workspace, save_vocabulary_profile, valid_paths, write_workspace, SETTING_NAMES
-from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, tasks_csv, verify_playback_source, playback_start, recording_playback_source
+from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, tasks_csv, verify_playback_source, playback_start, recording_playback_source, filter_citation_ids
 
 TABS = {'Tek bakışta': 'overview.md', 'Tam özet': 'summary.md', 'Transkript': 'transcript.txt'}
 
@@ -451,21 +451,50 @@ class Studio:
         tk.Label(self.inspector,text='KAYNAK İNCELEME',bg=PAPER,fg=MUTED,font=(self.family,9,'bold')).pack(anchor='w',padx=10,pady=(10,2))
         self.inspector_count = tk.StringVar(master=root,value='0 kaynak bölümü')
         tk.Label(self.inspector,textvariable=self.inspector_count,bg=PAPER,fg=INK,font=(self.family,13,'bold')).pack(anchor='w',padx=10,pady=(0,8))
-        self.inspector_sources = tk.Listbox(self.inspector,bg=WHITE,fg=INK,selectbackground=SELECT,
+        self.inspector_query = tk.StringVar(master=root)
+        self.inspector_speaker = tk.StringVar(master=root,value='Tümü')
+        self.inspector_page = 0
+        self.inspector_matches = ()
+        self.inspector_ids = ()
+        self.inspector_visible_ids = ()
+        search_row=tk.Frame(self.inspector,bg=PAPER)
+        search_row.pack(fill='x',padx=10,pady=(0,4))
+        self.inspector_search = ttk.Entry(search_row,textvariable=self.inspector_query,width=1)
+        self.inspector_search.pack(side='left',fill='x',expand=True)
+        self.inspector_search.bind('<Return>',self.filter_inspector)
+        self.button(search_row,'Ara',self.filter_inspector).pack(side='right',padx=(3,0))
+        self.inspector_speaker_control=ttk.Combobox(self.inspector,textvariable=self.inspector_speaker,
+                                                   values=('Tümü',),state='readonly',width=1)
+        self.inspector_speaker_control.pack(fill='x',padx=10,pady=(0,4))
+        self.inspector_speaker_control.bind('<<ComboboxSelected>>',self.filter_inspector)
+        list_frame=tk.Frame(self.inspector,bg=PAPER)
+        list_frame.pack(fill='both',expand=True,padx=10)
+        self.inspector_sources = tk.Listbox(list_frame,bg=WHITE,fg=INK,selectbackground=SELECT,
             selectforeground=INK,relief='flat',highlightthickness=0,exportselection=False,height=4,font=(self.family,10))
-        self.inspector_sources.pack(fill='both',expand=True,padx=10)
+        scrollbar=ttk.Scrollbar(list_frame,command=self.inspector_sources.yview)
+        self.inspector_sources.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side='right',fill='y')
+        self.inspector_sources.pack(side='left',fill='both',expand=True)
+        paging=tk.Frame(self.inspector,bg=PAPER)
+        paging.pack(fill='x',padx=10,pady=(3,0))
+        self.inspector_previous=self.button(paging,'‹',lambda:self.turn_inspector_page(-1))
+        self.inspector_previous.pack(side='left')
+        self.inspector_next=self.button(paging,'›',lambda:self.turn_inspector_page(1))
+        self.inspector_next.pack(side='right')
+        self.inspector_range=tk.StringVar(master=root,value='0 / 0')
+        tk.Label(paging,textvariable=self.inspector_range,bg=PAPER,fg=MUTED,
+                 font=(self.family,9)).pack(side='left',fill='x',expand=True)
         self.inspector_sources.bind('<<ListboxSelect>>',self.select_inspector_source)
         self.inspector_sources.bind('<Double-1>',self.open_inspector_source)
         self.inspector_sources.bind('<Return>',self.open_inspector_source)
         self.inspector_excerpt = tk.StringVar(master=root,value='Bir kaynak seçin.')
         self.inspector_preview = tk.Label(self.inspector,textvariable=self.inspector_excerpt,bg=PAPER,fg=INK,
-            justify='left',anchor='nw',wraplength=190,font=(self.family,10))
+            justify='left',anchor='nw',wraplength=190,height=3,font=(self.family,10))
         self.inspector_preview.pack(fill='x',padx=10,pady=6)
         self.inspector_open = self.button(self.inspector,'Kaynağı aç',self.open_inspector_source,primary=True)
         self.inspector_open.pack(fill='x',padx=10,pady=(0,4))
         self.inspector_all = self.button(self.inspector,'Tüm kaynaklar',self.show_citations)
         self.inspector_all.pack(fill='x',padx=10,pady=(0,10))
-        self.inspector_ids = ()
         self.inspector_open.configure(state='disabled')
         self.tabs = ttk.Notebook(self.report_content); self.tabs.pack(fill='both',expand=True)
         self.report_content.bind('<Configure>',self.layout_inspector,add='+')
@@ -1163,7 +1192,7 @@ class Studio:
             return
         scale=max(1.0,self.root.winfo_fpixels('1i')/96)
         visible=(bool(self.inspector_ids) and self.report_content.winfo_width() >= 780*scale
-                 and self.report_content.winfo_height() >= 275*scale)
+                 and self.report_content.winfo_height() >= 345*scale)
         mapped=bool(self.inspector.winfo_manager())
         if visible and not mapped:
             self.inspector.configure(width=round(230*scale))
@@ -1174,29 +1203,60 @@ class Studio:
 
     def refresh_inspector(self):
         self.inspector_ids=tuple(self.citations)
-        self.inspector_count.set(f'{len(self.inspector_ids)} kaynak bölümü')
-        self.inspector_sources.delete(0,'end')
-        for ident in self.inspector_ids[:120]:
-            row,_=self.citations[ident]
-            self.inspector_sources.insert('end',f"{stamp(row['start'])[:8]}  ·  {row.get('speaker','UNKNOWN')}")
-        self.inspector_excerpt.set('Bir kaynak seçin.')
-        self.inspector_open.configure(state='disabled')
+        self.inspector_query.set('')
+        self.inspector_speaker.set('Tümü')
+        speakers=sorted({str(row.get('speaker') or 'UNKNOWN') for row,_ in self.citations.values()},
+                        key=str.casefold)
+        self.inspector_speaker_control.configure(values=('Tümü',*speakers))
         self.inspector_all.configure(state='normal' if self.inspector_ids else 'disabled')
+        self.filter_inspector()
         self.layout_inspector()
+
+    def filter_inspector(self,event=None):
+        speaker=self.inspector_speaker.get()
+        self.inspector_matches=filter_citation_ids(self.citations,self.inspector_query.get(),
+                                                  None if speaker=='Tümü' else speaker)
+        self.inspector_page=0
+        count=len(self.inspector_ids)
+        self.inspector_count.set(f'{count} kaynak bölümü' if len(self.inspector_matches)==count
+                                 else f'{len(self.inspector_matches)} / {count} kaynak')
+        self.render_inspector_page()
+        return 'break'
+
+    def render_inspector_page(self):
+        size=80
+        total=len(self.inspector_matches)
+        self.inspector_page=max(0,min(self.inspector_page,max(0,(total-1)//size)))
+        start=self.inspector_page*size
+        self.inspector_visible_ids=self.inspector_matches[start:start+size]
+        self.inspector_sources.delete(0,'end')
+        for ident in self.inspector_visible_ids:
+            row,_=self.citations[ident]
+            self.inspector_sources.insert('end',f"{stamp(row['start'])[:8]}  ·  {row.get('speaker') or 'UNKNOWN'}")
+        self.inspector_range.set(f'{start+1}–{start+len(self.inspector_visible_ids)} / {total}' if total else '0 / 0')
+        self.inspector_previous.configure(state='normal' if start else 'disabled')
+        self.inspector_next.configure(state='normal' if start+size<total else 'disabled')
+        self.inspector_excerpt.set('Bir kaynak seçin.' if total else 'Eşleşen kaynak yok.')
+        self.inspector_open.configure(state='disabled')
+
+    def turn_inspector_page(self,delta):
+        self.inspector_page+=delta
+        self.render_inspector_page()
 
     def select_inspector_source(self,event=None):
         choice=self.inspector_sources.curselection()
-        if not choice or choice[0]>=len(self.inspector_ids):
+        if not choice or choice[0]>=len(self.inspector_visible_ids):
             self.inspector_open.configure(state='disabled')
+            self.inspector_excerpt.set('Bir kaynak seçin.' if self.inspector_visible_ids else 'Eşleşen kaynak yok.')
             return
-        row,_=self.citations[self.inspector_ids[choice[0]]]
-        self.inspector_excerpt.set(' '.join(row.get('text','').split())[:180])
+        row,_=self.citations[self.inspector_visible_ids[choice[0]]]
+        self.inspector_excerpt.set(' '.join(str(row.get('text') or '').split())[:100])
         self.inspector_open.configure(state='normal')
 
     def open_inspector_source(self,event=None):
         choice=self.inspector_sources.curselection()
-        if choice and choice[0]<len(self.inspector_ids):
-            self.open_citation(self.inspector_ids[choice[0]])
+        if choice and choice[0]<len(self.inspector_visible_ids):
+            self.open_citation(self.inspector_visible_ids[choice[0]])
         return 'break'
 
     def configure_recording_player(self, data):

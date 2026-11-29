@@ -74,6 +74,22 @@ def citation_sources(data):
             for row in data['rows']}
 
 
+def filter_citation_ids(citations, query='', speaker=None):
+    """Filter all evidence IDs, preserving their report order and exact identity."""
+    def fold(value):
+        return str(value or '').casefold().replace('\u0307','').replace('ı','i')
+    terms=fold(query).split()
+    result=[]
+    for ident,(row,_) in citations.items():
+        label=str(row.get('speaker') or 'UNKNOWN')
+        if speaker is not None and label!=speaker:
+            continue
+        haystack=fold(ident)+' '+fold(label)+' '+fold(row.get('text'))
+        if all(term in haystack for term in terms):
+            result.append(ident)
+    return tuple(result)
+
+
 def bookmarks(directory):
     try:
         stored = load(directory/'bookmarks.json')

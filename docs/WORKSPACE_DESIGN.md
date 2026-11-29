@@ -64,3 +64,7 @@ Arşiv ve dalga formu arka plan işçileri yalnız veri ve sonuç kuyruğunu tut
 ### Studio 0.3.12 — görünür yerleşim ve birleşik amblem
 
 Tek arşiv sütunu, üst çalışma alanı gezinmesi, geniş ekranda gerçek kaynak bölümleri ve alıntı önizlemesi sunan sağ inceleme alanı, renkli gerçek metrik kartları. Kaynak listesi ilk 120 bölümü gösterir; tüm bölümler kaynak seçicisinde. Dar ekranda inceleme alanı gizlenir. Yeni tüy ucu ve bağlı ses dalgası aynı tasarımdan şeffaf PNG ve çok boyutlu Windows ICO olarak üretilmiştir. Paketli uygulama pencere simgesini kendi kaynaklarından yükler ve mevcut kısayol simgesini yeniler. Fiziksel Windows görünümü ve referansla birebir eşleşme henüz doğrulanmamıştır.
+
+### 0.3.13 kaynak inceleme
+
+Kaynak paneli metin/kimlik araması, Türkçe büyük-küçük harf eşleştirme, kayıt içi konuşmacı filtresi ve 80 bölümlük sayfalama ile bütün kaynaklara erişir. Sonuçların gerçek kimliği korunur, boş sonuçta kaynak açma devre dışı kalır; kayıt değişince filtreler temizlenir. Dar/kısa pencerede mevcut tüm kaynaklar seçicisi kullanılabilir. Kurulum/güncelleme mekanizması ve model bağımlılıkları değişmedi.
