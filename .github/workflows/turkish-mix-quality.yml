@@ -1,0 +1,43 @@
+name: Turkish controlled mixture quality
+on:
+  pull_request:
+    paths:
+      - 'scripts/turkish_mix_quality.py'
+      - '.github/workflows/turkish-mix-quality.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  controlled-mixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      OMP_NUM_THREADS: '4'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Prepare existing pinned isolation and speaker models in CI only
+        run: |
+          python -m sonalore.isolation prepare "$RUNNER_TEMP/sonalore-isolation"
+          python -m sonalore.open_speakers prepare "$RUNNER_TEMP/sonalore-speakers"
+      - name: Build controlled real Turkish mixtures and evaluate source isolation
+        run: |
+          isolated="$RUNNER_TEMP/sonalore-isolation/separation-env/bin/python"
+          PYTHONPATH="$PWD" "$isolated" -m scripts.turkish_mix_quality prepare "$RUNNER_TEMP/turkish-fixture"
+          PYTHONPATH="$PWD" "$isolated" -m scripts.turkish_mix_quality isolation "$RUNNER_TEMP/turkish-fixture" --home "$RUNNER_TEMP/sonalore-isolation" --output isolation-quality.json
+      - name: Measure speaker clustering candidates without changing defaults
+        run: python -m scripts.turkish_mix_quality speakers "$RUNNER_TEMP/turkish-fixture" --home "$RUNNER_TEMP/sonalore-speakers" --output speaker-quality.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: turkish-controlled-mixture-metrics
+          path: |
+            isolation-quality.json
+            speaker-quality.json
+          if-no-files-found: error

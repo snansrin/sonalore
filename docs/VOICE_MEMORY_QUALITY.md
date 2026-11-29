@@ -50,3 +50,7 @@ CI run 46315670880: 24 kayıt, 322.38 sn, 463 kelime, 2956 karakter. Standart WE
 ## 0.3.21 adayı — bölüm bazında konuşmacı düzeltmesi
 
 Dinle ve düzelt ekranında mevcut anonim etiket veya yeni yerel etiket seçilebilir. Yalnız seçili metin bölümünün insan onaylı etiketi değişir; orijinal model ataması ve çakışma bilgisi saklanır, model speaker_turns ve ses dosyası değişmez. Yeni etiket otomatik kimlik tanıma veya fiziksel izolasyon değildir. Taslak atomik kaydedilir; eski v1 metin taslakları okunur, v2 konuşmacı değişikliklerini saklar. Rapor revizyonu korunur, eşleşmeyen tekrar analiz mevcut düzeltmeyi silmez. Kullanıcı doğrulaması algoritmik DER iyileşmesi olarak sayılmaz.
+
+### Kontrollü gerçek Türkçe kaynak karışımı
+
+Aynı sabit FLEURS sürümünden deterministik sekiz en az beş saniyelik kaynak parçasıyla dört adet yedi saniyelik, üç saniye örtüşen karışım. Temiz referans kanallar ayrı saklanır, gerçek kurulu SepFormer iki anonim kanal için SI-SDRi ölçülür. Sherpa .70/.75/.80/.85/.90 eşikleri 20 ms enerji tabanlı kaynak aktivitesi DER proxy metriği ile karşılaştırılır; ilk iki karışım kalibrasyon, kalan iki karışım sabit doğrulama. İnsan etiketli doğal konuşmacı DER değildir, ayrı dosyaların farklı kişi olduğunu veya yakın tınıyı kanıtlamaz. Varsayılan eşik değiştirilmez. Yalnız sayısal CI artefaktları; kullanıcı verisi ve ham kayıtlar dışarı aktarılmaz. Sonuçlar bekleniyor.
