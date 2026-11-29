@@ -40,6 +40,8 @@ class WorkspaceLayoutTests(unittest.TestCase):
                 self.assertEqual(nav.metric_values['segments'].get(),'1')
                 self.assertFalse(nav.semantic_button.winfo_ismapped())
                 self.assertTrue(all(w.winfo_ismapped() for w in nav.nav.values()))
+                self.assertEqual(nav.rail.pack_info()['side'],'top')
+                self.assertEqual(nav.metric_strip.grid_slaves(row=0,column=0)[0].cget('style'),'WorkspaceMetric.records.TFrame')
                 nav.switch('memory')
                 deadline=time.monotonic()+5
                 while not nav.results and time.monotonic()<deadline:
