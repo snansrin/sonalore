@@ -225,7 +225,9 @@ class Tests(unittest.TestCase):
                  for start,text in [(0,'A'), (2,' B'), (1,' C'), (8,' D')]]
         turns = [dict(start=2,end=4,speaker='Z'), dict(start=0,end=3,speaker='A')]
         rows = group_words(words, turns)
-        self.assertEqual([row['speaker'] for row in rows], ['A', 'Z', 'A', 'UNKNOWN'])
+        self.assertEqual([row['speaker'] for row in rows], ['A', 'UNKNOWN', 'A', 'UNKNOWN'])
+        self.assertEqual(rows[1]['speaker_status'], 'overlap')
+        self.assertEqual(rows[1]['speaker_candidates'], ['A', 'Z'])
     def test_speakers(self):
         w=[dict(start=0,end=1,text=' Merhaba'),dict(start=1,end=2,text=' Selam')]
         t=[dict(start=0,end=1,speaker='A'),dict(start=1,end=2,speaker='B')]
