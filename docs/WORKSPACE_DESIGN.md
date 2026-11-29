@@ -1,0 +1,34 @@
+# SonaLore Studio — kaynak odaklı çalışma alanı
+
+## Tasarım ilkeleri
+
+Bu belge uygulamanın arayüz çalışmalarında insan ve kod ajanları için ortak rehberdir.
+
+- **Fluent 2**: tutarlı navigasyon, okunabilir hiyerarşi, klavye erişimi ve pencere genişliğine uyum. [Navigation](https://fluent2.microsoft.design/components/web/react/core/nav/usage), [Layout](https://fluent2.microsoft.design/layout), [Accessibility](https://fluent2.microsoft.design/accessibility).
+- **Obsidian**: grafiğin filtrelenebilmesi, arama ile kaynak arasında geçiş. [Graph view](https://obsidian.md/help/plugins/graph).
+- **Otter**: görev ile dayanak transkript bölümünün bağlantısı ve oynatma. [Conversation overview](https://help.otter.ai/hc/en-us/articles/5093228433687-Conversation-Page-Overview).
+- **Nielsen Norman Group**: az kullanılan uzman ayarları ana akıştan ayır. [Progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/).
+
+## Navigasyon ve işlev
+
+| Görünüm | Uygulanan davranış |
+| --- | --- |
+| Ana sayfa | Yerel arşiv sayıları ve son kayıtlar, örnek veri yok. |
+| Kayıtlar | Mevcut kayıt, analiz, düzenleme ve arşiv iş akışları. |
+| Hafıza | Kaynak transkript ve karar/görev/konu adaylarının sözcük araması; isteğe bağlı mevcut anlamsal arama. |
+| Bilgi ağı | Filtrelenmiş arşiv sonuçlarından ortak sözcük grafiğine erişim; kenarlar doğrulanmış ilişkiler değildir. |
+| Görevler | Arşiv genelinde adaylar ve mevcut yerel görev durumu; ilgili kayıt üzerinden düzenleme. |
+| Kişiler | Kayıt içinde anonim veya elle adlandırılmış konuşmacılar; otomatik kayıtlar arası kimlik eşleştirmesi yok. |
+| Projeler | Kaynaklı proje adayları; gerçek proje oluşturulduğu iddiası yok. |
+| Depolama | Disk/RAM ve model/önbellek ölçümü; yalnız güvenli yeniden üretilebilir verilerin temizliği. |
+
+Bütün kaynak açma eylemleri arşivde mevcut kayıt ve kaynak kimliğine yönlenir. Ses oynatımı için mevcut kaynak denetimleri korunur. Aktif işlem sırasında çalışma alanı değiştirilmez. Dar pencerelerde dikey navigasyon yatay olur. Ctrl+K hafıza aramasını açar. Yeni bağımlılık veya ayrı web sunucusu yoktur; arşivden türetilen görünüm ayrı kalıcı veri kopyası oluşturmaz. Bir görünüm en fazla 120 sonuç gösterir (sorgu kapsamı ve sonuç adedi belirtilir); kalıcı veri modeli değildir.
+
+## Kabul ölçütleri
+
+- Her görünüm gerçek arşivden beslenir; boş durum anlaşılır.
+- Kaynağa ulaşma ve görev durumunu düzenleme işlevi klavye ile erişilebilir.
+- Açık/koyu tema, yüksek DPI, dar/geniş pencere ve uzun Türkçe metin elle test edilir.
+- Sonuçlar güncelliğini yitirdiğinde arşiv tekrar kontrol edilir; çöp kutusundaki kayıtlar açılmaz.
+- Gerçek yerel model testleri, ses ayrımı ölçümleri ve kurulum testleri geçmeden kalite iddiası yoktur.
+- Gelecek işler: kalıcı tüm-arşiv hibrit indeks, kullanıcı onaylı kişiler/projeler, çelişki/revizyon görünümü, bütünleşik oynatıcı, gelişmiş grafik filtreleri. Bu belgede gelecek işler uygulanmış özellik olarak sunulmaz.
