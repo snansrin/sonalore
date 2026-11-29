@@ -102,6 +102,7 @@ def overlap_windows(turns, duration, limit=30):
 
 
 STATUS_LABELS = {
+    'reviewed': 'Konuşmacı kullanıcı tarafından doğrulandı',
     'overlap': 'Üst üste konuşma · konuşmacı belirsiz',
     'boundary': 'Konuşmacı geçişi · kontrol et',
     'unassigned': 'Konuşmacı belirlenemedi',

@@ -46,3 +46,7 @@ Ayrı CI kalite işi Google FLEURS tr_tr/test, CC BY 4.0 (https://huggingface.co
 ### İlk ölçülen Türkçe FLEURS sonucu
 
 CI run 46315670880: 24 kayıt, 322.38 sn, 463 kelime, 2956 karakter. Standart WER 14.2549%, CER 2.5034%, 62.345 sn; hassas WER 13.8229%, CER 2.5710%, 65.606 sn. Kelime hatası 66 -> 64, karakter hatası 74 -> 76. Hedeflenen göreli %10 WER iyileşmesi karşılanmadı; küçük okunmuş konuşma örneği. Otomatik profil değiştirilmez. Sonuçlar toplantı/diarization kalitesi değildir.
+
+## 0.3.21 adayı — bölüm bazında konuşmacı düzeltmesi
+
+Dinle ve düzelt ekranında mevcut anonim etiket veya yeni yerel etiket seçilebilir. Yalnız seçili metin bölümünün insan onaylı etiketi değişir; orijinal model ataması ve çakışma bilgisi saklanır, model speaker_turns ve ses dosyası değişmez. Yeni etiket otomatik kimlik tanıma veya fiziksel izolasyon değildir. Taslak atomik kaydedilir; eski v1 metin taslakları okunur, v2 konuşmacı değişikliklerini saklar. Rapor revizyonu korunur, eşleşmeyen tekrar analiz mevcut düzeltmeyi silmez. Kullanıcı doğrulaması algoritmik DER iyileşmesi olarak sayılmaz.
