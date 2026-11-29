@@ -102,3 +102,34 @@ class SummaryLimitsTests(unittest.TestCase):
                 self.assertEqual(opener.return_value.open.call_count,2)
                 self.assertEqual(analyst.calls,2)
                 self.assertEqual(analyst.output_tokens,2098)
+
+
+    def test_question_reviews_all_groups_and_keeps_successful_answers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            analyst=self.make(Path(tmp),500)
+            rows=[dict(id=f'S{i}',speaker='A',text='Atlas '*45) for i in range(4)]
+            def fake(data,allowed,instruction):
+                self.assertEqual(data['question'],'Atlas?')
+                self.assertEqual(allowed,{r['id'] for r in data['evidence']})
+                return {'details':[dict(text='Atlas bulundu',refs=list(allowed))]}
+            with patch.object(analyst,'call',side_effect=fake) as call:
+                answer=analyst.answer('Atlas?',rows)
+            self.assertEqual(call.call_count,4)
+            self.assertEqual(set(answer[0]['refs']),{'S0','S1','S2','S3'})
+            self.assertEqual(analyst.answer_limited,0)
+
+    def test_question_truncation_splits_and_discloses_remaining_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            analyst=self.make(Path(tmp))
+            rows=self.rows()
+            def fake(data,allowed,instruction):
+                if len(allowed)>2 or 'S7' in allowed:
+                    raise OutputLimit('length')
+                return {'details':[dict(text=r['text'],refs=[r['id']]) for r in data['evidence']]}
+            with patch.object(analyst,'call',side_effect=fake):
+                answer=analyst.answer('Bölüm?',rows)
+            self.assertEqual({r for item in answer for r in item['refs']},{f'S{i}' for i in range(7)})
+            self.assertEqual(analyst.answer_limited,1)
+            with patch.object(analyst,'call',side_effect=ValueError('model unavailable')):
+                with self.assertRaisesRegex(ValueError,'model unavailable'):
+                    analyst.answer('Bölüm?',rows)
