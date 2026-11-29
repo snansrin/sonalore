@@ -40,7 +40,8 @@ def activity_spans(turns, start=None, end=None):
 def attribution(start, end, turns):
     length = end - start
     if not math.isfinite(length) or length <= 0:
-        return dict(speaker='UNKNOWN', speaker_status='unassigned', speaker_candidates=[])
+        return dict(speaker='UNKNOWN', speaker_status='unassigned', speaker_candidates=[],
+                    speaker_overlap=0.0)
     totals = defaultdict(float)
     overlap = 0.
     for a, b, labels in activity_spans(turns, start, end):

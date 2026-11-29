@@ -295,6 +295,24 @@ class Tests(unittest.TestCase):
         self.assertEqual([row['speaker'] for row in rows], ['A', 'UNKNOWN', 'A', 'UNKNOWN'])
         self.assertEqual(rows[1]['speaker_status'], 'overlap')
         self.assertEqual(rows[1]['speaker_candidates'], ['A', 'Z'])
+    def test_zero_duration_word_does_not_abort_speaker_grouping(self):
+        from sonalore.speaker_evidence import attribution
+        # Whisper can emit punctuation or words with identical timestamps.
+        words = [dict(start=1.0,end=1.0,text='Merhaba',probability=.8),
+                 dict(start=1.0,end=1.0,text='!',probability=.9),
+                 dict(start=1.1,end=1.5,text=' Dünya',probability=.7)]
+        rows = group_words(words, [])
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['text'],'Merhaba! Dünya')
+        self.assertEqual(rows[0]['speaker_status'],'unassigned')
+        self.assertEqual(rows[0]['speaker_overlap'],0.0)
+        self.assertAlmostEqual(rows[0]['confidence'],.8)
+        # No measurable interval must never invent an assigned speaker.
+        evidence=attribution(1.0,1.0,[dict(start=0,end=2,speaker='A')])
+        self.assertEqual(evidence['speaker'],'UNKNOWN')
+        self.assertEqual(evidence['speaker_overlap'],0.0)
+        self.assertEqual(evidence['speaker_candidates'],[])
+
     def test_speakers(self):
         w=[dict(start=0,end=1,text=' Merhaba'),dict(start=1,end=2,text=' Selam')]
         t=[dict(start=0,end=1,speaker='A'),dict(start=1,end=2,speaker='B')]
