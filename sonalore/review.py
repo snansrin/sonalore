@@ -8,7 +8,7 @@ import subprocess
 import os
 from pathlib import Path
 from .core import load, save, key
-from .media_clock import audio_selector
+from .media_clock import audio_selector, track_index
 
 
 def verify_playback_source(path, signature):
@@ -18,6 +18,33 @@ def verify_playback_source(path, signature):
     current = Path(path).stat()
     if signature != [current.st_size, current.st_mtime_ns, current.st_ino]:
         raise ValueError('Kaynak dosya analizden sonra değişti. Doğru sesi dinlemek için kaydı yeniden analiz edin.')
+
+
+def playback_start(value, duration=None):
+    """Parse an explicit source time, not an estimated running clock."""
+    if not isinstance(value, str) or len(value) > 16:
+        raise ValueError('Başlangıç zamanı geçersiz.')
+    parts = value.strip().split(':')
+    if len(parts) not in (2, 3) or any(not re.fullmatch(r'[0-9]{1,6}', p) for p in parts):
+        raise ValueError('Başlangıç zamanını dk:sn veya sa:dk:sn olarak yazın.')
+    numbers = [int(p) for p in parts]
+    if numbers[-1] >= 60 or (len(numbers) == 3 and numbers[-2] >= 60):
+        raise ValueError('Dakika ve saniye alanlarını kontrol edin.')
+    seconds = sum(n * 60 ** i for i, n in enumerate(reversed(numbers)))
+    if isinstance(duration, (int, float)) and math.isfinite(duration) and duration > 0 and seconds >= duration:
+        raise ValueError('Başlangıç zamanı kayıt süresinin dışında.')
+    return seconds
+
+
+def recording_playback_source(data):
+    """Resolve a single report's exact media and audio ordinal before play."""
+    if not isinstance(data, dict) or not isinstance(data.get('source'), str) or not data['source'].strip():
+        raise ValueError('Orijinal ses dosyası bulunamadı; kaynağı yeniden bağlayın.')
+    source = Path(data['source'])
+    if not source.is_file():
+        raise ValueError('Orijinal ses dosyası bulunamadı; kaynağı yeniden bağlayın.')
+    verify_playback_source(source, data.get('source_signature'))
+    return source, track_index(data)
 
 
 def playback_command(path, start=0, duration=None, *, speed=1.0, volume=80, audio_index=0):

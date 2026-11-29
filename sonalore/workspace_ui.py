@@ -183,6 +183,9 @@ class Workspace:
             self.panel.pack_forget()
             self.app.workspace_panes.pack(fill='both',expand=True)
             return
+        if self.app.player is not None:
+            self.app.stop_player()
+        self.app.close_recording_player()
         self.app.workspace_panes.pack_forget()
         self.panel.pack(fill='both',expand=True)
         self.heading.configure(text='Bilgi hafızası' if view=='memory' else dict(NAV)[view])
@@ -225,12 +228,13 @@ class Workspace:
         view,query=self.view,self.query.get()
         self.completed_query=query
         task_status=self.task_filter.get() if view=='tasks' else 'Tümü'
+        home, events = self.app.home, self.events
         def worker():
-            try: result=snapshot(self.app.home,view,query,cancel=cancel,
+            try: result=snapshot(home,view,query,cancel=cancel,
                                  task_status=None if task_status=='Tümü' else task_status)
             except InterruptedError: return
             except Exception: result=None
-            self.events.put((generation,result))
+            events.put((generation,result))
         threading.Thread(target=worker,daemon=True).start()
         self.timer=self.root.after(100,self.poll)
 

@@ -50,3 +50,13 @@ Tüy/dalga çizimi SonaLore yazısının solunda ve kutusuz kalır. Açık temad
 ### Transkript taslağı (UI-03)
 
 Geçerli metin düzeltmeleri 650 ms yazma duraklamasından sonra veya başka bölüme geçerken mevcut revizyon kimliğine bağlı yerel taslağa atomik yazılır. Kapatırken sakla/sil/dön seçenekleri vardır. Geçersiz metin son geçerli taslağı değiştirmez; hata görünür. Aktif rapor yalnız açıkça Uygula işlemi ile değişir. Yeni bağımlılık yoktur.
+
+### Ana kayıt oynatıcısı (UI-02, kısmi)
+
+Kayıt görünümündeki sabit alt panelde açık başlangıç zamanından dinleme, durdurma, hız/ses tercihi ve kaynak bölümleri bulunur. Her dinlemede güncel kaynak bağlantısı, dosya imzası ve seçili ses izi tekrar denetlenir; kaynak değişirse oynatma başlamaz. Eski imzasız kayıtlar doğrulanmış olarak gösterilmez. Başka kayda veya çalışma alanına geçince oynatma durur. Zaman alanı gerçek zamanlı oynatma konumu değildir. Duraklat/devam, anlık seek, A/B ve medya saati doğrulaması ayrı açık işlerdir.
+
+Küçük pencerelerde arama satırı önceliklidir; metin-only raporda oynatıcı gösterilmez. Ses/hız seçenekleri ve kaynak bölümleri kompakt menüye alınır.
+
+Oynatıcı yalnız yeterli rapor yüksekliği olduğunda sabit alt paneldir. Dar/kısa ekran veya rapor araması sırasında Diğer işlemler → Ses oynatıcı (Ctrl+Shift+P) aynı denetimleri küçük ayrı pencerede sunar; rapor metni gizlenmez.
+
+Arşiv ve dalga formu arka plan işçileri yalnız veri ve sonuç kuyruğunu tutar; Tk bileşenlerini taşımaz. Çalışma alanından ayrılırken oynatıcı penceresi kapanır. Windows kapanış yarışı için regresyon doğrulaması gereklidir.

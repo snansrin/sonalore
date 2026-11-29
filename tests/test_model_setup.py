@@ -7,6 +7,65 @@ from sonalore import model_setup as setup
 
 
 class LocalModelSetupTests(unittest.TestCase):
+    def test_partial_preparation_is_recorded_and_retry_revalidates(self):
+        from sonalore.core import load
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d)/'components.json'
+            with patch.object(setup,'ensure_ffmpeg') as ffmpeg, \
+                 patch.object(setup,'prepare_whisper') as whisper, \
+                 patch.object(setup,'prepare_llm',side_effect=RuntimeError('unavailable')) as llm, \
+                 patch.object(setup,'prepare_embedding') as embedding, \
+                 patch.object(setup,'prepare_speakers') as speakers:
+                with self.assertRaises(RuntimeError):
+                    setup.prepare_components('small','qwen2.5:3b',state)
+                self.assertEqual(load(state)['components'],{
+                    'ffmpeg':'ready','whisper':'ready','llm':'failed',
+                    'embedding':'unchecked','speakers':'unchecked'})
+                embedding.assert_not_called()
+                speakers.assert_not_called()
+                summary=setup.preparation_summary(state)
+                self.assertIn('Son hazırlık başarısız',summary)
+                self.assertIn('Whisper (small)',summary)
+                self.assertIn('Yerel dil modeli (qwen2.5:3b)',summary)
+                llm.side_effect=None
+                setup.prepare_components('small','qwen2.5:3b',state)
+                self.assertTrue(all(v=='ready' for v in load(state)['components'].values()))
+                self.assertEqual(whisper.call_count,2)
+                self.assertEqual(ffmpeg.call_count,2)
+                embedding.assert_called_once()
+                speakers.assert_called_once()
+
+    def test_interrupted_preparation_is_not_reported_as_ready(self):
+        from sonalore.core import load
+        with tempfile.TemporaryDirectory() as d:
+            state=Path(d)/'components.json'
+            with patch.object(setup,'ensure_ffmpeg'), patch.object(setup,'prepare_whisper',side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    setup.prepare_components('small','qwen2.5:3b',state)
+            self.assertEqual(load(state)['components']['whisper'],'cancelled')
+            self.assertEqual(load(state)['components']['llm'],'unchecked')
+            self.assertIn('İptal edildi',setup.preparation_summary(state))
+
+    @unittest.skipUnless(__import__('os').environ.get('DISPLAY') or __import__('os').name=='nt','desktop display needed')
+    def test_first_setup_consent_is_not_repeated_after_failure(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        from sonalore.core import load
+        with tempfile.TemporaryDirectory() as d:
+            root=create_root()
+            try:
+                app=Studio(root,Path(d))
+                with patch('sonalore.desktop.messagebox.askyesno',return_value=True) as consent, \
+                     patch.object(app,'spawn') as spawn:
+                    app.first_model_setup()
+                    app.first_model_setup()
+                    consent.assert_called_once()
+                    spawn.assert_called_once()
+                    self.assertIn('--state-file',spawn.call_args.args[0])
+                self.assertEqual(load(app.model_setup_marker)['decision'],'attempted')
+            finally:
+                root.destroy()
+
     def test_ram_recommendation(self):
         self.assertEqual(setup.recommended_llm(4), 'qwen2.5:1.5b')
         self.assertEqual(setup.recommended_llm(8), 'qwen2.5:3b')
