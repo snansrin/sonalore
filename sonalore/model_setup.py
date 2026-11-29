@@ -261,11 +261,63 @@ def prepare_speakers():
     stage('Yerel konuşmacı motoru hazır')
 
 
+COMPONENTS = (('ffmpeg','FFmpeg'), ('whisper','Whisper'), ('llm','Yerel dil modeli'),
+              ('embedding','Hafıza modeli'), ('speakers','Konuşmacı modeli'))
+COMPONENT_STATES = {'unchecked':'Henüz kontrol edilmedi','checking':'Kontrol yarıda kalmış olabilir',
+                    'ready':'Son hazırlık başarılı','failed':'Son hazırlık başarısız',
+                    'cancelled':'İptal edildi'}
+
+
+def preparation_summary(path):
+    """Historical preparation results, not a live readiness assertion."""
+    try:
+        from .core import load
+        state = load(Path(path))
+        if not isinstance(state, dict) or state.get('version') != 1 or not isinstance(state.get('components'),dict):
+            raise ValueError('invalid state')
+        components = state['components']
+        header = ['Son hazırlık kaydı (güncel durum yeniden kontrol edilir):']
+        for key, label in COMPONENTS:
+            status = components.get(key)
+            header.append(label + ': ' + COMPONENT_STATES.get(status,'Bilinmiyor') if isinstance(status,str)
+                          else label + ': Bilinmiyor')
+        return '\n'.join(header)
+    except (OSError,ValueError,TypeError):
+        return 'Henüz bileşen bazında hazırlık kaydı yok. Mevcut modeller yeniden kullanılabilir.'
+
+
+def prepare_components(whisper, model, state_file=None):
+    from .core import save
+    state = {'version':1, 'whisper':whisper, 'llm':model,
+             'components':{key:'unchecked' for key,_ in COMPONENTS}}
+    def update(key=None,status=None):
+        if key is not None:
+            state['components'][key] = status
+        if state_file is not None:
+            save(Path(state_file),state)
+    update()
+    steps = (('ffmpeg',ensure_ffmpeg), ('whisper',lambda:prepare_whisper(whisper)),
+             ('llm',lambda:prepare_llm(model)), ('embedding',prepare_embedding),
+             ('speakers',prepare_speakers))
+    for key, prepare in steps:
+        update(key,'checking')
+        try:
+            prepare()
+        except KeyboardInterrupt:
+            update(key,'cancelled')
+            raise
+        except (OSError,ValueError,RuntimeError,ImportError,subprocess.SubprocessError):
+            update(key,'failed')
+            raise
+        update(key,'ready')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--whisper', default='auto')
     parser.add_argument('--llm', required=True)
     parser.add_argument('--consent', action='store_true')
+    parser.add_argument('--state-file', type=Path)
     args = parser.parse_args(argv)
     if not args.consent:
         parser.error('Model kurulumu için kullanıcı onayı gerekir.')
@@ -274,14 +326,15 @@ def main(argv=None):
         if args.whisper == 'auto':
             from .hardware import choose, probe
             args.whisper = choose(**probe())['model']
-        ensure_ffmpeg()
-        prepare_whisper(args.whisper)
-        prepare_llm(args.llm)
-        prepare_embedding()
-        prepare_speakers()
+        local_model_name(args.llm)
+        if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._/:\-]*', args.llm):
+            raise ValueError('Geçersiz Ollama model adı.')
+        prepare_components(args.whisper,args.llm,args.state_file)
         stage('Ses, konuşmacı, yapay zekâ ve hafıza modelleri hazır', 100)
         return 0
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+    except KeyboardInterrupt:
+        return 130
+    except (OSError, ValueError, RuntimeError, ImportError, subprocess.SubprocessError) as exc:
         print('Model hazırlığı başarısız: ' + str(exc), file=sys.stderr, flush=True)
         return 1
 
