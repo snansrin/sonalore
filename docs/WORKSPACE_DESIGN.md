@@ -46,3 +46,7 @@ Uygulama içindeki marka, mevcut SonaLore tüy/dalga çiziminin altın piksel ma
 ### Onaylanan Studio yönü
 
 Tüy/dalga çizimi SonaLore yazısının solunda ve kutusuz kalır. Açık temada mavi, koyu temada altın birincil eylemler; kaynaklı karar/görev adedi ve ilgili rapora geçiş; kaydırılabilir kuyruk. Yüzde yalnız işçinin bildirdiği geçerli aşama yüzdesidir, toplam analiz yüzdesi değildir. Belirsiz sürelerde yüzde gösterilmez. Tasarım örneğindeki sahte kayıtlar veya dış belge bağlantıları kullanılmaz. Fiziksel Windows ekranı ve bütünleşik oynatıcı hâlâ kabul testine tabidir.
+
+### Transkript taslağı (UI-03)
+
+Geçerli metin düzeltmeleri 650 ms yazma duraklamasından sonra veya başka bölüme geçerken mevcut revizyon kimliğine bağlı yerel taslağa atomik yazılır. Kapatırken sakla/sil/dön seçenekleri vardır. Geçersiz metin son geçerli taslağı değiştirmez; hata görünür. Aktif rapor yalnız açıkça Uygula işlemi ile değişir. Yeni bağımlılık yoktur.

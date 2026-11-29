@@ -20,6 +20,12 @@ Bu belge, önceki SL-01–SL-29 planını ve son kullanıcı isteklerini birleş
 - Kullanıcının bildirdiği yaklaşık 20 GB tüketimin dosya bazlı ölçümü yok. Fiziksel cihaz erişimi, imza anahtarı, izinli ses kayıtları, gerçek model çalıştırma ortamı ve bağımsız ajan çalıştırma imkanları henüz sağlanmadı.
 - Son logo mevcut `sonalore/logo.png` dosyasına bağlandı; GitHub/Windows görünümü fiziksel olarak doğrulanmadı.
 
+### Sonraki doğrulamalar (29 Kasım 2026)
+
+- 0.3.9 ön sürümü yayımlandı: [Release](https://github.com/snansrin/sonalore/releases/tag/v0.3.9). İmzalı kararlı sürüm değildir. Başlangıç envanteri yukarıda tarihsel kayıt olarak korunur.
+- PR [#56](https://github.com/snansrin/sonalore/pull/56), [CI](https://github.com/snansrin/sonalore/actions/runs/46255613038): Windows/Linux testleri ve paket smoke geçti; Windows aynı paket tekrar kurulumunda runtime 289912229 bayt kaldı. Fiziksel cihaz toplam disk ölçümü değildir. DATA-01 manifest ve kurtarma doğrulaması kısmi; atomik aktif işaretçi açık.
+- PR [#57](https://github.com/snansrin/sonalore/pull/57), [CI](https://github.com/snansrin/sonalore/actions/runs/46257634674), main `749525f`: onaylanan GUI yönü, kaynaklı aday sayıları, sol logo çizimi, arşiv navigasyonu ve aşama ilerlemesi; dört matris ve iki paket smoke başarılı. UI-01/04/05 kısmi; gerçek ekran/DPI/pilot açık.
+
 ## A — Önce çalışan ve güvenli dağıtım
 
 - [ ] **REL-01 / P0 / SL-01:** Mevcut main CI kuyruk nedenini incele; en yeni commitin Windows/Linux matrisini ve iki kurulum smoke testini tamamlat. Başarısız adımların loglarını düzelt, eski kuyruğa alınmış yayın işlerinin yeni sürümü yanlış committen yayımlamasını engelle. Dal koruması, zorunlu test, en az yetki, SHA sabitleme ve başarısız adayın yayınlanmaması testi. Main'e doğrudan kontrolsüz push durdurulmalı. Açık PR'ları uzlaştır.
