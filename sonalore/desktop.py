@@ -1386,7 +1386,7 @@ class Studio:
         if self.job: return
         root=Path(__file__).resolve().parents[1]
         if not isolation_ready(self.home):
-            if messagebox.askyesno('Deneysel ses izolasyonu','İki sesin örtüştüğü kısa bölümleri ayırmak için bağımsız CPU ortamı ve yaklaşık 113 MB model hazırlanacak. PyTorch CPU ve bağımlılıkları ayrıca birkaç GB disk alanı kullanabilir; en az 4 GiB boş alan gerekir. Bu özellik isteğe bağlıdır. Model İngilizce seslerle eğitilmiştir; Türkçe sonuç garanti değildir. Kurulum başlatılsın mı?',parent=self.root):
+            if messagebox.askyesno('Deneysel ses izolasyonu','İki sesin örtüştüğü kısa bölümleri ayırmak için bağımsız CPU ortamı ve yaklaşık 113 MB model hazırlanacak. PyTorch CPU ve bağımlılıkları ayrıca birkaç GB disk alanı kullanabilir; en az 4 GiB boş alan gerekir. Bu özellik isteğe bağlıdır. Model İngilizce seslerle eğitilmiştir. Dört kontrollü Türkçe test karışımının üçünde kalite düştü; bu deneysel özellik yanlış ayrım üretebilir. Kurulum başlatılsın mı?',parent=self.root):
                 self.spawn([sys.executable,'-u','-m','sonalore.isolation','prepare',str(self.home)],cwd=root,kind='isolation-setup')
             return
         data=self.selected_data()
@@ -1403,7 +1403,7 @@ class Studio:
         window=tk.Toplevel(self.root); window.title('SonaLore · Deneysel ses izolasyonu'); window.transient(self.root)
         panel=ttk.Frame(window,padding=18); panel.pack(fill='both',expand=True)
         ttk.Label(panel,text='İki sesi ayır',font=(self.family,18,'bold')).pack(anchor='w')
-        ttk.Label(panel,text='İki kişinin üst üste konuştuğu 1–12 saniyelik bölümü seç. İki anonim ses dosyası üretilir; kimlik veya kusursuz ayrım garantisi yoktur.',wraplength=430).pack(anchor='w',pady=(5,10))
+        ttk.Label(panel,text='İki kişinin üst üste konuştuğu 1–12 saniyelik bölümü seç. İki anonim ses dosyası üretilir; dört kontrollü Türkçe test karışımının üçünde kalite düştü. Sonucu orijinal kayıtla karşılaştırın. Kimlik veya kusursuz ayrım garantisi yoktur.',wraplength=430).pack(anchor='w',pady=(5,10))
         windows=overlap_windows(data.get('speaker_turns') or [], data.get('duration') or 0)
         start=tk.StringVar(master=window,value='0'); end=tk.StringVar(master=window,value='8')
         if windows:

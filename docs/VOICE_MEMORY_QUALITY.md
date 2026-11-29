@@ -54,3 +54,11 @@ Dinle ve düzelt ekranında mevcut anonim etiket veya yeni yerel etiket seçileb
 ### Kontrollü gerçek Türkçe kaynak karışımı
 
 Aynı sabit FLEURS sürümünden deterministik sekiz en az beş saniyelik kaynak parçasıyla dört adet yedi saniyelik, üç saniye örtüşen karışım. Temiz referans kanallar ayrı saklanır, gerçek kurulu SepFormer iki anonim kanal için SI-SDRi ölçülür. Sherpa .70/.75/.80/.85/.90 eşikleri 20 ms enerji tabanlı kaynak aktivitesi DER proxy metriği ile karşılaştırılır; ilk iki karışım kalibrasyon, kalan iki karışım sabit doğrulama. İnsan etiketli doğal konuşmacı DER değildir, ayrı dosyaların farklı kişi olduğunu veya yakın tınıyı kanıtlamaz. Varsayılan eşik değiştirilmez. Yalnız sayısal CI artefaktları; kullanıcı verisi ve ham kayıtlar dışarı aktarılmaz. Sonuçlar bekleniyor.
+
+### Ölçülen kontrollü karışım sonucu
+
+CI 46317705743: dört karışımda SepFormer SI-SDRi sırasıyla -5.437, +1.798, -0.625, -1.902 dB; ortalama -1.542 dB. Held-out enerji aktivitesi DER proxy %33.55; eşiklerin sonucu aynı, 0.80 korunur. İzolasyon uyarısı UI'da güçlendirildi; deneysel çıktı asıl kaynağı değiştirmez. Bu ölçümde model geliştirmesi kabul edilmedi.
+
+### Gerçek diyalog doğrulama ve izolasyon adayları
+
+Real-TurnTurk (Apache-2.0, Bayrak et al., 2026, arXiv:2608.22071; https://huggingface.co/datasets/tugrulbayrak/Real-TurnTurk), sabit cfe5a85098654fffe01d5a18f58ffa15bd29913a. rec01 ve rec05 kalibrasyon; rec04 ve rec06 doğrulama, konuşmacı kimliği grupları kesişmez. Her diyalog ilk 120 saniye, ayrı kanallar aynı kazanç ile toplanır. Yayımlanmış ayrı-kanal Silero VAD aktivite etiketlerine karşı DER (insan sınır etiketi değildir). Her diyalogdan ayrı, örtüşmeli 8 saniyelik pencereler; ham SepFormer ile referans gerektirmeyen eşit artık dağıtımı ve güç ağırlıklı mixture consistency adayları karşılaştırılır. Yalnız kalibrasyon grubuyla aday seçilir, doğrulama grubunda raporlanır. Yüz verisi veya transkript indirilmez; sadece sayısal metrikler artefakt olur. Hiçbir varsayılan eşik veya model henüz değiştirilmez. Sonuçlar bekleniyor.
