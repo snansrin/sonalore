@@ -115,6 +115,26 @@ class LocalModelSetupTests(unittest.TestCase):
             self.assertEqual(whisper.return_value.transcribe.call_count, 2)
             self.assertFalse(any('indiriliyor' in call.args[0] for call in progress.call_args_list))
 
+    def test_embedding_ready_skips_pull_and_checks_vector(self):
+        with patch.object(setup, 'model_ready', return_value=True), \
+                patch.object(setup.subprocess, 'run') as run, \
+                patch.object(setup, 'api', return_value={'embeddings': [[1.] * 16]}) as api:
+            setup.prepare_embedding()
+            run.assert_not_called()
+            self.assertEqual(api.call_args.args[0], '/api/embed')
+
+    def test_embedding_invalid_vector_fails(self):
+        with patch.object(setup, 'model_ready', return_value=True), \
+                patch.object(setup, 'api', return_value={'embeddings': [[0.] * 16]}):
+            with self.assertRaises(ValueError):
+                setup.prepare_embedding()
+
+    def test_ready_speaker_model_skips_installation(self):
+        with patch('sonalore.open_speakers.ready', return_value=True), \
+                patch('sonalore.open_speakers.prepare') as prepare:
+            setup.prepare_speakers()
+            prepare.assert_not_called()
+
     def test_cloud_models_rejected(self):
         with patch.object(setup, 'ensure_ollama') as ensure:
             with self.assertRaises(ValueError):
