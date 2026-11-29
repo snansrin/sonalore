@@ -6,7 +6,7 @@ from .knowledge_graph import open_graph
 import threading
 import tkinter as tk
 from tkinter import ttk,messagebox
-from .memory import search_memory
+from .memory import search_memory, search_ledger
 from .archive import report_index
 
 
@@ -15,15 +15,17 @@ def open_memory(app):
     w.geometry(f'{min(830,int(w.winfo_screenwidth()*.9))}x{min(640,int(w.winfo_screenheight()*.85))}')
     frame=ttk.Frame(w,padding=18); frame.pack(fill='both',expand=True)
     ttk.Label(frame,text='Bilgi hafızan',font=(app.family,19,'bold')).pack(anchor='w')
-    ttk.Label(frame,text='Geçmiş kayıtlarında bir konu, kişi etiketi veya terim ara. Sonuçlar kaynak metne dayanır.',wraplength=650).pack(anchor='w',pady=(4,12))
+    ttk.Label(frame,text='Geçmiş kayıtlarında konu, kişi, karar veya görev ara. Not adayları ile kaynak transkript birbirinden ayrılır.',wraplength=650).pack(anchor='w',pady=(4,12))
     query=tk.StringVar(master=w); status=tk.StringVar(master=w,value='Kayıtlar cihazında kalır. Arama, kelime eşleşmesine dayanır.')
     top=ttk.Frame(frame); top.pack(fill='x')
     semantic=tk.BooleanVar(master=w,value=False)
+    notes_enabled=tk.BooleanVar(master=w,value=True)
     mode=ttk.Frame(frame); mode.pack(fill='x',pady=(5,0))
     ttk.Checkbutton(mode,text='Anlamsal arama',variable=semantic).pack(side='left')
+    ttk.Checkbutton(mode,text='Karar ve görev notları',variable=notes_enabled).pack(side='left',padx=8)
     entry=ttk.Entry(top,textvariable=query); entry.pack(side='left',fill='x',expand=True)
-    table=ttk.Treeview(frame,columns=('title','time','excerpt'),show='headings',selectmode='browse')
-    for col,label,width in [('title','Kayıt',175),('time','Zaman',90),('excerpt','Kaynak metin',450)]:
+    table=ttk.Treeview(frame,columns=('title','time','kind','excerpt'),show='headings',selectmode='browse')
+    for col,label,width in [('title','Kayıt',150),('time','Zaman',85),('kind','Tür',125),('excerpt','İçerik',350)]:
         table.heading(col,text=label); table.column(col,width=width,stretch=col=='excerpt')
     area=ttk.Frame(frame); area.pack(fill='both',expand=True,pady=10)
     # The Treeview has frame as master; use it directly with an adjacent scrollbar.
@@ -43,8 +45,8 @@ def open_memory(app):
         results_query[0]=value[2]
         graph.configure(state='normal' if results else 'disabled')
         for i,r in enumerate(results):
-            table.insert('','end',iid=str(i),values=(r['title'],r['time'],r['text']))
-        status.set(f'{len(results)} kaynak bölüm · '+value[1])
+            table.insert('','end',iid=str(i),values=(r['title'],r['time'],r.get('kind','Transkript'),r['text']))
+        status.set(f'{len(results)} sonuç · '+value[1])
     def run(event=None):
         if search.instate(['disabled']): return
         text=query.get().strip()
@@ -52,6 +54,12 @@ def open_memory(app):
         table.delete(*table.get_children()); results.clear(); graph.configure(state='disabled')
         search.configure(state='disabled'); prepare.configure(state='disabled'); status.set('Yerel arşiv aranıyor…')
         use_semantic=semantic.get()
+        include_notes=notes_enabled.get()
+        def complete(hits, message):
+            notes = search_ledger(app.home,text) if include_notes else []
+            if notes:
+                message += f' · {len(notes)} not adayı (kaynağı doğrulayın).'
+            events.put(('ok',(hits + notes,message,text)))
         def worker():
             try:
                 if use_semantic:
@@ -59,11 +67,11 @@ def open_memory(app):
                         hits,info=search_semantic(app.home,text,cancel=cancelled,progress=lambda a,b:events.put(('progress',(a,b))))
                         message=f'Anlamsal benzerlik · {info["scanned"]} bölüm tarandı. Benzerlik doğruluk değildir.'
                         if info['truncated']: message+=' Yalnızca son 600 bölüm.'
-                        events.put(('ok',(hits,message,text)))
+                        complete(hits,message)
                     except InterruptedError: return
                     except (OSError,ValueError,RuntimeError,KeyError,TypeError):
-                        if not cancelled.is_set(): events.put(('ok',(search_memory(app.home,text),'Anlamsal model hazır değil veya hata verdi; kelime araması kullanıldı.',text)))
-                else: events.put(('ok',(search_memory(app.home,text),'Kelime eşleşmesi · En çok 60 sonuç.',text)))
+                        if not cancelled.is_set(): complete(search_memory(app.home,text),'Anlamsal model hazır değil veya hata verdi; kelime araması kullanıldı.')
+                else: complete(search_memory(app.home,text),'Kelime eşleşmesi · En çok 60 transkript sonucu.')
             except Exception: events.put(('error',None))
         threading.Thread(target=worker,daemon=True).start()
         timer[0]=w.after(100,poll)
