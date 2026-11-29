@@ -78,6 +78,28 @@ def clean_turns(turns):
     return result
 
 
+def overlap_windows(turns, duration, limit=30):
+    """Candidate windows for the existing experimental two-channel separator."""
+    if not isinstance(duration, (float, int)) or not math.isfinite(duration) or duration < 1:
+        return []
+    result = []
+    for start, end, labels in activity_spans(turns, 0., duration):
+        if len(labels) < 2 or end - start < .10:
+            continue
+        while start < end and len(result) < limit:
+            last = min(end, start + 12)
+            first = start
+            if last - first < 1:
+                last = min(duration, first + 1)
+                first = max(0., last - 1)
+            if last - first >= 1:
+                result.append(dict(start=first, end=last, speakers=list(labels)))
+            start += 12
+        if len(result) >= limit:
+            break
+    return result
+
+
 STATUS_LABELS = {
     'overlap': 'Üst üste konuşma · konuşmacı belirsiz',
     'boundary': 'Konuşmacı geçişi · kontrol et',
