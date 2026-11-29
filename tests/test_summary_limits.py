@@ -74,3 +74,31 @@ class SummaryLimitsTests(unittest.TestCase):
             call.assert_not_called()
             self.assertEqual(mode,'extractive')
             self.assertEqual(notes['details'][0]['text'],rows[0]['text'].strip())
+
+    def test_actual_length_response_is_not_cached_and_good_response_is_reused(self):
+        import io
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            analyst=self.make(root)
+            analyst.a.context=16384
+            analyst.a.predict=2048
+            analyst.model_digest='sha256:test'
+            group=[dict(id='S1',speaker='A',text='Atlas')]
+            truncated=dict(done_reason='length',message=dict(content='{"details":['),
+                           prompt_eval_count=100,eval_count=2048)
+            valid=dict(done_reason='stop',message=dict(content=json.dumps(extract(group))),
+                       prompt_eval_count=100,eval_count=50)
+            with patch('sonalore.summary.build_opener') as opener:
+                opener.return_value.open.side_effect=[
+                    io.BytesIO(json.dumps(truncated).encode()),
+                    io.BytesIO(json.dumps(valid).encode())]
+                with self.assertRaises(OutputLimit):
+                    analyst.call(group,{'S1'})
+                self.assertFalse(list((root/'cache').rglob('*.json')))
+                result=analyst.call(group,{'S1'})
+                self.assertEqual(result['details'][0]['refs'],['S1'])
+                self.assertEqual(analyst.call(group,{'S1'}),result)
+                self.assertEqual(opener.return_value.open.call_count,2)
+                self.assertEqual(analyst.calls,2)
+                self.assertEqual(analyst.output_tokens,2098)

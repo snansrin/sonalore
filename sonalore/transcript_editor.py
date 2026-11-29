@@ -342,7 +342,7 @@ class TranscriptEditor:
         model=data.get('llm') or app.llm.get().strip()
         try: old=load(directory/'notes.json')
         except (OSError,ValueError): old={}
-        if old.get('mode')=='ollama' and not model:
+        if old.get('mode') in ('ollama','mixed') and not model:
             messagebox.showinfo('Yerel model','Önce önceki raporun Ollama modelini gelişmiş ayarlara yaz.',parent=self.window); return
         path=self.draft_path
         try:
