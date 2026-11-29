@@ -181,3 +181,60 @@ class SummaryLimitsTests(unittest.TestCase):
             self.assertEqual(pct[-1],100)
             self.assertEqual(analyst.answer_limited,1)
             self.assertEqual({r for n in result for r in n['refs']},{f'S{i}' for i in range(7)})
+
+
+    def test_cancel_while_local_response_is_blocked_does_not_cache_partial_result(self):
+        import os
+        import io
+        import json
+        import threading
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            analyst=self.make(root)
+            analyst.a.context=16384
+            analyst.a.predict=2048
+            analyst.model_digest='sha256:test'
+            group=[dict(id='S1',speaker='A',text='Atlas')]
+            cancel=root/'cancel'
+            entered=threading.Event()
+            release=threading.Event()
+            returned=threading.Event()
+            def blocked(*args,**kwargs):
+                entered.set()
+                release.wait(5)
+                returned.set()
+                return io.BytesIO(json.dumps(dict(done_reason='stop',
+                    message=dict(content=json.dumps(extract(group))))).encode())
+            def cancel_after_request():
+                if entered.wait(3):
+                    cancel.touch()
+            trigger=threading.Thread(target=cancel_after_request,daemon=True)
+            trigger.start()
+            started=time.monotonic()
+            try:
+                with patch.dict(os.environ,{'SONALORE_CANCEL_FILE':str(cancel)}), \
+                     patch('sonalore.summary.build_opener') as opener:
+                    opener.return_value.open.side_effect=blocked
+                    with self.assertRaises(KeyboardInterrupt):
+                        analyst.call(group,{'S1'})
+                    self.assertTrue(entered.is_set())
+                    self.assertFalse(returned.is_set())
+                    self.assertLess(time.monotonic()-started,3)
+                    self.assertFalse(list((root/'cache').rglob('*.json')))
+                    self.assertEqual(analyst.calls,0)
+            finally:
+                release.set()
+                trigger.join(3)
+                self.assertTrue(returned.wait(3))
+            self.assertFalse(list((root/'cache').rglob('*.json')))
+
+    def test_response_wait_propagates_errors(self):
+        import os
+        from sonalore.progress import wait_for_response
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{'SONALORE_CANCEL_FILE':str(Path(tmp)/'cancel')}):
+            self.assertEqual(wait_for_response(lambda:42),42)
+            def broken():
+                raise OSError('local connection failed')
+            with self.assertRaisesRegex(OSError,'local connection failed'):
+                wait_for_response(broken)
