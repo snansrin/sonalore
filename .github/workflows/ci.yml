@@ -125,14 +125,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh run download "$GITHUB_RUN_ID" -n sonalore-release-candidate -D candidate
-      - name: Install and open the released package
+      - name: Install and verify automatic upgrade from previous public release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           VERSION=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          PLATFORM=linux
+          if [[ "$RUNNER_OS" == "Windows" ]]; then PLATFORM=windows; fi
+          gh api "repos/$GH_REPO/releases?per_page=100" > public-releases.json
+          PREVIOUS=$(python -c "import json,re,sys; v=lambda s:tuple(map(int,s.split('.'))); tags=[r['tag_name'][1:] for r in json.load(open('public-releases.json',encoding='utf-8')) if not r['draft'] and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+',r['tag_name'])]; print(max((t for t in tags if (0,3,11)<=v(t)<v(sys.argv[1])),key=v,default=''))" "$VERSION")
+          ARGS=()
+          if [[ -n "$PREVIOUS" ]]; then
+            NAME="SonaLore-$PREVIOUS-$PLATFORM.zip"
+            gh release download "v$PREVIOUS" --pattern "$NAME" --pattern "$NAME.sha256" --dir previous-release
+            ARGS+=(--previous-bundle "previous-release/$NAME" --manifest candidate/dist/release-manifest.json)
+          fi
           if [[ "$RUNNER_OS" == "Windows" ]]; then
-            python scripts/smoke_install_bundle.py "candidate/bundles/SonaLore-$VERSION-windows.zip" "$VERSION"
+            python scripts/smoke_install_bundle.py "candidate/bundles/SonaLore-$VERSION-$PLATFORM.zip" "$VERSION" "${ARGS[@]}"
           else
-            xvfb-run -a python scripts/smoke_install_bundle.py "candidate/bundles/SonaLore-$VERSION-linux.zip" "$VERSION"
+            xvfb-run -a python scripts/smoke_install_bundle.py "candidate/bundles/SonaLore-$VERSION-$PLATFORM.zip" "$VERSION" "${ARGS[@]}"
           fi
   publish-preview:
     name: Publish verified Windows and Linux packages

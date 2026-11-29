@@ -14,7 +14,7 @@ else:
     from install_bundle import long_path
 
 
-def run_smoke(bundle, version):
+def run_smoke(bundle, version, previous_bundle=None, manifest_path=None):
     bundle = bundle.resolve()
     expected = bundle.with_suffix('.zip.sha256').read_text(encoding='ascii').split()[0]
     assert hashlib.sha256(bundle.read_bytes()).hexdigest() == expected, 'ZIP checksum mismatch'
@@ -84,11 +84,85 @@ finally:
         print('Runtime logical bytes before and after identical install:', first_size, second_size)
         assert not (app/'.git').exists()
         print('Verified actual extracted installer and installed Studio', bundle.name)
+        if previous_bundle is not None:
+            exercise_upgrade(previous_bundle, manifest_path, extracted, root, app, python,
+                             first_python, env, run, runtime_bytes, version)
+
+def exercise_upgrade(previous_bundle, manifest_path, extracted, root, app, python,
+                     first_python, env, run, runtime_bytes, version):
+    """Run the previous published launcher against the exact tested candidate.
+    Only HTTP responses are simulated; actual pip install, health checks,
+    rollback journal and retained runtime are exercised on both platforms.
+    """
+    previous_bundle=previous_bundle.resolve()
+    assert hashlib.sha256(previous_bundle.read_bytes()).hexdigest()==previous_bundle.with_suffix(
+        '.zip.sha256').read_text(encoding='ascii').split()[0]
+    old= root/'previous'
+    old.mkdir()
+    with ZipFile(previous_bundle) as archive:
+        assert all('/' not in n and chr(92) not in n and n not in ('.','..') for n in archive.namelist())
+        archive.extractall(old)
+    # Reinstall the previously released package using its actual installer.
+    run([sys.executable,old/'install_bundle.py','--yes','--no-launch'])
+    old_marker=json.loads((app/'installed.json').read_text())
+    assert old_marker['wheel']!=f'sonalore-{version}-py3-none-any.whl'
+    assert os.path.samestat(first_python,python.stat())
+    # Verify data survives; no production archive or model is accessed.
+    data= root/'local'/'SonaLoreData' if os.name=='nt' else root/'data'/'sonalore'
+    data.mkdir(mode=0o700,parents=True,exist_ok=True)
+    sentinel=data/'upgrade-qa-sentinel.txt'
+    sentinel.write_text('keep user data',encoding='utf-8')
+    candidate=extracted/f'sonalore-{version}-py3-none-any.whl'
+    manifest=manifest_path.resolve()
+    # Run the exact old launch_studio.py under its own installed interpreter.
+    # Fixture responses mimic official GitHub Release asset metadata, not a fake pip.
+    harness = """import importlib.util,json,os,sys
+from pathlib import Path
+from unittest.mock import patch
+root,wheel,manifest=map(Path,sys.argv[1:])
+spec=importlib.util.spec_from_file_location('published_launcher',root/'launch_studio.py')
+module=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+raw=manifest.read_bytes()
+meta=json.loads(raw)
+payload=wheel.read_bytes()
+base=f'https://github.com/snansrin/sonalore/releases/download/{meta["tag"]}/'
+assets={wheel.name:payload,'release-manifest.json':raw}
+release=[dict(draft=False,tag_name=meta['tag'],target_commitish=meta['commit'],
+    assets=[dict(name=name,state='uploaded',size=len(data),browser_download_url=base+name)
+            for name,data in assets.items()])]
+def fetch(url,limit,timeout=5):
+    if url.startswith('https://api.github.com/repos/snansrin/sonalore/releases?'):
+        return json.dumps(release).encode()
+    return assets[url.removeprefix(base)]
+os.environ['HF_HUB_OFFLINE']='0'
+os.environ['SONALORE_AUTO_UPDATE']='1'
+with module.exclusive(root), patch.object(module,'public_bytes',side_effect=fetch):
+    notice=module.auto_update(root,Path(sys.executable))
+    assert notice and meta['version'] in notice,notice
+"""
+    run([python,'-I','-c',harness,app,candidate,manifest],cwd=app)
+    current=json.loads((app/'installed.json').read_text())
+    assert current['wheel']==candidate.name
+    assert current['sha256']==hashlib.sha256(candidate.read_bytes()).hexdigest()
+    assert not (app/'update-pending.json').exists()
+    assert {p.name for p in (app/'update-wheels').glob('*.whl')}=={candidate.name}
+    assert sentinel.read_text(encoding='utf-8')=='keep user data'
+    assert os.path.samestat(first_python,python.stat())
+    assert list(app.rglob('pyvenv.cfg'))==[app/'runtime'/'pyvenv.cfg']
+    assert not (app/'.git').exists()
+    run([python,'-I','-c',
+         'import sys,sonalore; assert sonalore.__version__==sys.argv[1]',version],cwd=app)
+    print('Verified real automatic update:',old_marker['wheel'],'->',candidate.name,
+          '; one runtime, preserved data, runtime bytes:',runtime_bytes())
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('bundle',type=Path)
     p.add_argument('version')
+    p.add_argument('--previous-bundle',type=Path)
+    p.add_argument('--manifest',type=Path)
     a=p.parse_args()
-    run_smoke(a.bundle,a.version)
+    if bool(a.previous_bundle)!=bool(a.manifest): p.error('previous bundle and manifest are both required')
+    run_smoke(a.bundle,a.version,a.previous_bundle,a.manifest)
