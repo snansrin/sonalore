@@ -71,6 +71,47 @@ class DesktopTests(unittest.TestCase):
             finally:
                 root.destroy()
 
+    @unittest.skipUnless(os.environ.get('DISPLAY') or os.name=='nt','desktop display needed')
+    def test_source_inspector_filters_entire_record_and_resets_selection(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        from sonalore.core import save
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            folder=home/'reports'/'Uzun toplantı'; folder.mkdir(parents=True)
+            (folder/'report.html').touch()
+            rows=[dict(id=f'S{i}',start=i,end=i+1,speaker='A' if i<160 else 'B',
+                       text='İnceleme hedefi' if i==170 else 'Toplantı') for i in range(181)]
+            save(folder/'transcript.json',dict(rows=rows))
+            root=create_root()
+            try:
+                app=Studio(root,home); app.refresh(select=folder); root.update()
+                self.assertEqual(app.inspector_range.get(),'1–80 / 181')
+                app.turn_inspector_page(2)
+                self.assertEqual(app.inspector_range.get(),'161–181 / 181')
+                app.inspector_sources.selection_set(10)
+                app.select_inspector_source()
+                with patch.object(app,'open_citation') as open_source:
+                    app.open_inspector_source()
+                    open_source.assert_called_once_with('S170')
+                app.inspector_query.set('inceleme HEDEFİ')
+                app.inspector_speaker.set('B')
+                app.filter_inspector()
+                self.assertEqual(app.inspector_visible_ids,('S170',))
+                self.assertTrue(app.inspector_open.instate(['disabled']))
+                self.assertEqual(app.inspector_count.get(),'1 / 181 kaynak')
+                app.inspector_speaker.set('A')
+                app.filter_inspector()
+                self.assertEqual(app.inspector_range.get(),'0 / 0')
+                self.assertTrue(app.inspector_next.instate(['disabled']))
+                app.filter.set('eşleşmeyen')
+                root.update()
+                self.assertEqual(app.inspector_query.get(),'')
+                self.assertEqual(app.inspector_speaker.get(),'Tümü')
+                self.assertEqual(app.inspector_visible_ids,())
+            finally:
+                root.destroy()
+
     def test_report_header_uses_real_duration_and_batch_count(self):
         rows = [dict(end=8),dict(end=11)]
         self.assertEqual(report_metadata(dict(rows=rows,duration=80), {'mode':'ollama'}),

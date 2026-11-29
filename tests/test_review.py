@@ -16,6 +16,16 @@ from sonalore.review import (
 from sonalore.cli import main
 
 class ReviewTests(unittest.TestCase):
+    def test_source_filter_uses_full_turkish_text_and_exact_speaker(self):
+        from sonalore.review import filter_citation_ids
+        citations={'S1':(dict(speaker='A',text='İş planı'),None),
+                   'S2':(dict(speaker='B',text='İŞ PLANI'),None),
+                   'S3':(dict(speaker='B',text='Sonuç'),None)}
+        self.assertEqual(filter_citation_ids(citations,'iş PLANİ'),('S1','S2'))
+        self.assertEqual(filter_citation_ids(citations,'iş','B'),('S2',))
+        self.assertEqual(filter_citation_ids(citations,'S3'),('S3',))
+        self.assertEqual(filter_citation_ids(citations,'olmayan'),())
+
     def test_explicit_playback_start_and_source_validation(self):
         self.assertEqual(playback_start('01:02'),62)
         self.assertEqual(playback_start('01:02:03'),3723)
