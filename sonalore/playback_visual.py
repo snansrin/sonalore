@@ -22,6 +22,7 @@ from .report import stamp
 from .review import verify_playback_source
 from .waveform import playback_waveform
 from .playback_levels import draw_levels
+from .voice_activity import analyze_vad, draw_vad
 from .waveform_clip import validate_intervals
 from .waveform_project import project_identity, project_path, save_project, load_project
 
@@ -174,6 +175,9 @@ class PlaybackVisual:
             self.app = app  # lightweight test doubles may not support weak references
         self.views = weakref.WeakSet()
         self.events = queue.Queue()
+        self.vad_events = queue.Queue()
+        self.vad_busy = False
+        self.vad_data = None
         self.generation = 0
         self.busy = False
         self.pending = None
@@ -213,6 +217,9 @@ class PlaybackVisual:
         view.levels = tk.Canvas(frame,height=50,highlightthickness=0)
         view.levels.pack(fill='x')
         view.levels.bind('<Configure>',self.configure_levels)
+        view.vad = tk.Canvas(frame,height=30,highlightthickness=0)
+        view.vad.pack(fill='x')
+        view.vad.bind('<Configure>',self.configure_vad)
         view.caption = ttk.Label(frame, text='Ses dalgası · dinleme başladığında görünür')
         view.caption.pack(anchor='w')
         view.on_position = weakref.WeakMethod(on_position) if on_position is not None else None
@@ -259,6 +266,8 @@ class PlaybackVisual:
         view.load_project_button.pack(side='left',padx=(4,0))
         view.trim_button = ttk.Button(edit_controls,text='Sessizlik kırp',command=self.trim_silence)
         view.trim_button.pack(side='left',padx=(4,0))
+        view.vad_button = ttk.Button(clip_controls,text='VAD tara',command=self.scan_vad)
+        view.vad_button.pack(side='left',padx=(4,0))
         view.bind('<Button-1>', self.seek_event)
         view.bind('<Shift-Button-1>', self.select_start)
         view.bind('<Shift-B1-Motion>', self.select_motion)
@@ -286,6 +295,31 @@ class PlaybackVisual:
 
     def configure_view(self, event):
         self.draw(event.widget)
+
+    def configure_vad(self,event):
+        draw_vad(event.widget,self.current_vad(),self.data,self.app.dark)
+
+    def current_vad(self):
+        return self.vad_data[1] if self.vad_data and self.vad_data[0]==self.generation else None
+
+    def scan_vad(self):
+        if self.vad_busy or not self.data or not self.source_valid():
+            return
+        start,end=self.data['start'],self.data['end']
+        if end-start>60:
+            self.app.playback_state.set('VAD için 30 sn görünümüne yakınlaştırın.')
+            return
+        self.vad_busy=True
+        generation,path,ordinal,signature=self.generation,self.path,self.audio_index,list(self.signature)
+        events=self.vad_events
+        def worker():
+            try:
+                events.put((generation,analyze_vad(path,start,end,ordinal,signature),None))
+            except Exception as error:
+                events.put((generation,None,str(error)))
+        threading.Thread(target=worker,daemon=True).start()
+        self.app.playback_state.set('Yerel konuşma algılama sürüyor…')
+        self.redraw()
 
     def configure_levels(self,event):
         draw_levels(event.widget,self.data,self.position,self.app.dark)
@@ -330,7 +364,7 @@ class PlaybackVisual:
                      'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position',
                      '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler',
                      'add_part_button','parts_button','reset_parts_button',
-                     'save_project_button','load_project_button','levels','trim_button'):
+                     'save_project_button','load_project_button','levels','trim_button','vad','vad_button'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -397,6 +431,16 @@ class PlaybackVisual:
 
     def poll(self, active):
         dirty = False
+        try:
+            generation,result,error = self.vad_events.get_nowait()
+        except queue.Empty:
+            pass
+        else:
+            self.vad_busy = False
+            if generation == self.generation:
+                self.vad_data = (generation,result) if result is not None else None
+                self.app.playback_state.set('VAD: '+error if error else 'Konuşma algılama tamamlandı')
+            dirty = True
         try:
             generation, data = self.events.get_nowait()
         except queue.Empty:
@@ -829,6 +873,7 @@ class PlaybackVisual:
         update_overlays(view, data, self.selection, self.marks, self.app.dark)
         update_ruler(view.ruler,data,self.app.dark)
         draw_levels(view.levels,data,self.position,self.app.dark)
+        draw_vad(view.vad,self.current_vad(),data,self.app.dark)
         if data:
             label = (f'{self.source_name[:36]} · {stamp(self.position)[:8]} yaklaşık · '
                      f'Dalga {stamp(data["start"])[:8]} – {stamp(data["end"])[:8]}')
@@ -861,6 +906,8 @@ class PlaybackVisual:
         view.save_project_button.configure(state='normal' if self.parts and self.path else 'disabled')
         view.load_project_button.configure(state='normal' if self.path else 'disabled')
         view.trim_button.configure(state='normal' if data and data.get('rms') else 'disabled')
+        view.vad_button.configure(text='VAD taranıyor…' if self.vad_busy else 'VAD tara',
+                                  state='normal' if data and not self.vad_busy else 'disabled')
         enabled = self.active or self.paused
         view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
                                     state='normal' if enabled else 'disabled')
