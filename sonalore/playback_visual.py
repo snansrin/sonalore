@@ -13,6 +13,7 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 from .waveform_marks import marker_file, read_markers, set_marker
 from .marker_dialog import MarkerDialog
 from .parts_dialog import PartsDialog
+from .silence_dialog import SilenceDialog
 from .effects_dialog import EffectsDialog
 from .spectrogram_window import open_spectrogram
 from .spectrogram import MAX_SECONDS
@@ -256,6 +257,8 @@ class PlaybackVisual:
         view.save_project_button.pack(side='left',padx=(4,0))
         view.load_project_button = ttk.Button(edit_controls,text='Proje aç',command=self.load_parts_project)
         view.load_project_button.pack(side='left',padx=(4,0))
+        view.trim_button = ttk.Button(edit_controls,text='Sessizlik kırp',command=self.trim_silence)
+        view.trim_button.pack(side='left',padx=(4,0))
         view.bind('<Button-1>', self.seek_event)
         view.bind('<Shift-Button-1>', self.select_start)
         view.bind('<Shift-B1-Motion>', self.select_motion)
@@ -327,7 +330,7 @@ class PlaybackVisual:
                      'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position',
                      '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler',
                      'add_part_button','parts_button','reset_parts_button',
-                     'save_project_button','load_project_button','levels'):
+                     'save_project_button','load_project_button','levels','trim_button'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -545,6 +548,25 @@ class PlaybackVisual:
         self.loop_count += 1
         self.redraw()
         return True
+
+    def trim_silence(self):
+        if not self.data or not self.source_valid():
+            return
+        parent = self.app.root.grab_current() or self.app.root
+        identity = self.part_identity()
+        data = self.data
+        result = SilenceDialog(parent,data).result
+        if not result or self.part_identity()!=identity or not self.source_valid():
+            return
+        if self.parts and not messagebox.askyesno('Sessizlik kırpma',
+                'Mevcut bölüm listesi değiştirilsin mi?',parent=parent):
+            return
+        if self.part_identity()!=identity or not self.source_valid():
+            return
+        self.parts = validate_intervals(result)
+        self.app.playback_state.set(f'{len(self.parts)} korunacak bölüm hazır')
+        self.redraw()
+        self.edit_parts()
 
     def add_part(self):
         if not self.selection or not self.data or not self.source_valid():
@@ -838,6 +860,7 @@ class PlaybackVisual:
         view.reset_parts_button.configure(state='normal' if self.parts else 'disabled')
         view.save_project_button.configure(state='normal' if self.parts and self.path else 'disabled')
         view.load_project_button.configure(state='normal' if self.path else 'disabled')
+        view.trim_button.configure(state='normal' if data and data.get('rms') else 'disabled')
         enabled = self.active or self.paused
         view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
                                     state='normal' if enabled else 'disabled')
