@@ -11,6 +11,7 @@ from .waveform_panel import WaveformPanel
 from .media_clock import track_index
 from .targeted_review import uncertain_words
 from .ui_theme import DARK, WHITE, INK, SELECT, LINE
+from .speaker_timeline import SpeakerTimeline
 
 
 def playing_rows(rows, position):
@@ -128,8 +129,10 @@ class TranscriptEditor:
         ttk.Label(audio,textvariable=app.playback_state).pack(side='right')
         ttk.Label(frame,text='Hız ve ses ayarı bir sonraki oynatmada uygulanır.',font=(app.family,9)).pack(anchor='w',pady=(4,0))
         self.waveform = WaveformPanel(frame,app,data.get('source'),audio_index=track_index(data),signature=data.get('source_signature'))
+        self.speaker_timeline = None
         if hasattr(app, 'playback_visual'):
             app.playback_visual.attach(frame, on_position=self.highlight_playing)
+            self.speaker_timeline = SpeakerTimeline(frame, self)
         marks = ttk.Frame(frame)
         marks.pack(fill='x', pady=(10, 0))
         self.bookmark_text = tk.StringVar(master=w)
@@ -162,6 +165,8 @@ class TranscriptEditor:
                     tags.add('playing')
                 self.table.item(ident, tags=tuple(sorted(tags)))
         self.playing_ids = matches
+        if self.speaker_timeline is not None:
+            self.speaker_timeline.update()
 
     def draft(self):
         return dict(version=2 if self.speaker_pending else 1,base_revision=self.base_revision,
@@ -198,6 +203,8 @@ class TranscriptEditor:
         self.detail.set(f'{stamp(self.rows[ident]["start"])[:8]} — {self.display_label(label)} · {ident}')
         self.persist_draft()
         self.update_speaker_controls()
+        if self.speaker_timeline is not None:
+            self.speaker_timeline.invalidate()
 
     def change_speaker(self,event=None):
         label=self.speaker_options.get(self.speaker_choice.get())

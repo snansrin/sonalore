@@ -107,7 +107,7 @@ class PlaybackVisual:
         clip_controls = ttk.Frame(frame)
         clip_controls.pack(fill='x', pady=(2,0))
         view.export_button = ttk.Button(clip_controls, text='Seçimi FLAC aktar',
-                                        command=lambda: self.export_selection(view.winfo_toplevel()))
+                                        command=self.export_selection)
         view.export_button.pack(side='left')
         view.clear_button = ttk.Button(clip_controls, text='Seçimi temizle', command=self.clear_selection)
         view.clear_button.pack(side='left', padx=(4,0))
@@ -298,7 +298,9 @@ class PlaybackVisual:
         self.selection = self.drag = None
         self.redraw()
 
-    def export_selection(self, parent):
+    def export_selection(self, parent=None):
+        if parent is None:
+            parent = self.app.root.grab_current() or self.app.root
         if not self.selection or not self.data or self.app.job or self.app.recording_session is not None:
             return
         if not self.source_valid():
