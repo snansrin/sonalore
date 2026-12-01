@@ -6,6 +6,7 @@ from .effect_preview import preview_worker, preview_interval
 from .report import stamp
 from tkinter import ttk, simpledialog, messagebox
 from .clip_effects import validate_effects, EQ_FREQUENCIES, EQ_PROFILES, DYNAMICS_PROFILES
+from .eq_response import draw_eq
 
 
 class EffectsDialog(simpledialog.Dialog):
@@ -39,12 +40,22 @@ class EffectsDialog(simpledialog.Dialog):
         self.profile.grid(row=0,columnspan=5,sticky='ew')
         self.profile.bind('<<ComboboxSelected>>',self.select_profile)
         self.eq_entries = []
+        self.eq_vars=[]
         for column,frequency in enumerate(EQ_FREQUENCIES):
             ttk.Label(equalizer,text=f'{frequency} Hz').grid(row=1,column=column,padx=2)
-            entry = ttk.Spinbox(equalizer,from_=-6,to=6,increment=1,width=6)
-            entry.set(str(self.initial['eq'][column]))
+            variable=tk.StringVar(master=self,value=str(self.initial['eq'][column]))
+            entry = ttk.Spinbox(equalizer,from_=-6,to=6,increment=1,width=6,textvariable=variable)
+            self.eq_vars.append(variable)
             entry.grid(row=2,column=column,padx=2,pady=2)
             self.eq_entries.append(entry)
+        self.graph_visible=tk.BooleanVar(master=self,value=False)
+        ttk.Checkbutton(equalizer,text='Frekans eğrisi (teorik EQ)',variable=self.graph_visible,
+                        command=self.toggle_eq_graph).grid(row=3,column=0,columnspan=5,sticky='w')
+        self.eq_graph=tk.Canvas(equalizer,height=110,width=360,highlightthickness=0)
+        self.eq_graph.bind('<Configure>',self.refresh_eq_graph)
+        self.eq_hint=ttk.Label(equalizer,text='16 kHz · yalnız EQ; kompresör ve limiter dahil değil.',wraplength=360)
+        for variable in self.eq_vars:
+            variable.trace_add('write',self.refresh_eq_graph)
         dynamics = ttk.LabelFrame(master,text='Dinamik ses kontrolü',padding=5)
         dynamics.grid(row=8,columnspan=2,sticky='ew',pady=(6,0))
         self.dynamics = ttk.Combobox(dynamics,values=tuple(DYNAMICS_PROFILES),
@@ -70,6 +81,24 @@ class EffectsDialog(simpledialog.Dialog):
             self.preview_status.grid(row=12,columnspan=2,sticky='w')
             self.bind('<Destroy>',self.destroy_preview,add='+')
         return self.values['gain']
+
+    def toggle_eq_graph(self):
+        if self.graph_visible.get():
+            self.eq_graph.grid(row=4,column=0,columnspan=5,sticky='ew',pady=3)
+            self.eq_hint.grid(row=5,column=0,columnspan=5,sticky='w')
+            self.refresh_eq_graph()
+        else:
+            self.eq_graph.grid_remove()
+            self.eq_hint.grid_remove()
+
+    def refresh_eq_graph(self,*args):
+        if not self.graph_visible.get():
+            return
+        try:
+            gains=[float(entry.get().replace(',','.')) for entry in self.eq_entries]
+        except ValueError:
+            gains=[]
+        draw_eq(self.eq_graph,gains)
 
     def select_profile(self,event=None):
         for entry,gain in zip(self.eq_entries,EQ_PROFILES[self.profile.get()]):

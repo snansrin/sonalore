@@ -7,6 +7,7 @@ from .recorder import flac_sample_count
 
 
 EQ_FREQUENCIES = (100, 300, 1000, 3000, 6000)
+EQ_WIDTH_OCTAVES = 1.5
 EQ_PROFILES = {
     'Düz': (0,0,0,0,0),
     'Konuşma netliği': (-4,-2,1,4,1),
@@ -52,7 +53,7 @@ def validate_effects(value=None):
 def eq_filters(eq):
     # Keep the intermediate signal floating point, including peaks above 0 dBFS.
     return ['aformat=sample_fmts=fltp'] + [
-        f'equalizer=f={frequency}:t=o:w=1.5:g={gain:g}'
+        f'equalizer=f={frequency}:t=o:w={EQ_WIDTH_OCTAVES:g}:g={gain:g}'
         for frequency,gain in zip(EQ_FREQUENCIES,eq) if gain]
 
 
