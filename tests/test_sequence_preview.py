@@ -45,3 +45,25 @@ class SequencePreviewTests(unittest.TestCase):
             build.assert_not_called()
         self.assertFalse(lock.locked())
         self.assertEqual(events.get_nowait(),('done',None))
+
+    def test_processed_options_and_render_command(self):
+        from sonalore.sequence_preview import sequence_options, render_preview
+        effects,crossfade=sequence_options({'gain':3},100)
+        self.assertEqual(effects['gain'],3)
+        self.assertEqual(crossfade,100)
+        with self.assertRaises(ValueError):
+            sequence_options({},501)
+        with tempfile.TemporaryDirectory() as folder:
+            target=Path(folder)/'preview.flac'
+            with patch('sonalore.sequence_preview.verify_playback_source'), \
+                 patch('sonalore.sequence_preview.flac_sample_count',return_value=30400), \
+                 patch('sonalore.sequence_preview.subprocess.Popen') as popen:
+                process=popen.return_value.__enter__.return_value
+                process.poll.return_value=0
+                process.returncode=0
+                duration=render_preview(('source',[1,2,3],0),[(0,1),(1,2)],target,
+                    threading.Event(),queue.Queue(),effects,crossfade)
+                self.assertEqual(duration,1.9)
+                args=popen.call_args.args[0]
+                self.assertIn('export-waveform-sequence',args)
+                self.assertEqual(args[-1],'100.0')

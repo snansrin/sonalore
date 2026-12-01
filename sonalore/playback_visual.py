@@ -721,7 +721,7 @@ class PlaybackVisual:
         self.parts = validate_intervals(parts) if parts else []
         self.redraw()
         if action == 'export' and self.parts:
-            self.export_parts()
+            self.export_parts(options=dialog.output_options)
 
     def save_parts_project(self):
         if not self.parts or self.path is None or not self.source_valid():
@@ -766,7 +766,7 @@ class PlaybackVisual:
                              lock=self.effect_preview_lock,
                              before_preview=lambda:self.toggle_pause() if self.active else None).result
 
-    def export_parts(self):
+    def export_parts(self,*,options=None):
         if not self.parts or self.app.job or self.app.recording_session is not None or not self.source_valid():
             return
         parent = self.app.root.grab_current() or self.app.root
@@ -777,7 +777,9 @@ class PlaybackVisual:
                 'Bölümler aşağıdaki sırayla tek FLAC dosyasına aktarılır:\n'+preview,parent=parent):
             return
         crossfade = 0
-        if len(parts)>1:
+        if options is not None:
+            effects,crossfade=options
+        elif len(parts)>1:
             crossfade = simpledialog.askfloat('Bölüm geçişleri',
                 'Yumuşak geçiş süresi (0–500 ms; 0 = kapalı). '
                 'Geçişler toplam süreyi kısaltır; çok kısa bölümlerde süre otomatik sınırlanır. '
@@ -785,7 +787,8 @@ class PlaybackVisual:
                 initialvalue=0,minvalue=0,maxvalue=500,parent=parent)
             if crossfade is None:
                 return
-        effects = self.effects_options(parent,source,*parts[0],ordinal,signature)
+        if options is None:
+            effects = self.effects_options(parent,source,*parts[0],ordinal,signature)
         if effects is None:
             return
         destination = filedialog.asksaveasfilename(parent=parent,title='Birleşik ses klibini kaydet',

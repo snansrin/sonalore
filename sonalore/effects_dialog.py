@@ -9,8 +9,9 @@ from .clip_effects import validate_effects, EQ_FREQUENCIES, EQ_PROFILES, DYNAMIC
 
 
 class EffectsDialog(simpledialog.Dialog):
-    def __init__(self,parent,title,*,context=None,lock=None,before_preview=None):
+    def __init__(self,parent,title,*,context=None,lock=None,before_preview=None,initial=None):
         self.context,self.lock,self.before_preview = context,lock,before_preview
+        self.initial=validate_effects(initial)
         self.events = queue.Queue()
         self.preview_cancel = self.timer = None
         super().__init__(parent,title)
@@ -23,34 +24,34 @@ class EffectsDialog(simpledialog.Dialog):
                                         ('fade_out','Yumuşak bitiş (0–5 sn)')],1):
             ttk.Label(master,text=label).grid(row=i,column=0,sticky='w',pady=3)
             entry = ttk.Entry(master,width=10)
-            entry.insert(0,'0')
+            entry.insert(0,str(self.initial[key]))
             entry.grid(row=i,column=1)
             self.values[key] = entry
-        self.peak = tk.BooleanVar(master=self,value=False)
-        self.cleanup = tk.BooleanVar(master=self,value=False)
+        self.peak = tk.BooleanVar(master=self,value=self.initial['peak'])
+        self.cleanup = tk.BooleanVar(master=self,value=self.initial['cleanup'])
         ttk.Checkbutton(master,text='Tepe normalizasyonu (−1 dB, en fazla +12 dB)',variable=self.peak).grid(row=4,columnspan=2,sticky='w')
         ttk.Checkbutton(master,text='Konuşma gürültüsü azaltma',variable=self.cleanup).grid(row=5,columnspan=2,sticky='w')
         ttk.Label(master,text='Normalizasyon seçilirse manuel kazanç kullanılmaz.').grid(row=6,columnspan=2,sticky='w')
         equalizer = ttk.LabelFrame(master,text='5 bant ekolayzer · −6…+6 dB',padding=5)
         equalizer.grid(row=7,columnspan=2,sticky='ew',pady=(6,0))
         self.profile = ttk.Combobox(equalizer,values=tuple(EQ_PROFILES),state='readonly',width=22)
-        self.profile.set('Düz')
+        self.profile.set(next((name for name,values in EQ_PROFILES.items() if list(values)==self.initial['eq']),'Düz'))
         self.profile.grid(row=0,columnspan=5,sticky='ew')
         self.profile.bind('<<ComboboxSelected>>',self.select_profile)
         self.eq_entries = []
         for column,frequency in enumerate(EQ_FREQUENCIES):
             ttk.Label(equalizer,text=f'{frequency} Hz').grid(row=1,column=column,padx=2)
             entry = ttk.Spinbox(equalizer,from_=-6,to=6,increment=1,width=6)
-            entry.set('0')
+            entry.set(str(self.initial['eq'][column]))
             entry.grid(row=2,column=column,padx=2,pady=2)
             self.eq_entries.append(entry)
         dynamics = ttk.LabelFrame(master,text='Dinamik ses kontrolü',padding=5)
         dynamics.grid(row=8,columnspan=2,sticky='ew',pady=(6,0))
         self.dynamics = ttk.Combobox(dynamics,values=tuple(DYNAMICS_PROFILES),
                                      state='readonly',width=22)
-        self.dynamics.set('Kapalı')
+        self.dynamics.set(self.initial['dynamics'])
         self.dynamics.pack(anchor='w')
-        self.limiter = tk.BooleanVar(master=self,value=False)
+        self.limiter = tk.BooleanVar(master=self,value=self.initial['limiter'])
         ttk.Checkbutton(dynamics,text='Limiter (−1,5 dBFS tepe sınırı)',variable=self.limiter).pack(anchor='w')
         ttk.Label(dynamics,text='Ses düzeyi farklarını azaltır; konuşmacı kimliğine göre ayrı işlem yapmaz.',
                   wraplength=420).pack(anchor='w')

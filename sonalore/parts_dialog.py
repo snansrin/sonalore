@@ -3,7 +3,8 @@ import tkinter as tk
 import queue
 import threading
 import time
-from .sequence_preview import sequence_preview_worker
+from .sequence_preview import sequence_preview_worker, sequence_options
+from .effects_dialog import EffectsDialog
 from .part_waveforms import load_part_peaks, visible_peaks, reorder_part
 from tkinter import ttk, simpledialog, messagebox
 from .part_history import PartHistory, split_part, replace_part, sequence_layout, trim_edge
@@ -40,6 +41,9 @@ class PartsDialog(simpledialog.Dialog):
         self.sequence_clock=None
         self.sequence_position=0.
         self.sequence_events=queue.Queue()
+        self.sequence_effects=None
+        self.sequence_crossfade=0
+        self.rendered_duration=None
         super().__init__(parent,'Ses bölümlerini düzenle')
 
     def body(self,master):
@@ -67,10 +71,14 @@ class PartsDialog(simpledialog.Dialog):
         self.sequence_play.pack(side='left')
         self.sequence_stop=ttk.Button(transport,text='■ Durdur',command=self.stop_sequence,state='disabled')
         self.sequence_stop.pack(side='left',padx=4)
+        self.effect_button=ttk.Button(transport,text='Efektler / geçiş',command=self.configure_sequence)
+        self.effect_button.pack(side='left',padx=4)
         self.sequence_time=ttk.Label(transport,text='00:00')
         self.sequence_time.pack(side='right')
         self.sequence_status=ttk.Label(master,text='Cetvele tıkla: başlangıç · Efektsiz, geçişsiz önizleme.',wraplength=580)
         self.sequence_status.pack(anchor='w')
+        self.render_progress=ttk.Progressbar(master,maximum=1)
+        self.render_progress.pack(fill='x',pady=(0,3))
         self.table = ttk.Treeview(master,columns=('order','start','end','duration'),show='headings',
                                   selectmode='browse',height=9)
         for key,label,width in [('order','Sıra',55),('start','Başlangıç',105),
@@ -125,6 +133,7 @@ class PartsDialog(simpledialog.Dialog):
 
     def refresh(self,index):
         self.drag=self.trim_drag=None
+        self.rendered_duration=None
         self.sequence_position=min(self.sequence_position,max(0,sum(b-a for a,b in self.parts)-.001))
         self.table.delete(*self.table.get_children())
         for i,(a,b) in enumerate(self.parts):
@@ -141,6 +150,7 @@ class PartsDialog(simpledialog.Dialog):
         busy=self.sequence_cancel is not None
         self.sequence_play.configure(state='normal' if self.parts and self.source_context and self.preview_lock and not busy else 'disabled')
         self.sequence_stop.configure(state='normal' if busy else 'disabled')
+        self.effect_button.configure(state='normal' if self.parts and not busy else 'disabled')
         for button,enabled in ((self.up,i>0),(self.down,0<=i<len(self.parts)-1),
                                (self.listen,i>=0),(self.remove,i>=0),(self.trim,i>=0),
                                (self.split,i>=0),(self.undo_button,bool(self.history.past)),
@@ -183,13 +193,31 @@ class PartsDialog(simpledialog.Dialog):
         canvas.create_text(width+8,79,text=stamp(total),fill='#cbd5e1',anchor='e')
         self.draw_sequence_cursor()
 
+    def configure_sequence(self):
+        if self.sequence_cancel is not None:
+            return
+        crossfade=simpledialog.askfloat('Bölüm geçişleri','Crossfade (0–500 ms)',
+                           minvalue=0,maxvalue=500,initialvalue=self.sequence_crossfade,parent=self)
+        if crossfade is None:
+            return
+        effects=EffectsDialog(self,'Birleşik çıktı efektleri',initial=self.sequence_effects).result
+        if effects is None:
+            return
+        self.sequence_effects,self.sequence_crossfade=sequence_options(effects,crossfade)
+        self.sequence_position=0.
+        self.rendered_duration=None
+        self.sequence_status.configure(text='Efektli önizleme · çıktı süresi ayrı ölçülür; baştan dinlenir.')
+        self.draw_sequence_cursor()
+
     def draw_sequence_cursor(self):
         self.timeline.delete('playhead')
         total=sum(b-a for a,b in self.parts)
-        if total:
+        if total and self.sequence_effects is None and not self.sequence_crossfade:
             x=8+min(total,self.sequence_position)/total*self.timeline_width()
             self.timeline.create_line(x,2,x,70,fill='#f5c56b',width=2,tags='playhead')
-        self.sequence_time.configure(text=f'{stamp(self.sequence_position)} / {stamp(total)}')
+        duration=self.rendered_duration if self.rendered_duration is not None else (total if self.sequence_effects is None else 0)
+        self.sequence_time.configure(text=f'{stamp(self.sequence_position)} / {stamp(duration)}')
+        self.render_progress.configure(value=min(1,self.sequence_position/duration) if duration else 0)
 
     def play_sequence(self):
         if not self.parts or self.sequence_cancel is not None or not self.preview_lock:
@@ -204,11 +232,12 @@ class PartsDialog(simpledialog.Dialog):
                 return
             self.sequence_cancel=threading.Event()
             total=sum(b-a for a,b in self.parts)
-            if self.sequence_position>=total-.01:
+            if self.sequence_effects is not None or self.sequence_crossfade or self.sequence_position>=total-.01:
                 self.sequence_position=0.
             threading.Thread(target=sequence_preview_worker,
                 args=(self.source_context,list(self.parts),self.sequence_position,volume,
-                      self.sequence_cancel,self.sequence_events,self.preview_lock),daemon=True).start()
+                      self.sequence_cancel,self.sequence_events,self.preview_lock),
+                kwargs=dict(effects=self.sequence_effects,crossfade=self.sequence_crossfade),daemon=True).start()
         except BaseException:
             self.sequence_cancel=None
             self.preview_lock.release()
@@ -231,7 +260,8 @@ class PartsDialog(simpledialog.Dialog):
                 break
             if kind=='playing':
                 self.sequence_clock=value
-                self.sequence_status.configure(text='Birleşik ses oynatılıyor · imleç yaklaşık.')
+                self.rendered_duration=value[1]
+                self.sequence_status.configure(text='İşlenmiş çıktı oynatılıyor · süre yaklaşık.' if self.sequence_effects is not None else 'Birleşik ses oynatılıyor · imleç yaklaşık.')
             elif kind=='finished':
                 self.sequence_clock=None
                 self.sequence_position=value
@@ -283,6 +313,9 @@ class PartsDialog(simpledialog.Dialog):
             return
         x=self.timeline.canvasx(event.x)
         if event.y>=70:
+            if self.sequence_effects is not None:
+                self.sequence_status.configure(text='Efektli önizleme baştan oynatılır; cetvel kaynak klip sırasını gösterir.')
+                return
             total=sum(b-a for a,b in self.parts)
             self.sequence_position=max(0,min(total,(x-8)/self.timeline_width()*total))
             self.draw_sequence_cursor()
@@ -466,3 +499,4 @@ class PartsDialog(simpledialog.Dialog):
 
     def apply(self):
         self.result = (self.action,list(self.parts))
+        self.output_options=(self.sequence_effects,self.sequence_crossfade) if self.sequence_effects is not None else None

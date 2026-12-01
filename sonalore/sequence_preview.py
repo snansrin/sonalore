@@ -1,5 +1,8 @@
 """Continuous dry sequence preview, with bounded local PCM and no Tk references."""
 import math
+import json
+import os
+import sys
 import subprocess
 import tempfile
 import time
@@ -8,7 +11,9 @@ from pathlib import Path
 
 from .media_clock import interval_pcm
 from .review import verify_playback_source, playback_command
-from .waveform_clip import validate_intervals
+from .waveform_clip import validate_intervals, crossfade_samples
+from .clip_effects import validate_effects
+from .recorder import flac_sample_count
 
 RATE=16000
 
@@ -36,13 +41,52 @@ def build_preview(context,parts,target,cancel,events):
     return count/RATE
 
 
-def sequence_preview_worker(context,parts,position,volume,cancel,events,lock):
+def sequence_options(effects=None,crossfade=0):
+    crossfade_samples([],crossfade)
+    return validate_effects(effects),float(crossfade)
+
+
+def render_preview(context,parts,target,cancel,events,effects,crossfade):
+    source,signature,ordinal=context
+    effects,crossfade=sequence_options(effects,crossfade)
+    parts=validate_intervals(parts)
+    verify_playback_source(source,signature)
+    if cancel.is_set():
+        return None
+    cancel_file=target.parent/'cancel-preview'
+    env=dict(os.environ,SONALORE_CANCEL_FILE=str(cancel_file),SONALORE_PROGRESS='0')
+    args=[sys.executable,'-m','sonalore','export-waveform-sequence',
+          str(source),str(target),json.dumps(parts),str(ordinal),json.dumps(signature),
+          '--effects',json.dumps(effects),'--crossfade-ms',str(crossfade)]
+    events.put(('status','Birleşik ses efektleri ve geçişleri hazırlanıyor…'))
+    with subprocess.Popen(args,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as process:
+        while process.poll() is None:
+            if cancel.wait(.1):
+                cancel_file.touch(exist_ok=True)
+                time.sleep(.15)
+        if cancel.is_set():
+            return None
+        if process.returncode!=0:
+            raise ValueError('Efektli önizleme oluşturulamadı.')
+    verify_playback_source(source,signature)
+    count=flac_sample_count(target)
+    if count<=0:
+        raise ValueError('Önizleme örneği bulunamadı.')
+    return count/RATE
+
+
+def sequence_preview_worker(context,parts,position,volume,cancel,events,lock,*,effects=None,crossfade=0):
     try:
         if cancel.is_set():
             return
         with tempfile.TemporaryDirectory(prefix='sonalore-sequence-preview-') as folder:
-            target=Path(folder)/'preview.wav'
-            duration=build_preview(context,parts,target,cancel,events)
+            if effects is not None or crossfade:
+                target=Path(folder)/'preview.flac'
+                duration=render_preview(context,parts,target,cancel,events,effects,crossfade)
+            else:
+                target=Path(folder)/'preview.wav'
+                duration=build_preview(context,parts,target,cancel,events)
             if duration is None or cancel.is_set():
                 return
             if not math.isfinite(position) or not 0<=position<duration:
