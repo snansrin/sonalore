@@ -5,7 +5,7 @@ import threading
 from .effect_preview import preview_worker, preview_interval
 from .report import stamp
 from tkinter import ttk, simpledialog, messagebox
-from .clip_effects import validate_effects
+from .clip_effects import validate_effects, EQ_FREQUENCIES, EQ_PROFILES
 
 
 class EffectsDialog(simpledialog.Dialog):
@@ -31,26 +31,44 @@ class EffectsDialog(simpledialog.Dialog):
         ttk.Checkbutton(master,text='Tepe normalizasyonu (−1 dB, en fazla +12 dB)',variable=self.peak).grid(row=4,columnspan=2,sticky='w')
         ttk.Checkbutton(master,text='Konuşma gürültüsü azaltma',variable=self.cleanup).grid(row=5,columnspan=2,sticky='w')
         ttk.Label(master,text='Normalizasyon seçilirse manuel kazanç kullanılmaz.').grid(row=6,columnspan=2,sticky='w')
+        equalizer = ttk.LabelFrame(master,text='5 bant ekolayzer · −6…+6 dB',padding=5)
+        equalizer.grid(row=7,columnspan=2,sticky='ew',pady=(6,0))
+        self.profile = ttk.Combobox(equalizer,values=tuple(EQ_PROFILES),state='readonly',width=22)
+        self.profile.set('Düz')
+        self.profile.grid(row=0,columnspan=5,sticky='ew')
+        self.profile.bind('<<ComboboxSelected>>',self.select_profile)
+        self.eq_entries = []
+        for column,frequency in enumerate(EQ_FREQUENCIES):
+            ttk.Label(equalizer,text=f'{frequency} Hz').grid(row=1,column=column,padx=2)
+            entry = ttk.Spinbox(equalizer,from_=-6,to=6,increment=1,width=6)
+            entry.set('0')
+            entry.grid(row=2,column=column,padx=2,pady=2)
+            self.eq_entries.append(entry)
         if self.context is not None:
             start,end = preview_interval(self.context[1],self.context[2])
-            ttk.Label(master,text=f'Örnek: {stamp(start)} – {stamp(end)} · en fazla 10 sn').grid(row=7,columnspan=2,sticky='w',pady=(7,0))
-            ttk.Label(master,text='Örnek normalizasyonu ve fade, tam klipten farklı olabilir.',wraplength=420).grid(row=8,columnspan=2,sticky='w')
+            ttk.Label(master,text=f'Örnek: {stamp(start)} – {stamp(end)} · en fazla 10 sn').grid(row=8,columnspan=2,sticky='w',pady=(7,0))
+            ttk.Label(master,text='Örnek normalizasyonu ve fade, tam klipten farklı olabilir.',wraplength=420).grid(row=9,columnspan=2,sticky='w')
             controls = ttk.Frame(master)
-            controls.grid(row=9,columnspan=2,sticky='w',pady=4)
+            controls.grid(row=10,columnspan=2,sticky='w',pady=4)
             self.before_button = ttk.Button(controls,text='Efektsiz dinle',command=lambda:self.preview(False))
             self.after_button = ttk.Button(controls,text='Efektli dinle',command=lambda:self.preview(True))
             self.stop_button = ttk.Button(controls,text='Durdur',command=self.stop_preview,state='disabled')
             for button in (self.before_button,self.after_button,self.stop_button):
                 button.pack(side='left',padx=2)
             self.preview_status = ttk.Label(master,text='Önizleme hazır',wraplength=420)
-            self.preview_status.grid(row=10,columnspan=2,sticky='w')
+            self.preview_status.grid(row=11,columnspan=2,sticky='w')
             self.bind('<Destroy>',self.destroy_preview,add='+')
         return self.values['gain']
+
+    def select_profile(self,event=None):
+        for entry,gain in zip(self.eq_entries,EQ_PROFILES[self.profile.get()]):
+            entry.set(str(gain))
 
     def validate(self):
         try:
             values = {key:float(entry.get().replace(',','.')) for key,entry in self.values.items()}
-            self.options = validate_effects(dict(values,peak=self.peak.get(),cleanup=self.cleanup.get()))
+            eq = [float(entry.get().replace(',','.')) for entry in self.eq_entries]
+            self.options = validate_effects(dict(values,peak=self.peak.get(),cleanup=self.cleanup.get(),eq=eq))
             return True
         except ValueError as error:
             messagebox.showwarning('Ses efektleri',str(error),parent=self)

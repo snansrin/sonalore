@@ -88,3 +88,33 @@ class WaveformClipTests(unittest.TestCase):
         for bad in ({'gain':float('nan')},{'fade_in':6},{'peak':1},{'unknown':True}):
             with self.assertRaises(ValueError):
                 validate_effects(bad)
+
+    def test_equalizer_boost_and_peak_protection(self):
+        from sonalore.media_clock import interval_pcm
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder)/'tone.wav'
+            boosted = Path(folder)/'boosted.flac'
+            loud = Path(folder)/'loud.flac'
+            with wave.open(str(source),'wb') as f:
+                f.setparams((1,2,16000,0,'NONE','not compressed'))
+                f.writeframes(struct.pack('<16000h',*(round(5000*math.sin(2*math.pi*1000*i/16000)) for i in range(16000))))
+            original = source.read_bytes()
+            st = source.stat()
+            sig = [st.st_size,st.st_mtime_ns,st.st_ino]
+            export_waveform_clip(source,boosted,0,1,0,sig,effects={'eq':[0,0,6,0,0]})
+            export_waveform_clip(source,loud,0,1,0,sig,effects={'eq':[0,0,6,0,0],'gain':12})
+            for dest,lower,upper in [(boosted,9500,10500),(loud,27000,29500)]:
+                self.assertEqual(flac_sample_count(dest),16000)
+                values = struct.unpack('<16000h',interval_pcm(dest,0,1))
+                peak = max(abs(n) for n in values[4000:])
+                self.assertGreater(peak,lower)
+                self.assertLess(peak,upper)
+            self.assertEqual(source.read_bytes(),original)
+
+    def test_eq_profiles_and_validation(self):
+        from sonalore.clip_effects import EQ_PROFILES, validate_effects
+        for profile in EQ_PROFILES.values():
+            self.assertEqual(validate_effects({'eq':profile})['eq'],list(profile))
+        for bad in ([0]*4,[0,0,7,0,0],[0,0,float('nan'),0,0],[0,0,True,0,0]):
+            with self.assertRaises(ValueError):
+                validate_effects({'eq':bad})
