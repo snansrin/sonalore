@@ -29,6 +29,16 @@ OVERVIEW_SECONDS = 1800
 OVERVIEW_BINS = 240
 
 
+def amplitude_bins(data, width):
+    """Measure peak and RMS on the same sample-weighted time bins."""
+    peaks, rms = [], []
+    for i in range(width):
+        segment = data[i*len(data)//width:(i+1)*len(data)//width]
+        peaks.append(max(abs(x) for x in segment)/32768)
+        rms.append(math.sqrt(sum(x*x for x in segment)/len(segment))/32768)
+    return peaks,rms
+
+
 def playback_waveform(path, start, duration=None, *, audio_index=0):
     """Real local peaks for at most the first 30 minutes of this playback."""
     start = float(start)
@@ -53,7 +63,6 @@ def playback_waveform(path, start, duration=None, *, audio_index=0):
     if not data:
         raise ValueError('Bu aralıkta ses örneği bulunamadı.')
     width = min(OVERVIEW_BINS, len(data))
-    peaks = [max(abs(x) for x in data[i*len(data)//width:(i+1)*len(data)//width])/32768
-             for i in range(width)]
-    return dict(start=start, end=min(end, start+len(data)/OVERVIEW_RATE), peaks=peaks,
+    peaks,rms = amplitude_bins(data,width)
+    return dict(start=start, end=min(end, start+len(data)/OVERVIEW_RATE), peaks=peaks, rms=rms,
                 source_end=total if total is not None and total > 0 else None)

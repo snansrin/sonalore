@@ -20,6 +20,7 @@ from .spectrogram import MAX_SECONDS
 from .report import stamp
 from .review import verify_playback_source
 from .waveform import playback_waveform
+from .playback_levels import draw_levels
 from .waveform_clip import validate_intervals
 from .waveform_project import project_identity, project_path, save_project, load_project
 
@@ -208,6 +209,9 @@ class PlaybackVisual:
         view.ruler = tk.Canvas(frame, height=23, highlightthickness=0)
         view.ruler.pack(fill='x')
         view.ruler.bind('<Button-1>', self.ruler_seek)
+        view.levels = tk.Canvas(frame,height=50,highlightthickness=0)
+        view.levels.pack(fill='x')
+        view.levels.bind('<Configure>',self.configure_levels)
         view.caption = ttk.Label(frame, text='Ses dalgası · dinleme başladığında görünür')
         view.caption.pack(anchor='w')
         view.on_position = weakref.WeakMethod(on_position) if on_position is not None else None
@@ -280,6 +284,9 @@ class PlaybackVisual:
     def configure_view(self, event):
         self.draw(event.widget)
 
+    def configure_levels(self,event):
+        draw_levels(event.widget,self.data,self.position,self.app.dark)
+
     def configure_ruler(self, event):
         update_ruler(event.widget,self.data,self.app.dark)
 
@@ -320,7 +327,7 @@ class PlaybackVisual:
                      'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position',
                      '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler',
                      'add_part_button','parts_button','reset_parts_button',
-                     'save_project_button','load_project_button'):
+                     'save_project_button','load_project_button','levels'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -799,6 +806,7 @@ class PlaybackVisual:
         update_bars(view, data['peaks'] if data else (), self.app.dark, fraction)
         update_overlays(view, data, self.selection, self.marks, self.app.dark)
         update_ruler(view.ruler,data,self.app.dark)
+        draw_levels(view.levels,data,self.position,self.app.dark)
         if data:
             label = (f'{self.source_name[:36]} · {stamp(self.position)[:8]} yaklaşık · '
                      f'Dalga {stamp(data["start"])[:8]} – {stamp(data["end"])[:8]}')
