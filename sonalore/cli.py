@@ -89,6 +89,14 @@ def parser():
     sequence.add_argument('intervals',type=json.loads)
     sequence.add_argument('audio_index',type=int)
     sequence.add_argument('signature',type=json.loads)
+    balance = sub.add_parser('export-speaker-balance',help='Ölçülen ses penceresine konuşmacı kazancı uygula')
+    balance.add_argument('source',type=Path)
+    balance.add_argument('destination',type=Path)
+    balance.add_argument('start',type=float)
+    balance.add_argument('end',type=float)
+    balance.add_argument('spans',type=json.loads)
+    balance.add_argument('audio_index',type=int)
+    balance.add_argument('signature',type=json.loads)
     for command in (waveclip,sequence):
         command.add_argument('--effects',type=json.loads,default=None)
     ask = sub.add_parser('ask-recording', help='Yerel kanıtlarla kayıt hakkında soru sor')
@@ -423,6 +431,11 @@ def main(argv=None):
                 data=load(path)
                 return data.get('speaker_turns') if isinstance(data,dict) else data
             print(json.dumps(score_turns(read_turns(a.reference),read_turns(a.hypothesis)),ensure_ascii=False,indent=2))
+            return 0
+        if a.command == 'export-speaker-balance':
+            from .speaker_balance import export_speaker_balance
+            export_speaker_balance(a.source,a.destination,a.start,a.end,a.spans,a.audio_index,a.signature)
+            print('OK: Dengelenmiş FLAC oluşturuldu.')
             return 0
         if a.command == 'export-waveform-sequence':
             from .waveform_clip import export_waveform_sequence

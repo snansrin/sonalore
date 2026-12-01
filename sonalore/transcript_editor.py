@@ -1,6 +1,7 @@
 """Native transcript review with a local draft and source playback."""
 import tkinter as tk
 import sys
+import json
 from pathlib import Path
 from tkinter import ttk, filedialog, messagebox, simpledialog
 from .core import key, load, save
@@ -13,6 +14,7 @@ from .targeted_review import uncertain_words
 from .ui_theme import DARK, WHITE, INK, SELECT, LINE
 from .speaker_timeline import SpeakerTimeline
 from .speaker_levels import speaker_levels
+from .speaker_balance import gain_plan, validate_plan
 
 
 def playing_rows(rows, position):
@@ -210,7 +212,34 @@ class TranscriptEditor:
                   'Karışık ve belirsiz zaman pencereleri dışlanır. Ölçüm konuşmacı etiketlerine bağlıdır; '
                   'sesler fiziksel olarak ayrılmaz. Öneriler otomatik uygulanmaz.',
                   wraplength=510).pack(anchor='w')
-        ttk.Button(frame,text='Kapat',command=window.destroy).pack(anchor='e',pady=(6,0))
+        plan = gain_plan(data,turns,rows)
+        identity = (visual.path,visual.audio_index,list(visual.signature))
+        controls = ttk.Frame(frame)
+        controls.pack(fill='x',pady=(6,0))
+        def export():
+            if self.app.job or self.app.recording_session is not None:
+                return
+            source,ordinal,signature = identity
+            try:
+                verify_playback_source(source,signature)
+                spans = validate_plan(data['start'],data['end'],plan)
+            except (OSError,ValueError) as error:
+                messagebox.showwarning('Ses dengeleme',str(error),parent=window)
+                return
+            if not messagebox.askyesno('Ses dengeleme',
+                    'Yalnız ölçülen zaman penceresi yeni mono FLAC dosyasına aktarılır. '
+                    'Belirsiz ve çakışan bölümler değiştirilmez. Devam edilsin mi?',parent=window):
+                return
+            dest = filedialog.asksaveasfilename(parent=window,title='Dengelenmiş sesi kaydet',
+                       defaultextension='.flac',filetypes=[('FLAC ses','*.flac')],initialfile='dengelenmis.flac')
+            if not dest or self.app.job or self.app.recording_session is not None:
+                return
+            self.app.spawn([sys.executable,'-u','-m','sonalore','export-speaker-balance',
+                            str(source),dest,str(data['start']),str(data['end']),json.dumps(spans),
+                            str(ordinal),json.dumps(signature)],cwd=self.app.home,kind='clip')
+        ttk.Button(controls,text='Önerileri uygula ve FLAC aktar',command=export,
+                   state='normal' if plan else 'disabled').pack(side='left')
+        ttk.Button(controls,text='Kapat',command=window.destroy).pack(side='right')
         window.bind('<Escape>',lambda event:window.destroy())
 
     def draft(self):
