@@ -20,6 +20,7 @@ from .report import stamp
 from .review import verify_playback_source
 from .waveform import playback_waveform
 from .waveform_clip import validate_intervals
+from .waveform_project import project_identity, project_path, save_project, load_project
 
 
 def selected_interval(data, first, last):
@@ -245,6 +246,10 @@ class PlaybackVisual:
         view.parts_button.pack(side='left',padx=(4,0))
         view.reset_parts_button = ttk.Button(edit_controls,text='Listeyi temizle',command=self.reset_parts)
         view.reset_parts_button.pack(side='left',padx=(4,0))
+        view.save_project_button = ttk.Button(edit_controls,text='Proje kaydet',command=self.save_parts_project)
+        view.save_project_button.pack(side='left',padx=(4,0))
+        view.load_project_button = ttk.Button(edit_controls,text='Proje aç',command=self.load_parts_project)
+        view.load_project_button.pack(side='left',padx=(4,0))
         view.bind('<Button-1>', self.seek_event)
         view.bind('<Shift-Button-1>', self.select_start)
         view.bind('<Shift-B1-Motion>', self.select_motion)
@@ -312,7 +317,8 @@ class PlaybackVisual:
                      'zoom_button', 'overview_button', 'clip_button', 'export_button',
                      'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position',
                      '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler',
-                     'add_part_button','parts_button','reset_parts_button'):
+                     'add_part_button','parts_button','reset_parts_button',
+                     'save_project_button','load_project_button'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -573,6 +579,43 @@ class PlaybackVisual:
         if action == 'export' and self.parts:
             self.export_parts()
 
+    def save_parts_project(self):
+        if not self.parts or self.path is None or not self.source_valid():
+            return
+        parent = self.app.root.grab_current() or self.app.root
+        identity = self.part_identity()
+        try:
+            saved = project_path(self.app.home,project_identity(*identity))
+            if saved.exists() and not messagebox.askyesno('Ses projesi',
+                    'Bu kaynağın kayıtlı düzenlemesi güncellensin mi?',parent=parent):
+                return
+            if self.part_identity() != identity or not self.source_valid():
+                return
+            save_project(self.app.home,*identity,self.parts)
+            self.app.playback_state.set(f'Ses projesi kaydedildi · {len(self.parts)} bölüm')
+        except (OSError,ValueError) as error:
+            messagebox.showwarning('Ses projesi',str(error),parent=parent)
+
+    def load_parts_project(self):
+        if self.path is None or not self.source_valid():
+            return
+        parent = self.app.root.grab_current() or self.app.root
+        identity = self.part_identity()
+        try:
+            parts = load_project(self.app.home,*identity)
+            if self.parts and self.parts != parts and not messagebox.askyesno('Ses projesi',
+                    'Mevcut bölüm listesi kayıtlı projeyle değiştirilsin mi?',parent=parent):
+                return
+            if self.part_identity() != identity or not self.source_valid():
+                return
+            self.parts = parts
+            self.app.playback_state.set(f'Ses projesi açıldı · {len(parts)} bölüm')
+            self.redraw()
+        except FileNotFoundError:
+            messagebox.showinfo('Ses projesi','Bu kaynak ve ses izi için kayıtlı proje yok.',parent=parent)
+        except (OSError,ValueError) as error:
+            messagebox.showwarning('Ses projesi',str(error),parent=parent)
+
     def export_parts(self):
         if not self.parts or self.app.job or self.app.recording_session is not None or not self.source_valid():
             return
@@ -771,6 +814,8 @@ class PlaybackVisual:
         view.add_part_button.configure(state='normal' if data and self.selection else 'disabled')
         view.parts_button.configure(text=f'Bölümler ({len(self.parts)})',state='normal' if self.parts else 'disabled')
         view.reset_parts_button.configure(state='normal' if self.parts else 'disabled')
+        view.save_project_button.configure(state='normal' if self.parts and self.path else 'disabled')
+        view.load_project_button.configure(state='normal' if self.path else 'disabled')
         enabled = self.active or self.paused
         view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
                                     state='normal' if enabled else 'disabled')
