@@ -27,6 +27,7 @@ from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
 from .benchmark_gate import benchmark_busy
+from .performance_presets import PRESETS,preset_settings
 from .model_setup import recommended_llm, MODEL_GB, WHISPER_GB, ram_gib, refresh_windows_path, preparation_summary
 from . import open_speakers
 from .speaker_evidence import STATUS_LABELS, overlap_windows
@@ -343,6 +344,7 @@ class Studio:
             ttk.Combobox(advanced,textvariable=var,values=values,state='readonly',width=12).grid(row=8,column=i,sticky='ew',padx=(0,6))
         tk.Label(advanced,text='Transkript profili',bg=PAPER,fg=MUTED).grid(row=9,column=0,sticky='w',pady=(8,0))
         ttk.Combobox(advanced,textvariable=self.quality,values=tuple(QUALITIES),state='readonly',width=12).grid(row=10,column=0,sticky='ew',padx=(0,6))
+        self.button(advanced,'Hazır performans profilleri',self.show_performance_profiles).grid(row=9,column=1,columnspan=2,sticky='w',pady=(8,0))
         ttk.Checkbutton(advanced,text='Hafif arayüz animasyonları',variable=self.motion).grid(row=10,column=1,columnspan=2,sticky='w')
         tk.Label(advanced,text='Konuşmacı sayısı (isteğe bağlı)',bg=PAPER,fg=MUTED).grid(row=11,column=0,columnspan=2,sticky='w',pady=(5,0))
         ttk.Combobox(advanced,textvariable=self.speaker_count,values=('Otomatik',*map(str,range(1,13))),state='readonly',width=10).grid(row=11,column=2,sticky='ew',pady=(5,0))
@@ -2009,6 +2011,47 @@ class Studio:
         if self.recorder_panel is not None:
             self.recorder_panel.redraw_waveform()
         self.playback_visual.redraw()
+
+    def show_performance_profiles(self):
+        if self.job or self.recording_session is not None or benchmark_busy():
+            self.status.set('Önce mevcut işlemi tamamlayın.')
+            return
+        win=tk.Toplevel(self.settings_window)
+        win.title('SonaLore · Performans profilleri')
+        win.transient(self.settings_window)
+        panel=ttk.Frame(win,padding=16); panel.pack(fill='both',expand=True)
+        ttk.Label(panel,text='Transkript için hazır ayarlar',font=(self.family,14,'bold')).pack(anchor='w')
+        ttk.Label(panel,text='Yalnızca Whisper modeli, işlemci ve transkript profili değişir. Dil, yerel AI, konuşmacı ve gizlilik ayarları korunur.',wraplength=460).pack(anchor='w',pady=(3,10))
+        selected=tk.StringVar(master=win,value='')
+        for name,(_,_,_,description) in PRESETS.items():
+            ttk.Radiobutton(panel,text=name,value=name,variable=selected).pack(anchor='w',pady=(5,0))
+            ttk.Label(panel,text=description,wraplength=430).pack(anchor='w',padx=(22,0))
+        status=ttk.Label(panel,text='',wraplength=460); status.pack(anchor='w',pady=4)
+        def apply():
+            if not selected.get():
+                status.configure(text='Önce bir profil seçin.')
+                return
+            if self.job or self.recording_session is not None or benchmark_busy():
+                status.configure(text='Önce mevcut işlemi tamamlayın.')
+                return
+            if not self.apply_performance_profile(selected.get()):
+                status.configure(text='Ayarlar uygulandı ancak çalışma alanı kaydedilemedi.')
+                return
+            win.destroy()
+        bar=ttk.Frame(panel); bar.pack(fill='x',pady=(8,0))
+        ttk.Button(bar,text='Vazgeç',command=win.destroy).pack(side='left')
+        ttk.Button(bar,text='Profili uygula',command=apply).pack(side='right')
+        win.bind('<Escape>',lambda _:win.destroy())
+        win.grab_set()
+        return win
+
+    def apply_performance_profile(self,name):
+        for key,value in preset_settings(name).items():
+            getattr(self,key).set(value)
+        if not self.save_workspace():
+            return False
+        self.status.set(name+' profili uygulandı · '+PRESETS[name][3])
+        return True
 
     def recommend(self):
         self.model.set('auto'); self.save_workspace(); self.status.set('Akıllı seçim etkin · donanım ve indirilen modeller analizde kontrol edilecek.')
