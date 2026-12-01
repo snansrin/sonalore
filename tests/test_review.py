@@ -16,6 +16,18 @@ from sonalore.review import (
 from sonalore.cli import main
 
 class ReviewTests(unittest.TestCase):
+    def test_reviewed_samples_do_not_reuse_old_speaker_or_overlap(self):
+        from sonalore.speakers import reviewed_samples
+        from sonalore.corrections import speaker_corrected
+        rows=[dict(id='S1',start=0,end=4,speaker='A',text='bir',speaker_status='assigned'),
+              dict(id='S2',start=5,end=7,speaker='A',text='iki',speaker_status='assigned'),
+              dict(id='S3',start=8,end=10,speaker='UNKNOWN',text='üç',speaker_status='overlap',speaker_overlap=.6)]
+        data=speaker_corrected(dict(rows=rows),{'S1':'SPEAKER_MANUAL_01','S3':'A'})
+        result=reviewed_samples(data['rows'])
+        self.assertEqual([r['id'] for r in result['A']],['S2'])
+        self.assertEqual([r['id'] for r in result['SPEAKER_MANUAL_01']],['S1'])
+        self.assertEqual(rows[0]['speaker'],'A')
+
     def test_source_filter_uses_full_turkish_text_and_exact_speaker(self):
         from sonalore.review import filter_citation_ids
         citations={'S1':(dict(speaker='A',text='İş planı'),None),

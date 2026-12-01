@@ -33,6 +33,32 @@ def samples(wav, turns, directory):
     return manifest
 
 
+def reviewed_samples(rows, limit=3):
+    """Select source rows after manual assignment; never reuse stale model clips.
+
+    An overlap/boundary row is not a clean speaker example even if its label
+    was edited. Keep original acoustic uncertainty and exact source times.
+    """
+    groups={}
+    for row in rows:
+        label=row.get('speaker_id',row.get('speaker'))
+        original=row.get('speaker_original')
+        evidence=original if isinstance(original,dict) else row
+        if not label or label=='UNKNOWN' or row.get('speaker_status')=='unassigned':
+            continue
+        if evidence.get('speaker_status') in ('overlap','boundary','unassigned'):
+            continue
+        start,end=row.get('start'),row.get('end')
+        if not all(isinstance(x,(int,float)) and math.isfinite(x) for x in (start,end)) or not 0<=start<end:
+            continue
+        overlap=evidence.get('speaker_overlap',0)
+        if not isinstance(overlap,(int,float)) or not math.isfinite(overlap) or overlap>=.2:
+            continue
+        groups.setdefault(label,[]).append(row)
+    return {label:sorted(items,key=lambda r:(-(r['end']-r['start']),r['start']))[:limit]
+            for label,items in groups.items()}
+
+
 def labeled(data, names):
     """Preserve original IDs so repeated edits are reversible, not string substitutions."""
     rows = []

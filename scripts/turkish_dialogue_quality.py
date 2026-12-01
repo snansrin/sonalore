@@ -130,12 +130,20 @@ def speakers(folder,home):
             model=sp.build(home,threshold=threshold)
             predictions.append((threshold,sp.turns(model,pcm)))
             del model
-        cases.append(dict(case=int(case.name),split=meta['split'],offset_seconds=meta['offset_seconds'],results=sweep_turns(meta['turns'],predictions)))
+        from sonalore.speaker_score import score_turns
+        # Known two participants is supplied by the dataset design, not inferred
+        # from the predictions or used to choose a threshold on held-out data.
+        model=sp.build(home,num_speakers=2)
+        known=score_turns(meta['turns'],sp.turns(model,pcm))
+        del model
+        cases.append(dict(case=int(case.name),split=meta['split'],offset_seconds=meta['offset_seconds'],results=sweep_turns(meta['turns'],predictions),known_two=known))
     def pooled(split,threshold):
         rows=[next(x for x in c['results'] if x['threshold']==threshold) for c in cases if c['split']==split]
         return sum(x['miss_seconds']+x['false_alarm_seconds']+x['confusion_seconds'] for x in rows)/sum(x['reference_speaker_seconds'] for x in rows)
     best=min(THRESHOLDS,key=lambda t:(pooled('calibration',t),abs(t-.8)))
-    return dict(metric='DER vs published isolated-channel VAD',cases=cases,calibration_candidate=best,
+    known=[c['known_two'] for c in cases if c['split']=='validation']
+    known_der=sum(x['miss_seconds']+x['false_alarm_seconds']+x['confusion_seconds'] for x in known)/sum(x['reference_speaker_seconds'] for x in known)
+    return dict(metric='DER vs published isolated-channel VAD',cases=cases,calibration_candidate=best,held_out_known_two_der=known_der,
                 held_out_candidate_der=pooled('validation',best),held_out_default_der=pooled('validation',.8),
                 default_changed=False,reference='published Silero VAD, not independent human boundary annotation')
 

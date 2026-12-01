@@ -70,3 +70,7 @@ Her rapor notu (ana fikir dahil) ilgili kaynak satırlarıyla birlikte kullanıc
 ## 0.3.23 adayı — ölçülmüş izolasyon seçeneği
 
 CI 46318579882: doğal Türkçe diyaloglarda konuşmacı ayrımı doğrulama DER %24,449 (0.80 ve kalibrasyonda seçilen 0.85 aynı), varsayılan eşik değişmedi. Dört doğrulama penceresinde ham SepFormer ortalama SI-SDRi -1,607 dB, kalibrasyonda seçilen güç ağırlıklı mixture consistency +1,921 dB (+3,528 dB fark). Dört doğrulama penceresinin birinde gerileme; örnek küçük ve ayrı-kanal VAD insan etiketli değil. Bu yüzden yeni algoritma isteğe bağlı, ham varsayılan korunur. Aynı model ve ortam, ortak peak gain ve PCM16 çıktı; boş model kanalında hata, kaynak değişmez. Gerçek uygulama çıkışının SI-SDRi metriği de aynı benchmark'a eklenir. Sonuç ekranında orijinal aralık kaynak doğrulamasıyla dinlenebilir; ekstra medya kopyası oluşturulmaz. Yeni model indirilmez. Son paket testleri bekleniyor.
+
+## 0.3.24 adayı — düzeltilmiş konuşmacı örnekleri
+
+Manuel atama yapılmış kayıtta eski diarization örnek indeksinin kullanılması engellenir. Güncel konuşma satırlarından etikete göre en fazla üç kaynak örneği seçilir; orijinal çakışma/geçiş/belirsizlik taşıyan satırlar temiz örnek sayılmaz. Orijinal medya imzası dinlemede denetlenir, ek ses kopyası oluşturulmaz. Metin etiketi sayısı gerçek kişi sayısı olarak sunulmaz. Real-TurnTurk testine veri setinde bilinen iki katılımcı sayısıyla ayrı DER ölçümü eklendi; varsayılan otomatik sayım değişmedi. Sonuç ve paket testleri bekleniyor.
