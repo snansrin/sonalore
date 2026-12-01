@@ -71,12 +71,9 @@ class RecorderPanel:
         self.close_button.pack(side='right')
         self.clock = tk.Label(header, textvariable=self.elapsed, font=self.clockfont)
         self.clock.pack(side='right', padx=(4, 12))
-        legend=tk.Frame(self.surface); legend.pack(fill='x',pady=(4,0))
-        self.wave_legend=tk.Label(legend,text='CANLI DALGA · son 6 sn · tepe / RMS',font=(app.family,9,'bold'),anchor='w')
-        self.wave_legend.pack(side='left',fill='x',expand=True)
         self.linear_wave=tk.BooleanVar(master=w,value=False)
-        ttk.Checkbutton(legend,text='Doğrusal ölçek',variable=self.linear_wave,command=self.draw).pack(side='right')
-        self.canvas = tk.Canvas(self.surface, height=124, highlightthickness=0)
+        ttk.Checkbutton(header,text='Doğrusal',variable=self.linear_wave,command=self.draw).pack(side='right',padx=4)
+        self.canvas = tk.Canvas(self.surface, height=88 if self.embedded else 124, highlightthickness=0)
         self.canvas.pack(fill='x', pady=(4, 3))
         self.canvas.bind('<Configure>', self.draw)
         info = tk.Frame(self.surface)
@@ -88,12 +85,15 @@ class RecorderPanel:
         self.signal_canvas = tk.Canvas(self.surface, height=48, highlightthickness=0)
         self.signal_canvas.bind('<Configure>', self.draw_signal)
         self.spectrum_enabled=tk.BooleanVar(master=w,value=False)
-        self.spectrum_button=ttk.Checkbutton(self.surface,text='Frekans spektrumu',variable=self.spectrum_enabled,command=self.toggle_spectrum)
+        self.analysis_options=ttk.Frame(self.surface)
+        self.spectrum_button=ttk.Checkbutton(self.analysis_options,text='Frekans spektrumu',variable=self.spectrum_enabled,command=self.toggle_spectrum)
+        self.spectrum_button.pack(side='left')
         self.meter_canvas=tk.Canvas(self.surface,height=44,highlightthickness=0)
         self.meter_canvas.bind('<Configure>',self.draw_live_meter)
         self.waterfall_enabled=tk.BooleanVar(master=w,value=False)
-        self.waterfall_button=ttk.Checkbutton(self.surface,text='12 sn frekans geçmişi',
+        self.waterfall_button=ttk.Checkbutton(self.analysis_options,text='12 sn frekans geçmişi',
                    variable=self.waterfall_enabled,command=self.toggle_waterfall)
+        self.waterfall_button.pack(side='left',padx=5)
         self.waterfall_canvas=tk.Canvas(self.surface,height=102,highlightthickness=0)
         self.waterfall_canvas.bind('<Configure>',self.draw_waterfall)
         self.test_meter=tk.Canvas(self.surface,height=44,highlightthickness=0)
@@ -157,8 +157,6 @@ class RecorderPanel:
         self.status_label.configure(bg=surface, fg=recording_color if active else muted)
         self.level_label.configure(bg=surface, fg=muted)
         self.active_mic.configure(bg=surface, fg=ink)
-        self.wave_legend.configure(bg=surface,fg=muted)
-        self.wave_legend.master.configure(bg=surface)
         if self.signal_canvas.winfo_ismapped():
             self.draw_signal()
         if self.meter_canvas.winfo_ismapped():
@@ -358,8 +356,7 @@ class RecorderPanel:
         self.spectrum = ()
         self.spectrum_history=[]
         self.meter_canvas.pack(fill='x',pady=(0,3),before=self.choice.master)
-        self.spectrum_button.pack(anchor='w',before=self.choice.master)
-        self.waterfall_button.pack(anchor='w',before=self.choice.master)
+        self.analysis_options.pack(fill='x',before=self.choice.master)
         self.toggle_spectrum()
         self.toggle_waterfall()
         self.seconds = 0
@@ -469,9 +466,8 @@ class RecorderPanel:
             recording.process.stdin.close()
         self.session = self.app.recording_session = None
         self.signal_canvas.pack_forget()
-        self.spectrum_button.pack_forget()
+        self.analysis_options.pack_forget()
         self.meter_canvas.pack_forget()
-        self.waterfall_button.pack_forget()
         self.waterfall_canvas.pack_forget()
         self.stop.pack_forget()
         self.mark_button.pack_forget()
