@@ -1,6 +1,7 @@
 """Local Whisper benchmark dialog; explicit sample and optional reference."""
 import queue
 import threading
+from .benchmark_gate import start_benchmark,benchmark_busy
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from .asr_benchmark import worker,MODELS,LANGUAGES
@@ -57,16 +58,30 @@ def open_asr_benchmark(parent,busy,*,home=None):
         timer=win.after(100,poll)
     def run():
         nonlocal cancel,timer
-        if cancel is not None or busy() or not audio.get():
+        if cancel is not None or not audio.get():
+            return
+        if busy() or benchmark_busy():
+            status.configure(text='Başka bir analiz veya benchmark devam ediyor; bitince yeniden deneyin.')
             return
         if not messagebox.askyesno('Whisper benchmark','Seçtiğiniz ses ve varsa doğru metin yalnız yerel geçici alanda işlenecek. Model indirilmeyecek. CPU/GPU ve RAM kullanılacak. Başlatılsın mı?',parent=win):
             return
-        if busy(): return
-        table.delete(*table.get_children()); errors.clear(); history.clear()
+        if busy():
+            status.configure(text='Analiz devam ediyor; bitince yeniden deneyin.')
+            return
         devices={'CPU + GPU':('cpu','cuda'),'CPU':('cpu',),'GPU':('cuda',)}[device.get()]
-        cancel=threading.Event(); start.configure(state='disabled'); stop.configure(state='normal')
+        pending=threading.Event()
+        try:
+            thread=start_benchmark(worker,args=(audio.get(),reference.get(),model.get(),devices,language.get(),pending,events,home if save_history.get() else None))
+        except RuntimeError:
+            status.configure(text='Benchmark iş parçacığı başlatılamadı.')
+            return
+        if thread is None:
+            status.configure(text='Başka bir benchmark henüz tamamlanmadı.')
+            return
+        cancel=pending
+        table.delete(*table.get_children()); errors.clear(); history.clear()
+        start.configure(state='disabled'); stop.configure(state='normal')
         status.configure(text='Test örneği doğrulanıyor…')
-        threading.Thread(target=worker,args=(audio.get(),reference.get(),model.get(),devices,language.get(),cancel,events,home if save_history.get() else None),daemon=True).start()
         timer=win.after(100,poll)
     def close(event):
         if event.widget is win:
