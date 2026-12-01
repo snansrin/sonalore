@@ -111,3 +111,29 @@ class PlaybackVisualTests(unittest.TestCase):
         self.assertEqual(playing_rows(rows, 2.5), {'a', 'b'})
         self.assertEqual(playing_rows(rows, 3), {'b'})
         self.assertEqual(playing_rows(rows, 5), set())
+
+    def test_controller_does_not_keep_studio_alive(self):
+        import weakref
+
+        class App:
+            dark = False
+
+        app = App()
+        ref = weakref.ref(app)
+        visual = PlaybackVisual(app)
+        app.playback_visual = visual
+        del app
+        self.assertIsNone(ref())
+
+    def test_detach_releases_view_references(self):
+        class View:
+            pass
+        v = PlaybackVisual(SimpleNamespace(dark=False))
+        view = View()
+        view.caption = object()
+        view.on_position = object()
+        v.views.add(view)
+        v.detach_view(SimpleNamespace(widget=view))
+        self.assertEqual(len(v.views), 0)
+        self.assertFalse(hasattr(view, 'caption'))
+        self.assertFalse(hasattr(view, 'on_position'))

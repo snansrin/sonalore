@@ -324,6 +324,11 @@ class RecorderPanel:
             return
         if self.timer is not None:
             self.window.after_cancel(self.timer)
+            self.timer = None
+        # The bound redraw method otherwise keeps the panel/Tk widgets in a cycle.
+        if hasattr(self.window, 'redraw_waveform'):
+            del self.window.redraw_waveform
+        self.playback_view = None
         if self.session is not None:
             self.session.stop()
         if self.embedded:

@@ -1953,6 +1953,7 @@ class Studio:
         self.color_transcript()
         if self.recorder_panel is not None:
             self.recorder_panel.redraw_waveform()
+        self.playback_visual.redraw()
 
     def recommend(self):
         self.model.set('auto'); self.save_workspace(); self.status.set('Akıllı seçim etkin · donanım ve indirilen modeller analizde kontrol edilecek.')
@@ -2249,9 +2250,12 @@ class Studio:
             messagebox.showerror('İşlem tamamlanamadı', detail + ('\n\nCUDA seçili. GPU uyumsuzluğundan şüpheleniyorsanız CPU seçip yeniden deneyebilirsiniz.' if retry else '') + '\n\nAyrıntılar İşlem günlüğü sekmesinde.', parent=self.root)
 
     def stop_poll(self, event):
-        if event.widget is self.root and self.poll_id:
-            self.root.after_cancel(self.poll_id)
-            self.poll_id = None
+        if event.widget is self.root:
+            if self.poll_id:
+                self.root.after_cancel(self.poll_id)
+                self.poll_id = None
+            Studio.terminate_player(self)
+            self.playback_visual.stop()
     def close(self):
         if self.recording_session is not None:
             messagebox.showinfo('Kayıt açık','Önce toplantı kaydını durdur.',parent=self.root); return

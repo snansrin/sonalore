@@ -42,7 +42,11 @@ def draw_bars(canvas, peaks, dark, fraction=None):
 
 class PlaybackVisual:
     def __init__(self, app):
-        self.app = app
+        # Studio owns this controller; avoid a reference cycle across Tk shutdown.
+        try:
+            self.app = weakref.proxy(app)
+        except TypeError:
+            self.app = app  # lightweight test doubles may not support weak references
         self.views = weakref.WeakSet()
         self.events = queue.Queue()
         self.generation = 0
@@ -71,7 +75,7 @@ class PlaybackVisual:
         view.pack(fill='x')
         view.caption = ttk.Label(frame, text='Ses dalgası · dinleme başladığında görünür')
         view.caption.pack(anchor='w')
-        view.on_position = on_position
+        view.on_position = weakref.WeakMethod(on_position) if on_position is not None else None
         controls = ttk.Frame(frame)
         controls.pack(fill='x', pady=(2, 0))
         view.pause_button = ttk.Button(controls, text='Duraklat', command=self.toggle_pause)
@@ -90,9 +94,22 @@ class PlaybackVisual:
         view.bind('<Right>', lambda _: self.skip(10))
         view.bind('<space>', lambda _: self.toggle_pause())
         self.views.add(view)
-        view.bind('<Configure>', lambda _: self.draw(view))
+        view.bind('<Configure>', self.configure_view)
+        view.bind('<Destroy>', self.detach_view, add='+')
         self.draw(view)
         return frame
+
+    def configure_view(self, event):
+        self.draw(event.widget)
+
+    def detach_view(self, event):
+        view = event.widget
+        self.views.discard(view)
+        # Release sibling widget references and the editor callback on the UI thread.
+        for name in ('caption', 'pause_button', 'back_button', 'forward_button',
+                     'zoom_button', 'overview_button', 'on_position'):
+            if hasattr(view, name):
+                delattr(view, name)
 
     def begin(self, path, start, duration, audio_index, speed):
         self.generation += 1
@@ -302,5 +319,6 @@ class PlaybackVisual:
         for button in (view.back_button, view.forward_button, view.zoom_button, view.overview_button):
             button.configure(state='normal' if enabled and data else 'disabled')
         view.configure(cursor='hand2' if enabled and data else '')
-        if view.on_position is not None:
-            view.on_position(self.path if enabled else None, self.audio_index, self.position)
+        callback = view.on_position() if view.on_position is not None else None
+        if callback is not None:
+            callback(self.path if enabled else None, self.audio_index, self.position)
