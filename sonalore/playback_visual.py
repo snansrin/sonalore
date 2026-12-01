@@ -22,7 +22,7 @@ from .report import stamp
 from .review import verify_playback_source
 from .waveform import playback_waveform
 from .playback_levels import draw_levels
-from .voice_activity import analyze_vad, draw_vad
+from .voice_activity import analyze_vad, draw_vad, speech_parts, speech_target
 from .waveform_clip import validate_intervals
 from .waveform_project import project_identity, project_path, save_project, load_project
 
@@ -268,6 +268,13 @@ class PlaybackVisual:
         view.trim_button.pack(side='left',padx=(4,0))
         view.vad_button = ttk.Button(clip_controls,text='VAD tara',command=self.scan_vad)
         view.vad_button.pack(side='left',padx=(4,0))
+        speech_controls = ttk.Frame(frame)
+        speech_controls.pack(fill='x',pady=(2,0))
+        view.prev_speech = ttk.Button(speech_controls,text='‹ Konuşma',command=lambda:self.jump_speech(-1))
+        view.next_speech = ttk.Button(speech_controls,text='Konuşma ›',command=lambda:self.jump_speech(1))
+        view.keep_speech = ttk.Button(speech_controls,text='Konuşmaları ayır',command=self.keep_speech_parts)
+        for button in (view.prev_speech,view.next_speech,view.keep_speech):
+            button.pack(side='left',padx=(0,4))
         view.bind('<Button-1>', self.seek_event)
         view.bind('<Shift-Button-1>', self.select_start)
         view.bind('<Shift-B1-Motion>', self.select_motion)
@@ -301,6 +308,40 @@ class PlaybackVisual:
 
     def current_vad(self):
         return self.vad_data[1] if self.vad_data and self.vad_data[0]==self.generation else None
+
+    def jump_speech(self,direction):
+        data=self.current_vad()
+        target=speech_target(data,self.position,direction)
+        if target is None:
+            self.app.playback_state.set('Bu yönde başka konuşma başlangıcı yok.')
+            return
+        if self.loop_range or not self.source_valid():
+            return
+        self.seek(target)
+
+    def keep_speech_parts(self):
+        data=self.current_vad()
+        if not data or not self.source_valid():
+            return
+        parent=self.app.root.grab_current() or self.app.root
+        identity=self.part_identity()
+        try:
+            parts=validate_intervals(speech_parts(data))
+        except ValueError as error:
+            messagebox.showinfo('Konuşmaları ayır',str(error),parent=parent)
+            return
+        total=sum(b-a for a,b in parts)
+        if not messagebox.askyesno('Konuşmaları ayır',
+                f'{len(parts)} olası konuşma bölümü · {total:.1f} sn korunacak. '
+                'Yalnız taranan pencere kullanılır. VAD konuşmaları kaçırabilir; '
+                'bölümleri dinleyerek doğrulayın. Mevcut bölüm listesi değiştirilsin mi?',
+                parent=parent):
+            return
+        if self.part_identity()!=identity or self.current_vad() is not data or not self.source_valid():
+            return
+        self.parts=parts
+        self.redraw()
+        self.edit_parts()
 
     def scan_vad(self):
         if self.vad_busy or not self.data or not self.source_valid():
@@ -364,7 +405,8 @@ class PlaybackVisual:
                      'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position',
                      '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler',
                      'add_part_button','parts_button','reset_parts_button',
-                     'save_project_button','load_project_button','levels','trim_button','vad','vad_button'):
+                     'save_project_button','load_project_button','levels','trim_button','vad','vad_button',
+                     'prev_speech','next_speech','keep_speech'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -909,6 +951,12 @@ class PlaybackVisual:
         view.vad_button.configure(text='VAD taranıyor…' if self.vad_busy else 'VAD tara',
                                   state='normal' if data and not self.vad_busy else 'disabled')
         enabled = self.active or self.paused
+        vad = self.current_vad()
+        has_speech = bool(vad and vad['speech'])
+        for button,direction in ((view.prev_speech,-1),(view.next_speech,1)):
+            target = speech_target(vad,self.position,direction) if has_speech else None
+            button.configure(state='normal' if enabled and not self.loop_range and target is not None else 'disabled')
+        view.keep_speech.configure(state='normal' if has_speech else 'disabled')
         view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
                                     state='normal' if enabled else 'disabled')
         for button in (view.back_button, view.forward_button, view.zoom_button, view.overview_button):

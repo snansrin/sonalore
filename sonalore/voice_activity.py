@@ -47,6 +47,31 @@ def analyze_vad(path,start,end,ordinal,signature):
     return dict(start=start,end=min(end,start+len(pcm)/(2*RATE)),speech=segments)
 
 
+def speech_parts(data, padding=.15, join_gap=.25):
+    """Keep detected speech plus context; merge short gaps, never drop excess parts."""
+    if not data:
+        return []
+    start,end=data['start'],data['end']
+    result=[]
+    for lo,hi in sorted(data['speech']):
+        if not (math.isfinite(lo) and math.isfinite(hi) and start<=lo<hi<=end+1e-6):
+            continue
+        lo,hi=max(start,lo-padding),min(end,hi+padding)
+        if result and lo-result[-1][1]<=join_gap:
+            result[-1]=(result[-1][0],max(hi,result[-1][1]))
+        else:
+            result.append((lo,hi))
+    return result
+
+
+def speech_target(data, position, direction):
+    """Navigate detected starts; previous restarts the current turn if inside it."""
+    starts=[a for a,b in speech_parts(data,padding=0,join_gap=0)]
+    if direction>0:
+        return next((a for a in starts if a>position+.15),None)
+    return next((a for a in reversed(starts) if a<position-.15),None)
+
+
 def draw_vad(canvas,data,window,dark):
     width=max(1,canvas.winfo_width())
     key=(id(data),id(window),width,dark)
