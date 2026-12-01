@@ -13,6 +13,12 @@ from .targeted_review import uncertain_words
 from .ui_theme import DARK, WHITE, INK, SELECT, LINE
 
 
+def playing_rows(rows, position):
+    """Keep all simultaneous speakers highlighted, without changing selection."""
+    return {ident for ident, row in rows.items()
+            if row['start'] <= position < row['end']}
+
+
 class TranscriptEditor:
     def __init__(self, app, data, *, focus_id=None, base_revision=None):
         self.app, self.data, self.directory = app, data, app.selected
@@ -45,6 +51,13 @@ class TranscriptEditor:
                 self.pending = {i:validate_text(v) for i,v in saved.items() if i in self.rows and v != self.rows[i]['text']}
         except (OSError, ValueError): pass
         self.current = None
+        self.playing_ids = set()
+        self.playing_source = None
+        try:
+            if data.get('source'):
+                self.playing_source = Path(data['source']).resolve()
+        except (OSError, RuntimeError):
+            pass
         try:
             self.bookmarks = bookmarks(self.directory)
         except (OSError, ValueError):
@@ -70,6 +83,8 @@ class TranscriptEditor:
             self.table.heading(name,text=title); self.table.column(name,width=width,stretch=name=='text')
         scroll = ttk.Scrollbar(table_frame,command=self.table.yview); self.table.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right',fill='y'); self.table.pack(fill='both',expand=True)
+        self.table.tag_configure('playing', background='#29486a' if app.dark else '#d6eaff',
+                                 foreground='#f2f6ff' if app.dark else '#16365b')
         self.table.bind('<<TreeviewSelect>>',self.select)
         self.table.bind('<Double-1>',lambda _: self.listen())
         self.detail = tk.StringVar(master=w, value='Bir konuşma bölümü seçin.')
@@ -113,6 +128,8 @@ class TranscriptEditor:
         ttk.Label(audio,textvariable=app.playback_state).pack(side='right')
         ttk.Label(frame,text='Hız ve ses ayarı bir sonraki oynatmada uygulanır.',font=(app.family,9)).pack(anchor='w',pady=(4,0))
         self.waveform = WaveformPanel(frame,app,data.get('source'),audio_index=track_index(data),signature=data.get('source_signature'))
+        if hasattr(app, 'playback_visual'):
+            app.playback_visual.attach(frame, on_position=self.highlight_playing)
         marks = ttk.Frame(frame)
         marks.pack(fill='x', pady=(10, 0))
         self.bookmark_text = tk.StringVar(master=w)
@@ -131,6 +148,20 @@ class TranscriptEditor:
         self.text.bind('<<Modified>>', self.schedule_autosave)
         w.bind('<Destroy>', self.cancel_autosave, add='+')
         w.grab_set()
+
+    def highlight_playing(self, path, audio_index, position):
+        # Never select a row or modify an in-progress transcript edit.
+        matches = (playing_rows(self.rows, position)
+                   if path is not None and path == self.playing_source
+                   and audio_index == track_index(self.data) else set())
+        for ident in self.playing_ids ^ matches:
+            if self.table.exists(ident):
+                tags = set(self.table.item(ident, 'tags'))
+                tags.discard('playing')
+                if ident in matches:
+                    tags.add('playing')
+                self.table.item(ident, tags=tuple(sorted(tags)))
+        self.playing_ids = matches
 
     def draft(self):
         return dict(version=2 if self.speaker_pending else 1,base_revision=self.base_revision,
@@ -273,7 +304,8 @@ class TranscriptEditor:
             if self.low.get() and not (speaker_uncertain or text_uncertain): continue
             if self.marked.get() and bookmark_for(self.bookmarks, r) is None:
                 continue
-            self.table.insert('','end',iid=ident,values=(stamp(r['start'])[:8],self.display_label(self.current_label(ident)),self.label(r),self.value(ident)))
+            self.table.insert('','end',iid=ident,values=(stamp(r['start'])[:8],self.display_label(self.current_label(ident)),self.label(r),self.value(ident)),
+                              tags=('playing',) if ident in self.playing_ids else ())
         self.text.delete('1.0','end'); self.detail.set('Bir konuşma bölümü seçin.')
         visible = self.table.get_children()
         if visible:

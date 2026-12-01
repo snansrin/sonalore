@@ -31,6 +31,7 @@ class RecorderPanel:
         self.timer = self.session = self.saved = None
         self.preview_deadline = None
         self.levels = []
+        self.playback_view = None
         self.seconds = 0
         self.devices = []
         self.status = tk.StringVar(master=w, value='Mikrofonlar aranıyor…')
@@ -56,7 +57,7 @@ class RecorderPanel:
         self.close_button.pack(side='right')
         self.clock = tk.Label(header, textvariable=self.elapsed, font=self.clockfont)
         self.clock.pack(side='right', padx=(4, 12))
-        self.canvas = tk.Canvas(self.surface, height=72, highlightthickness=0)
+        self.canvas = tk.Canvas(self.surface, height=104, highlightthickness=0)
         self.canvas.pack(fill='x', pady=(4, 3))
         self.canvas.bind('<Configure>', self.draw)
         info = tk.Frame(self.surface)
@@ -131,10 +132,12 @@ class RecorderPanel:
         accent, quiet, clipped = ('#91b5fa', '#557ab0', '#ffb681') if dark else (ACCENT, '#a8c0e6', '#a7512c')
         stroke = max(1, int(width/(METER_HZ*METER_SECONDS)*.64))
         for (x, peak, rms), (level, _) in zip(wave_geometry(width, plot_height, self.levels), self.levels):
+            peak = math.sqrt(max(0, peak)) * math.sqrt(max(0, plot_height/2-4))
+            rms = math.sqrt(max(0, rms)) * math.sqrt(max(0, plot_height/2-4))
             canvas.create_line(x, mid-max(.5, peak), x, mid+max(.5, peak),
-                               fill=clipped if level >= .98 else quiet, width=stroke, tags='audio')
+                               fill=clipped if level >= .98 else quiet, width=stroke, capstyle=tk.ROUND, tags='audio')
             if rms >= 1:
-                canvas.create_line(x, mid-rms, x, mid+rms, fill=accent, width=stroke, tags='audio')
+                canvas.create_line(x, mid-rms, x, mid+rms, fill=accent, width=stroke, capstyle=tk.ROUND, tags='audio')
         first = max(0, math.ceil(self.seconds-METER_SECONDS))
         for second in range(first, 1+int(self.seconds), 2):
             x = width * (1-(self.seconds-second)/METER_SECONDS)
@@ -178,6 +181,9 @@ class RecorderPanel:
         self.preview_deadline = None
         self.app.stop_player()
         self.saved = None
+        if self.playback_view is not None:
+            self.playback_view.destroy()
+            self.playback_view = None
         self.levels.clear()
         self.seconds = 0
         self.elapsed.set('00:00:00')
@@ -296,6 +302,8 @@ class RecorderPanel:
 
     def listen(self):
         if self.saved is not None:
+            if self.playback_view is None and hasattr(self.app, 'playback_visual'):
+                self.playback_view = self.app.playback_visual.attach(self.surface)
             self.app.play(self.saved)
 
     def end(self):
@@ -316,6 +324,11 @@ class RecorderPanel:
             return
         if self.timer is not None:
             self.window.after_cancel(self.timer)
+            self.timer = None
+        # The bound redraw method otherwise keeps the panel/Tk widgets in a cycle.
+        if hasattr(self.window, 'redraw_waveform'):
+            del self.window.redraw_waveform
+        self.playback_view = None
         if self.session is not None:
             self.session.stop()
         if self.embedded:

@@ -3,7 +3,7 @@ import math
 import sys
 from array import array
 from pathlib import Path
-from .media_clock import interval_pcm
+from .media_clock import interval_pcm, probe_media
 
 RATE = 8000
 MAX_SECONDS = 30
@@ -23,3 +23,37 @@ def waveform(path, start, end, *, audio_index=0):
     peaks=[max(abs(x) for x in data[i*len(data)//width:(i+1)*len(data)//width])/32768
            for i in range(width)]
     return dict(start=start,end=start+len(data)/RATE,peaks=peaks)
+
+OVERVIEW_RATE = 4000
+OVERVIEW_SECONDS = 1800
+OVERVIEW_BINS = 240
+
+
+def playback_waveform(path, start, duration=None, *, audio_index=0):
+    """Real local peaks for at most the first 30 minutes of this playback."""
+    start = float(start)
+    if not math.isfinite(start) or start < 0:
+        raise ValueError('Geçersiz başlangıç.')
+    clock = probe_media(path, audio_index)
+    total = clock.get('duration')
+    end = start + OVERVIEW_SECONDS
+    if total is not None and total > 0:
+        end = min(end, total)
+    if duration is not None:
+        duration = float(duration)
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError('Geçersiz süre.')
+        end = min(end, start + duration)
+    if end <= start:
+        raise ValueError('Bu aralıkta ses yok.')
+    data = array('h', interval_pcm(path, start, end, audio_index=audio_index,
+                                  rate=OVERVIEW_RATE, timeout=30))
+    if sys.byteorder != 'little':
+        data.byteswap()
+    if not data:
+        raise ValueError('Bu aralıkta ses örneği bulunamadı.')
+    width = min(OVERVIEW_BINS, len(data))
+    peaks = [max(abs(x) for x in data[i*len(data)//width:(i+1)*len(data)//width])/32768
+             for i in range(width)]
+    return dict(start=start, end=min(end, start+len(data)/OVERVIEW_RATE), peaks=peaks,
+                source_end=total if total is not None and total > 0 else None)

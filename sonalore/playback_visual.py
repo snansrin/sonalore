@@ -1,0 +1,324 @@
+"""Shared playback visual: one bounded local worker and native Tk views."""
+import math
+import queue
+import subprocess
+import threading
+import time
+import weakref
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk
+
+from .report import stamp
+from .review import verify_playback_source
+from .waveform import playback_waveform
+
+
+def draw_bars(canvas, peaks, dark, fraction=None):
+    """Rounded amplitude bars, with an independent played/unplayed color."""
+    width, height = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
+    background, axis, played, remaining = (
+        ('#17212b', '#3d5068', '#8db9ff', '#536986') if dark else
+        ('#f4f6f9', '#c9d5e5', '#2158b4', '#9cafd0'))
+    canvas.configure(bg=background)
+    canvas.delete('all')
+    mid = height / 2
+    canvas.create_line(0, mid, width, mid, fill=axis)
+    if not peaks:
+        return
+    step = width / len(peaks)
+    if fraction is not None:
+        fraction = max(0, min(1, fraction))
+    for i, peak in enumerate(peaks):
+        x = (i+.5)*step
+        size = max(.5, math.sqrt(max(0, min(1, peak)))*max(0, mid-5))
+        canvas.create_line(x, mid-size, x, mid+size,
+                           fill=played if fraction is None or (i+.5)/len(peaks) <= fraction else remaining,
+                           width=max(1, int(step*.64)), capstyle=tk.ROUND)
+    if fraction is not None and fraction > 0:
+        x = min(width-1, fraction*width)
+        canvas.create_line(x, 3, x, height-3, fill=played, width=2)
+
+
+class PlaybackVisual:
+    def __init__(self, app):
+        # Studio owns this controller; avoid a reference cycle across Tk shutdown.
+        try:
+            self.app = weakref.proxy(app)
+        except TypeError:
+            self.app = app  # lightweight test doubles may not support weak references
+        self.views = weakref.WeakSet()
+        self.events = queue.Queue()
+        self.generation = 0
+        self.busy = False
+        self.pending = None
+        self.data = None
+        self.state = 'idle'
+        self.start = self.position = 0.0
+        self.duration = None
+        self.source_name = ''
+        self.path = None
+        self.signature = None
+        self.audio_index = 0
+        self.paused = False
+        self.limit = None
+        self.origin = 0.0
+        self.zoom_seconds = None
+        self.active = False
+        self.speed = 1.0
+        self.started = 0.0
+
+    def attach(self, parent, *, on_position=None):
+        frame = ttk.Frame(parent)
+        frame.pack(fill='x', pady=(3, 0))
+        view = tk.Canvas(frame, height=64, highlightthickness=0)
+        view.pack(fill='x')
+        view.caption = ttk.Label(frame, text='Ses dalgası · dinleme başladığında görünür')
+        view.caption.pack(anchor='w')
+        view.on_position = weakref.WeakMethod(on_position) if on_position is not None else None
+        controls = ttk.Frame(frame)
+        controls.pack(fill='x', pady=(2, 0))
+        view.pause_button = ttk.Button(controls, text='Duraklat', command=self.toggle_pause)
+        view.pause_button.pack(side='left')
+        view.back_button = ttk.Button(controls, text='−10 sn', command=lambda: self.skip(-10))
+        view.back_button.pack(side='left', padx=(4, 0))
+        view.forward_button = ttk.Button(controls, text='+10 sn', command=lambda: self.skip(10))
+        view.forward_button.pack(side='left', padx=(4, 0))
+        view.zoom_button = ttk.Button(controls, text='30 sn', command=lambda: self.zoom(30))
+        view.zoom_button.pack(side='left', padx=(4, 0))
+        view.overview_button = ttk.Button(controls, text='Genel', command=lambda: self.zoom(None))
+        view.overview_button.pack(side='left', padx=(4, 0))
+        view.bind('<Button-1>', self.seek_event)
+        view.configure(takefocus=True)
+        view.bind('<Left>', lambda _: self.skip(-10))
+        view.bind('<Right>', lambda _: self.skip(10))
+        view.bind('<space>', lambda _: self.toggle_pause())
+        self.views.add(view)
+        view.bind('<Configure>', self.configure_view)
+        view.bind('<Destroy>', self.detach_view, add='+')
+        self.draw(view)
+        return frame
+
+    def configure_view(self, event):
+        self.draw(event.widget)
+
+    def detach_view(self, event):
+        view = event.widget
+        self.views.discard(view)
+        # Release sibling widget references and the editor callback on the UI thread.
+        for name in ('caption', 'pause_button', 'back_button', 'forward_button',
+                     'zoom_button', 'overview_button', 'on_position'):
+            if hasattr(view, name):
+                delattr(view, name)
+
+    def begin(self, path, start, duration, audio_index, speed):
+        self.generation += 1
+        self.start = self.position = self.origin = float(start)
+        self.zoom_seconds = None
+        self.duration = None if duration is None else float(duration)
+        self.speed = float(speed)
+        self.path = Path(path).resolve()
+        stat = self.path.stat()
+        self.signature = [stat.st_size, stat.st_mtime_ns, stat.st_ino]
+        self.audio_index = audio_index
+        self.limit = None if duration is None else float(start)+float(duration)
+        self.paused = False
+        self.source_name = self.path.name
+        self.active = True
+        self.started = time.monotonic()
+        self.state, self.data = 'loading', None
+        self.pending = (self.generation, self.path, self.start, self.duration, audio_index, self.signature)
+        self.launch()
+        self.redraw()
+
+    def launch(self):
+        if self.busy or self.pending is None:
+            return
+        generation, path, start, duration, ordinal, signature = self.pending
+        self.pending = None
+        self.busy = True
+        events = self.events
+
+        def worker():
+            try:
+                verify_playback_source(path, signature)
+                data = playback_waveform(path, start, duration, audio_index=ordinal)
+                verify_playback_source(path, signature)
+                events.put((generation, data))
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                events.put((generation, None))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def stop(self):
+        self.generation += 1
+        self.pending = self.data = None
+        self.state = 'idle'
+        self.active = self.paused = False
+        self.path = self.signature = None
+        self.redraw()
+
+    def poll(self, active):
+        dirty = False
+        try:
+            generation, data = self.events.get_nowait()
+        except queue.Empty:
+            pass
+        else:
+            self.busy = False
+            if generation == self.generation and self.state != 'idle':
+                self.data = data
+                self.state = 'ready' if data else 'unavailable'
+                dirty = True
+            self.launch()
+        if (active or self.active) and not self.paused and self.state != 'idle':
+            self.position = self.start + max(0, time.monotonic()-self.started)*self.speed
+            if self.duration is not None:
+                self.position = min(self.position, self.start+self.duration)
+            dirty = True
+        if self.active != active:
+            dirty = True
+        self.active = active
+        if active and self.advance_preview():
+            dirty = True
+        if dirty:
+            self.redraw()
+
+    def advance_preview(self):
+        """Advance to another bounded window, without restarting the audio."""
+        data = self.data
+        if self.paused or not data or self.position < data['end']:
+            return False
+        end = data.get('source_end')
+        if self.limit is not None:
+            end = self.limit if end is None else min(end, self.limit)
+        if end is None or self.position >= end-.1:
+            return False
+        if not self.source_valid():
+            return False
+        self.generation += 1
+        self.data = None
+        self.state = 'loading'
+        length = end-self.position
+        if self.zoom_seconds is not None:
+            length = min(length, self.zoom_seconds)
+        self.pending = (self.generation, self.path, self.position, length,
+                        self.audio_index, self.signature)
+        self.launch()
+        return True
+
+    def zoom(self, seconds):
+        """Decode a new, higher-resolution window; keep the audio process intact."""
+        if not self.data or not (self.active or self.paused):
+            return
+        if not self.source_valid():
+            return
+        end = self.data.get('source_end')
+        if self.limit is not None:
+            end = self.limit if end is None else min(end, self.limit)
+        length = 1800 if seconds is None else seconds
+        start = max(self.origin, self.position-(length/4 if seconds else 0))
+        if end is not None:
+            start = min(start, max(self.origin, end-length))
+            length = min(length, end-start)
+        if length <= 0:
+            return
+        self.zoom_seconds = seconds
+        self.generation += 1
+        self.data = None
+        self.state = 'loading'
+        self.pending = (self.generation, self.path, start, length,
+                        self.audio_index, self.signature)
+        self.launch()
+        self.redraw()
+
+    def seek_event(self, event):
+        if self.data and (self.active or self.paused):
+            event.widget.focus_set()
+            fraction = max(0, min(1, event.x/max(1, event.widget.winfo_width())))
+            self.seek(self.data['start'] + fraction*(self.data['end']-self.data['start']))
+
+    def skip(self, delta):
+        if self.data and (self.active or self.paused):
+            self.seek(self.position + delta)
+        return 'break'
+
+    def seek(self, target):
+        if not self.data or not (self.active or self.paused):
+            return
+        lower, upper = self.data['start'], self.data['end']
+        if self.limit is not None:
+            upper = min(upper, self.limit)
+        target = max(lower, min(target, max(lower, upper-.1)))
+        if not self.source_valid():
+            return
+        if self.paused:
+            self.position = target
+            self.redraw()
+        else:
+            self.restart(target)
+
+    def source_valid(self):
+        try:
+            verify_playback_source(self.path, self.signature)
+        except (OSError, ValueError, TypeError):
+            self.app.stop_player()
+            self.app.playback_state.set('Kaynak değişti veya bulunamadı')
+            return False
+        return True
+
+    def restart(self, target):
+        if not self.source_valid():
+            return
+        remaining = None if self.limit is None else max(.1, self.limit-target)
+        if self.app.restart_playback(self.path, target, remaining, self.audio_index):
+            self.start = self.position = target
+            self.duration = remaining
+            self.speed = float(self.app.play_speed.get())
+            self.started = time.monotonic()
+            self.active, self.paused = True, False
+            self.redraw()
+        else:
+            self.stop()
+
+    def toggle_pause(self):
+        if self.paused:
+            self.restart(self.position)
+        elif self.active:
+            self.position = self.start + max(0, time.monotonic()-self.started)*self.speed
+            if self.limit is not None:
+                self.position = min(self.position, max(self.start,self.limit-.1))
+            self.app.terminate_player()
+            self.active, self.paused = False, True
+            self.app.playback_state.set('Duraklatıldı · yaklaşık konum')
+            self.redraw()
+        return 'break'
+
+    def redraw(self):
+        for view in list(self.views):
+            if view.winfo_exists() and view.winfo_ismapped():
+                self.draw(view)
+
+    def draw(self, view):
+        data = self.data
+        fraction = 0 if not data else (self.position-data['start'])/(data['end']-data['start'])
+        draw_bars(view, data['peaks'] if data else (), self.app.dark, fraction)
+        if data:
+            label = (f'{self.source_name[:36]} · {stamp(self.position)[:8]} yaklaşık · '
+                     f'Dalga {stamp(data["start"])[:8]} – {stamp(data["end"])[:8]}')
+            if self.position >= data['end']:
+                label += ' · önizleme sonu'
+        else:
+            label = {'idle': 'Ses dalgası · dinleme başladığında görünür',
+                     'loading': 'Gerçek ses dalgası hazırlanıyor…',
+                     'unavailable': 'Ses dalgası okunamadı · oynatma etkilenmez'}[self.state]
+        view.caption.configure(text=label)
+        enabled = self.active or self.paused
+        view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
+                                    state='normal' if enabled else 'disabled')
+        for button in (view.back_button, view.forward_button, view.zoom_button, view.overview_button):
+            button.configure(state='normal' if enabled and data else 'disabled')
+        view.configure(cursor='hand2' if enabled and data else '')
+        callback = view.on_position() if view.on_position is not None else None
+        if callback is not None:
+            callback(self.path if enabled else None, self.audio_index, self.position)

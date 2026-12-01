@@ -1,0 +1,139 @@
+import unittest
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from sonalore.playback_visual import PlaybackVisual
+
+
+class PlaybackVisualTests(unittest.TestCase):
+    def test_progress_uses_source_time_and_speed(self):
+        v = PlaybackVisual(SimpleNamespace(dark=False))
+        with patch.object(v, 'launch'), patch('sonalore.playback_visual.Path.stat', return_value=SimpleNamespace(st_size=1,st_mtime_ns=2,st_ino=3)), patch('sonalore.playback_visual.Path.resolve', lambda p: p), patch('sonalore.playback_visual.time.monotonic', return_value=100):
+            v.begin('test.wav', 10, 8, 0, 1.5)
+        with patch('sonalore.playback_visual.time.monotonic', return_value=103):
+            v.poll(True)
+        self.assertAlmostEqual(v.position, 14.5)
+        with patch('sonalore.playback_visual.time.monotonic', return_value=110):
+            v.poll(False)
+        self.assertEqual(v.position, 18)
+        v.stop()
+        self.assertEqual(v.state, 'idle')
+
+    def test_stale_decode_is_not_displayed(self):
+        v = PlaybackVisual(SimpleNamespace(dark=False))
+        with patch.object(v, 'launch'), patch('sonalore.playback_visual.Path.stat', return_value=SimpleNamespace(st_size=1,st_mtime_ns=2,st_ino=3)), patch('sonalore.playback_visual.Path.resolve', lambda p: p):
+            v.begin('old.wav', 0, None, 0, 1)
+            old = v.generation
+            v.begin('new.wav', 0, None, 0, 1)
+            v.events.put((old, {'start': 0, 'end': 1, 'peaks': [.5]}))
+            v.poll(False)
+            self.assertIsNone(v.data)
+            v.events.put((v.generation, {'start': 0, 'end': 2, 'peaks': [.2]}))
+            v.poll(False)
+            self.assertEqual(v.data['end'], 2)
+
+    def test_seek_preserves_clip_limit_and_pause(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'test.wav'
+            path.write_bytes(b'local fixture')
+            app = SimpleNamespace(dark=False, restart_playback=Mock(return_value=True),
+                                  terminate_player=Mock(), playback_state=Mock(),
+                                  play_speed=Mock(), stop_player=Mock())
+            app.play_speed.get.return_value = '1.0'
+            v = PlaybackVisual(app)
+            with patch.object(v, 'launch'), patch('sonalore.playback_visual.time.monotonic', return_value=100):
+                v.begin(path, 10, 20, 2, 1)
+            v.data = {'start': 10, 'end': 30, 'peaks': [.4]}
+            v.seek(15)
+            app.restart_playback.assert_called_once_with(path.resolve(),15,15,2)
+            with patch('sonalore.playback_visual.time.monotonic', return_value=v.started+2):
+                v.toggle_pause()
+            self.assertTrue(v.paused)
+            self.assertAlmostEqual(v.position,17)
+            app.terminate_player.assert_called_once()
+            v.seek(20)
+            self.assertEqual(v.position,20)
+            self.assertEqual(app.restart_playback.call_count,1)
+            v.toggle_pause()
+            app.restart_playback.assert_called_with(path.resolve(),20,10,2)
+            self.assertFalse(v.paused)
+            path.write_bytes(b'changed source')
+            v.seek(21)
+            app.stop_player.assert_called_once()
+            self.assertEqual(app.restart_playback.call_count,2)
+
+    def test_long_playback_advances_preview_without_restarting_audio(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'long.wav'
+            path.write_bytes(b'local fixture')
+            app = SimpleNamespace(dark=False, restart_playback=Mock())
+            v = PlaybackVisual(app)
+            with patch.object(v, 'launch'), patch('sonalore.playback_visual.time.monotonic', return_value=100):
+                v.begin(path, 0, None, 1, 1)
+            v.data = {'start': 0, 'end': 1800, 'source_end': 3700, 'peaks': [.4]}
+            with patch.object(v, 'launch') as launch, patch('sonalore.playback_visual.time.monotonic', return_value=1901):
+                v.poll(True)
+                launch.assert_called_once()
+            self.assertEqual(v.position, 1801)
+            self.assertEqual(v.pending[2:5], (1801, 1899, 1))
+            self.assertIsNone(v.data)
+            self.assertEqual(v.state, 'loading')
+            app.restart_playback.assert_not_called()
+            v.data = {'start': 1801, 'end': 3700, 'source_end': 3700, 'peaks': [.3]}
+            v.position = 3700
+            self.assertFalse(v.advance_preview())
+
+    def test_zoom_redecodes_without_restarting_playback(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'test.wav'
+            path.write_bytes(b'local fixture')
+            v = PlaybackVisual(SimpleNamespace(dark=False, restart_playback=Mock()))
+            with patch.object(v, 'launch'):
+                v.begin(path, 10, 100, 2, 1)
+                v.position = 50
+                v.data = {'start': 10, 'end': 110, 'source_end': 200, 'peaks': [.2]}
+                v.zoom(30)
+                self.assertEqual(v.pending[2:5], (42.5, 30, 2))
+                self.assertEqual(v.zoom_seconds, 30)
+                v.data = {'start': 42.5, 'end': 72.5, 'source_end': 200, 'peaks': [.3]}
+                v.zoom(None)
+                self.assertEqual(v.pending[2:5], (10, 100, 2))
+                self.assertIsNone(v.zoom_seconds)
+            v.app.restart_playback.assert_not_called()
+
+    def test_transcript_highlights_overlap_and_excludes_end(self):
+        from sonalore.transcript_editor import playing_rows
+        rows = {'a': {'start': 0, 'end': 3}, 'b': {'start': 2, 'end': 5}}
+        self.assertEqual(playing_rows(rows, 2.5), {'a', 'b'})
+        self.assertEqual(playing_rows(rows, 3), {'b'})
+        self.assertEqual(playing_rows(rows, 5), set())
+
+    def test_controller_does_not_keep_studio_alive(self):
+        import weakref
+
+        class App:
+            dark = False
+
+        app = App()
+        ref = weakref.ref(app)
+        visual = PlaybackVisual(app)
+        app.playback_visual = visual
+        del app
+        self.assertIsNone(ref())
+
+    def test_detach_releases_view_references(self):
+        class View:
+            pass
+        v = PlaybackVisual(SimpleNamespace(dark=False))
+        view = View()
+        view.caption = object()
+        view.on_position = object()
+        v.views.add(view)
+        v.detach_view(SimpleNamespace(widget=view))
+        self.assertEqual(len(v.views), 0)
+        self.assertFalse(hasattr(view, 'caption'))
+        self.assertFalse(hasattr(view, 'on_position'))
