@@ -175,7 +175,7 @@ class EffectsDialog(simpledialog.Dialog):
     def show_chain(self):
         if self.validate():
             labels=chain_labels(self.options)
-            messagebox.showinfo('Sabit efekt sırası','\\n'.join(f'{i+1}. {label} · '+('Etkin' if active else 'Kapalı') for i,(label,active) in enumerate(labels))+'\\n\\nSıra sabittir; kaynak ses değiştirilmez.',parent=self)
+            messagebox.showinfo('Sabit efekt sırası','\n'.join(f'{i+1}. {label} · '+('Etkin' if active else 'Kapalı') for i,(label,active) in enumerate(labels))+'\n\nSıra sabittir; kaynak ses değiştirilmez.',parent=self)
 
     def toggle_dynamics(self):
         if self.dynamics_visible.get():
