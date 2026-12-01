@@ -33,6 +33,7 @@ from .project_manager import ProjectManager
 
 
 ZOOM_OPTIONS=(5,15,30,60,120)
+TOOL_GROUPS=('Seçim ve döngü','İşaretler','Bölümler ve projeler','Konuşma analizi','Kanallar ve seviyeler')
 
 
 def parse_source_time(value):
@@ -252,10 +253,15 @@ class PlaybackVisual:
         view.clock=ttk.Label(heading,text='—',font=('TkFixedFont',10,'bold'))
         view.clock.pack(side='right',padx=5)
         view.advanced = ttk.Frame(frame)
-        view.levels = tk.Canvas(view.advanced,height=50,highlightthickness=0)
+        view.tool_choice=ttk.Combobox(view.advanced,values=TOOL_GROUPS,state='readonly',width=24)
+        view.tool_choice.current(0)
+        view.tool_choice.pack(fill='x',pady=(2,4))
+        view.tool_panels={name:ttk.Frame(view.advanced) for name in TOOL_GROUPS}
+        view.tool_choice.bind('<<ComboboxSelected>>',lambda _:self.show_tool_group(view))
+        view.levels = tk.Canvas(view.tool_panels['Kanallar ve seviyeler'],height=50,highlightthickness=0)
         view.levels.pack(fill='x')
         view.levels.bind('<Configure>',self.configure_levels)
-        view.vad = tk.Canvas(view.advanced,height=30,highlightthickness=0)
+        view.vad = tk.Canvas(view.tool_panels['Konuşma analizi'],height=30,highlightthickness=0)
         view.vad.pack(fill='x')
         view.vad.bind('<Configure>',self.configure_vad)
         view.on_position = weakref.WeakMethod(on_position) if on_position is not None else None
@@ -276,54 +282,50 @@ class PlaybackVisual:
         view.zoom_button.pack(side='left',padx=(4,0))
         view.goto_button=ttk.Button(controls,text='Zamana git',command=self.goto_time)
         view.goto_button.pack(side='left',padx=(4,0))
-        clip_controls = ttk.Frame(view.advanced)
-        clip_controls.pack(fill='x', pady=(2,0))
-        view.clip_button = ttk.Button(clip_controls, text='Seçimi dinle', command=self.play_selection)
-        view.clip_button.pack(side='left', padx=(4, 0))
-        view.loop_button = ttk.Button(clip_controls, text='A-B döngü', command=self.toggle_loop)
-        view.loop_button.pack(side='left', padx=(4,0))
-        export_controls = ttk.Frame(view.advanced)
-        export_controls.pack(fill='x', pady=(2,0))
-        view.export_button = ttk.Button(export_controls, text='Seçimi FLAC aktar',
-                                        command=self.export_selection)
-        view.export_button.pack(side='left')
-        view.clear_button = ttk.Button(export_controls, text='Seçimi temizle', command=self.clear_selection)
-        view.clear_button.pack(side='left', padx=(4,0))
-        view.mark_button = ttk.Button(export_controls, text='İşaret +', command=self.add_mark)
-        view.mark_button.pack(side='left', padx=(4,0))
-        view.marks_button = ttk.Button(export_controls, text='İşaretler', command=self.open_marks)
-        view.marks_button.pack(side='left', padx=(4,0))
-        view.spectrum_button = ttk.Button(export_controls, text='Spektrogram', command=self.show_spectrogram)
-        view.spectrum_button.pack(side='left', padx=(4,0))
-        edit_controls = ttk.Frame(view.advanced)
-        edit_controls.pack(fill='x',pady=(2,0))
-        view.add_part_button = ttk.Button(edit_controls,text='Bölüm ekle',command=self.add_part)
-        view.add_part_button.pack(side='left')
-        view.parts_button = ttk.Button(edit_controls,text='Bölümler (0)',command=self.edit_parts)
-        view.parts_button.pack(side='left',padx=(4,0))
-        view.reset_parts_button = ttk.Button(edit_controls,text='Listeyi temizle',command=self.reset_parts)
-        view.reset_parts_button.pack(side='left',padx=(4,0))
-        view.save_project_button = ttk.Button(edit_controls,text='Proje kaydet',command=self.save_parts_project)
-        view.save_project_button.pack(side='left',padx=(4,0))
-        view.load_project_button = ttk.Button(edit_controls,text='Proje aç',command=self.load_parts_project)
-        view.load_project_button.pack(side='left',padx=(4,0))
-        view.project_manager_button=ttk.Button(edit_controls,text='Projeler',command=self.open_project_manager)
-        view.project_manager_button.pack(side='left',padx=(4,0))
-        view.trim_button = ttk.Button(edit_controls,text='Sessizlik kırp',command=self.trim_silence)
-        view.trim_button.pack(side='left',padx=(4,0))
-        view.vad_button = ttk.Button(export_controls,text='VAD tara',command=self.scan_vad)
-        view.vad_button.pack(side='left',padx=(4,0))
-        view.tracks_button = ttk.Button(clip_controls,text='Ses izleri',command=self.show_tracks)
-        view.tracks_button.pack(side='left',padx=(4,0))
-        view.stereo_button = ttk.Button(clip_controls,text='Stereo L/R',command=self.show_stereo)
-        view.stereo_button.pack(side='left',padx=(4,0))
-        speech_controls = ttk.Frame(view.advanced)
-        speech_controls.pack(fill='x',pady=(2,0))
-        view.prev_speech = ttk.Button(speech_controls,text='‹ Konuşma',command=lambda:self.jump_speech(-1))
-        view.next_speech = ttk.Button(speech_controls,text='Konuşma ›',command=lambda:self.jump_speech(1))
-        view.keep_speech = ttk.Button(speech_controls,text='Konuşmaları ayır',command=self.keep_speech_parts)
-        for button in (view.prev_speech,view.next_speech,view.keep_speech):
-            button.pack(side='left',padx=(0,4))
+        # One category is visible at a time. Two columns avoid a wide row
+        # of buttons clipping the embedded player on narrower displays.
+        groups=(
+            ('Seçim ve döngü',(
+                ('clip_button','Seçimi dinle',self.play_selection),
+                ('loop_button','A-B döngü',self.toggle_loop),
+                ('export_button','Seçimi FLAC aktar',self.export_selection),
+                ('clear_button','Seçimi temizle',self.clear_selection),
+            )),
+            ('İşaretler',(
+                ('mark_button','İşaret +',self.add_mark),
+                ('marks_button','İşaretler',self.open_marks),
+            )),
+            ('Bölümler ve projeler',(
+                ('add_part_button','Bölüm ekle',self.add_part),
+                ('parts_button','Bölümler (0)',self.edit_parts),
+                ('reset_parts_button','Listeyi temizle',self.reset_parts),
+                ('save_project_button','Proje kaydet',self.save_parts_project),
+                ('load_project_button','Proje aç',self.load_parts_project),
+                ('project_manager_button','Projeler',self.open_project_manager),
+            )),
+            ('Konuşma analizi',(
+                ('vad_button','VAD tara',self.scan_vad),
+                ('trim_button','Sessizlik kırp',self.trim_silence),
+                ('prev_speech','‹ Konuşma',lambda:self.jump_speech(-1)),
+                ('next_speech','Konuşma ›',lambda:self.jump_speech(1)),
+                ('keep_speech','Konuşmaları ayır',self.keep_speech_parts),
+            )),
+            ('Kanallar ve seviyeler',(
+                ('tracks_button','Ses izleri',self.show_tracks),
+                ('stereo_button','Stereo L/R',self.show_stereo),
+                ('spectrum_button','Spektrogram',self.show_spectrogram),
+            )),
+        )
+        for category,actions in groups:
+            panel=view.tool_panels[category]
+            grid=ttk.Frame(panel); grid.pack(fill='x')
+            for column in range(2):
+                grid.columnconfigure(column,weight=1,uniform='tools')
+            for index,(attr,label,command) in enumerate(actions):
+                button=ttk.Button(grid,text=label,command=command)
+                button.grid(row=index//2,column=index%2,sticky='ew',padx=2,pady=1)
+                setattr(view,attr,button)
+        self.show_tool_group(view)
         view.bind('<Button-1>', self.seek_event)
         view.bind('<Motion>',self.hover_time)
         view.bind('<Leave>',self.clear_hover)
@@ -350,6 +352,15 @@ class PlaybackVisual:
         view.ruler.bind('<Configure>', self.configure_ruler)
         self.draw(view)
         return frame
+
+    def show_tool_group(self,view):
+        for name,panel in view.tool_panels.items():
+            if name==view.tool_choice.get():
+                panel.pack(fill='x')
+            else:
+                panel.pack_forget()
+        if view.advanced.winfo_ismapped():
+            self.draw(view)
 
     def toggle_tools(self,view):
         if view.advanced.winfo_manager():
@@ -503,7 +514,8 @@ class PlaybackVisual:
                      '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler',
                      'add_part_button','parts_button','reset_parts_button',
                      'save_project_button','load_project_button','project_manager_button','levels','trim_button','vad','vad_button',
-                     'prev_speech','next_speech','keep_speech','advanced','advanced_button','tracks_button','stereo_button'):
+                     'prev_speech','next_speech','keep_speech','advanced','advanced_button','tracks_button','stereo_button',
+                     'tool_choice','tool_panels'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -1126,8 +1138,10 @@ class PlaybackVisual:
         update_bars(view, data['peaks'] if data else (), self.app.dark, fraction)
         update_overlays(view, data, self.selection, self.marks, self.app.dark)
         update_ruler(view.ruler,data,self.app.dark)
-        draw_levels(view.levels,data,self.position,self.app.dark)
-        draw_vad(view.vad,self.current_vad(),data,self.app.dark)
+        if view.levels.winfo_ismapped():
+            draw_levels(view.levels,data,self.position,self.app.dark)
+        if view.vad.winfo_ismapped():
+            draw_vad(view.vad,self.current_vad(),data,self.app.dark)
         if data:
             label = f'{self.source_name[:30]} · {stamp(data["start"])[:8]} – {stamp(data["end"])[:8]}'
             if self.position >= data['end']:

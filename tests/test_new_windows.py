@@ -181,3 +181,32 @@ class NewWindowTests(unittest.TestCase):
                     self.assertTrue(app.analysis_area.winfo_ismapped())
             finally:
                 root.destroy()
+
+
+    def test_player_tools_are_grouped_and_keep_controller_actions(self):
+        from sonalore.playback_visual import PlaybackVisual,TOOL_GROUPS
+        root=create_root()
+        try:
+            app=SimpleNamespace(root=root,dark=False)
+            visual=PlaybackVisual(app)
+            frame=visual.attach(root)
+            root.update()
+            view=next(iter(visual.views))
+            self.assertFalse(view.advanced.winfo_ismapped())
+            visual.toggle_tools(view)
+            root.update()
+            for category in TOOL_GROUPS:
+                view.tool_choice.set(category)
+                visual.show_tool_group(view)
+                root.update()
+                self.assertEqual([name for name,panel in view.tool_panels.items() if panel.winfo_ismapped()],[category])
+            self.assertTrue(view.stereo_button.winfo_ismapped())
+            self.assertFalse(view.clip_button.winfo_ismapped())
+            self.assertTrue(view.stereo_button.instate(['disabled']))
+            visual.toggle_tools(view)
+            root.update()
+            self.assertFalse(view.advanced.winfo_ismapped())
+            frame.destroy()
+            self.assertFalse(visual.views)
+        finally:
+            root.destroy()
