@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .report import stamp
+from .review import verify_playback_source
 from .waveform import playback_waveform
 
 
@@ -52,6 +53,11 @@ class PlaybackVisual:
         self.start = self.position = 0.0
         self.duration = None
         self.source_name = ''
+        self.path = None
+        self.signature = None
+        self.audio_index = 0
+        self.paused = False
+        self.limit = None
         self.active = False
         self.speed = 1.0
         self.started = 0.0
@@ -63,6 +69,19 @@ class PlaybackVisual:
         view.pack(fill='x')
         view.caption = ttk.Label(frame, text='Ses dalgası · dinleme başladığında görünür')
         view.caption.pack(anchor='w')
+        controls = ttk.Frame(frame)
+        controls.pack(fill='x', pady=(2, 0))
+        view.pause_button = ttk.Button(controls, text='Duraklat', command=self.toggle_pause)
+        view.pause_button.pack(side='left')
+        view.back_button = ttk.Button(controls, text='−10 sn', command=lambda: self.skip(-10))
+        view.back_button.pack(side='left', padx=(4, 0))
+        view.forward_button = ttk.Button(controls, text='+10 sn', command=lambda: self.skip(10))
+        view.forward_button.pack(side='left', padx=(4, 0))
+        view.bind('<Button-1>', self.seek_event)
+        view.configure(takefocus=True)
+        view.bind('<Left>', lambda _: self.skip(-10))
+        view.bind('<Right>', lambda _: self.skip(10))
+        view.bind('<space>', lambda _: self.toggle_pause())
         self.views.add(view)
         view.bind('<Configure>', lambda _: self.draw(view))
         self.draw(view)
@@ -73,7 +92,13 @@ class PlaybackVisual:
         self.start = self.position = float(start)
         self.duration = None if duration is None else float(duration)
         self.speed = float(speed)
-        self.source_name = Path(path).name
+        self.path = Path(path).resolve()
+        stat = self.path.stat()
+        self.signature = [stat.st_size, stat.st_mtime_ns, stat.st_ino]
+        self.audio_index = audio_index
+        self.limit = None if duration is None else float(start)+float(duration)
+        self.paused = False
+        self.source_name = self.path.name
         self.active = True
         self.started = time.monotonic()
         self.state, self.data = 'loading', None
@@ -102,7 +127,8 @@ class PlaybackVisual:
         self.generation += 1
         self.pending = self.data = None
         self.state = 'idle'
-        self.active = False
+        self.active = self.paused = False
+        self.path = self.signature = None
         self.redraw()
 
     def poll(self, active):
@@ -118,14 +144,77 @@ class PlaybackVisual:
                 self.state = 'ready' if data else 'unavailable'
                 dirty = True
             self.launch()
-        if (active or self.active) and self.state != 'idle':
+        if (active or self.active) and not self.paused and self.state != 'idle':
             self.position = self.start + max(0, time.monotonic()-self.started)*self.speed
             if self.duration is not None:
                 self.position = min(self.position, self.start+self.duration)
             dirty = True
+        if self.active != active:
+            dirty = True
         self.active = active
         if dirty:
             self.redraw()
+
+    def seek_event(self, event):
+        if self.data and (self.active or self.paused):
+            fraction = max(0, min(1, event.x/max(1, event.widget.winfo_width())))
+            self.seek(self.data['start'] + fraction*(self.data['end']-self.data['start']))
+
+    def skip(self, delta):
+        if self.data and (self.active or self.paused):
+            self.seek(self.position + delta)
+        return 'break'
+
+    def seek(self, target):
+        if not self.data or not (self.active or self.paused):
+            return
+        lower, upper = self.data['start'], self.data['end']
+        if self.limit is not None:
+            upper = min(upper, self.limit)
+        target = max(lower, min(target, max(lower, upper-.1)))
+        if not self.source_valid():
+            return
+        if self.paused:
+            self.position = target
+            self.redraw()
+        else:
+            self.restart(target)
+
+    def source_valid(self):
+        try:
+            verify_playback_source(self.path, self.signature)
+        except (OSError, ValueError, TypeError):
+            self.app.stop_player()
+            self.app.playback_state.set('Kaynak değişti veya bulunamadı')
+            return False
+        return True
+
+    def restart(self, target):
+        if not self.source_valid():
+            return
+        remaining = None if self.limit is None else max(.1, self.limit-target)
+        if self.app.restart_playback(self.path, target, remaining, self.audio_index):
+            self.start = self.position = target
+            self.duration = remaining
+            self.speed = float(self.app.play_speed.get())
+            self.started = time.monotonic()
+            self.active, self.paused = True, False
+            self.redraw()
+        else:
+            self.stop()
+
+    def toggle_pause(self):
+        if self.paused:
+            self.restart(self.position)
+        elif self.active:
+            self.position = self.start + max(0, time.monotonic()-self.started)*self.speed
+            if self.limit is not None:
+                self.position = min(self.position, max(self.start,self.limit-.1))
+            self.app.terminate_player()
+            self.active, self.paused = False, True
+            self.app.playback_state.set('Duraklatıldı · yaklaşık konum')
+            self.redraw()
+        return 'break'
 
     def redraw(self):
         for view in list(self.views):
@@ -146,3 +235,9 @@ class PlaybackVisual:
                      'loading': 'Gerçek ses dalgası hazırlanıyor…',
                      'unavailable': 'Ses dalgası okunamadı · oynatma etkilenmez'}[self.state]
         view.caption.configure(text=label)
+        enabled = self.active or self.paused
+        view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
+                                    state='normal' if enabled else 'disabled')
+        for button in (view.back_button, view.forward_button):
+            button.configure(state='normal' if enabled and data else 'disabled')
+        view.configure(cursor='hand2' if enabled and data else '')

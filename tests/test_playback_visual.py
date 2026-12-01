@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from sonalore.playback_visual import PlaybackVisual
@@ -7,7 +9,7 @@ from sonalore.playback_visual import PlaybackVisual
 class PlaybackVisualTests(unittest.TestCase):
     def test_progress_uses_source_time_and_speed(self):
         v = PlaybackVisual(SimpleNamespace(dark=False))
-        with patch.object(v, 'launch'), patch('sonalore.playback_visual.time.monotonic', return_value=100):
+        with patch.object(v, 'launch'), patch('sonalore.playback_visual.Path.stat', return_value=SimpleNamespace(st_size=1,st_mtime_ns=2,st_ino=3)), patch('sonalore.playback_visual.Path.resolve', lambda p: p), patch('sonalore.playback_visual.time.monotonic', return_value=100):
             v.begin('test.wav', 10, 8, 0, 1.5)
         with patch('sonalore.playback_visual.time.monotonic', return_value=103):
             v.poll(True)
@@ -20,7 +22,7 @@ class PlaybackVisualTests(unittest.TestCase):
 
     def test_stale_decode_is_not_displayed(self):
         v = PlaybackVisual(SimpleNamespace(dark=False))
-        with patch.object(v, 'launch'):
+        with patch.object(v, 'launch'), patch('sonalore.playback_visual.Path.stat', return_value=SimpleNamespace(st_size=1,st_mtime_ns=2,st_ino=3)), patch('sonalore.playback_visual.Path.resolve', lambda p: p):
             v.begin('old.wav', 0, None, 0, 1)
             old = v.generation
             v.begin('new.wav', 0, None, 0, 1)
@@ -30,3 +32,34 @@ class PlaybackVisualTests(unittest.TestCase):
             v.events.put((v.generation, {'start': 0, 'end': 2, 'peaks': [.2]}))
             v.poll(False)
             self.assertEqual(v.data['end'], 2)
+
+    def test_seek_preserves_clip_limit_and_pause(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'test.wav'
+            path.write_bytes(b'local fixture')
+            app = SimpleNamespace(dark=False, restart_playback=Mock(return_value=True),
+                                  terminate_player=Mock(), playback_state=Mock(),
+                                  play_speed=Mock(), stop_player=Mock())
+            app.play_speed.get.return_value = '1.0'
+            v = PlaybackVisual(app)
+            with patch.object(v, 'launch'), patch('sonalore.playback_visual.time.monotonic', return_value=100):
+                v.begin(path, 10, 20, 2, 1)
+            v.data = {'start': 10, 'end': 30, 'peaks': [.4]}
+            v.seek(15)
+            app.restart_playback.assert_called_once_with(path.resolve(),15,15,2)
+            with patch('sonalore.playback_visual.time.monotonic', return_value=v.started+2):
+                v.toggle_pause()
+            self.assertTrue(v.paused)
+            self.assertAlmostEqual(v.position,17)
+            app.terminate_player.assert_called_once()
+            v.seek(20)
+            self.assertEqual(v.position,20)
+            self.assertEqual(app.restart_playback.call_count,1)
+            v.toggle_pause()
+            app.restart_playback.assert_called_with(path.resolve(),20,10,2)
+            self.assertFalse(v.paused)
+            path.write_bytes(b'changed source')
+            v.seek(21)
+            app.stop_player.assert_called_once()
+            self.assertEqual(app.restart_playback.call_count,2)

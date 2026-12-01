@@ -1116,8 +1116,7 @@ class Studio:
         path = self.archive_path()
         next_selected = None if self.in_trash else path
         if next_selected != self.selected:
-            if self.player is not None:
-                self.stop_player()
+            self.stop_player()
             self.close_recording_player()
             self.playback_start.set('00:00:00')
         self.selected = next_selected
@@ -1740,7 +1739,7 @@ class Studio:
         timer[0]=win.after(100,poll); win.grab_set()
         return win
 
-    def stop_player(self):
+    def terminate_player(self):
         if self.player:
             try:
                 if self.player.poll() is None:
@@ -1752,20 +1751,34 @@ class Studio:
             except OSError:
                 pass
         self.player = None
+
+    def stop_player(self):
+        self.terminate_player()
         if hasattr(self,'playback_visual'): self.playback_visual.stop()
         if hasattr(self,'playback_state'): self.playback_state.set('Ses durduruldu')
         if hasattr(self,'playback_stop'): self.playback_stop.configure(state='disabled')
 
-    def play(self, path, start=0, duration=None, *, audio_index=0):
+    def restart_playback(self, path, start, duration, audio_index):
         try:
-            self.stop_player()
+            self.terminate_player()
             self.player = subprocess.Popen(playback_command(path,start,duration,speed=self.play_speed.get(),volume=self.play_volume.get(),audio_index=audio_index), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             self.playback_state.set(f'Oynatılıyor · {stamp(start)[:8]} başlangıç · {self.play_speed.get()}×')
             self.playback_stop.configure(state='normal')
-            self.playback_visual.begin(path, start, duration, audio_index, self.play_speed.get())
+            return True
         except (OSError, ValueError, tk.TclError) as exc:
             self.playback_state.set('Ses başlatılamadı')
+            self.playback_stop.configure(state='disabled')
             messagebox.showerror('Ses oynatıcı', str(exc), parent=self.root.grab_current() or self.root)
+            return False
+
+    def play(self, path, start=0, duration=None, *, audio_index=0):
+        self.stop_player()
+        if self.restart_playback(path, start, duration, audio_index):
+            try:
+                self.playback_visual.begin(path, start, duration, audio_index, self.play_speed.get())
+            except (OSError, ValueError):
+                self.stop_player()
+                self.playback_state.set('Kaynak değişti veya bulunamadı')
 
     def play_source_sample(self,data,source,row):
         try:
