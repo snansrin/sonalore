@@ -54,6 +54,74 @@ def draw_bars(canvas, peaks, dark, fraction=None):
         canvas.create_line(x, 3, x, height-3, fill=played, width=2)
 
 
+def update_bars(canvas, peaks, dark, fraction):
+    """Retain native canvas items; recolor only newly crossed bars."""
+    width, height = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
+    background, axis, played, remaining = (
+        ('#17212b', '#3d5068', '#8db9ff', '#536986') if dark else
+        ('#f4f6f9', '#c9d5e5', '#2158b4', '#9cafd0'))
+    fraction = max(0, min(1, fraction))
+    count = len(peaks)
+    crossed = min(count, max(0, math.floor(fraction*count+.5)))
+    # Peaks are immutable in the controller once a worker result is delivered.
+    cache = getattr(canvas, '_wave_cache', None)
+    if cache is None or cache['peaks'] is not peaks or cache['geometry'] != (width,height,dark):
+        canvas.delete('wave-bars')
+        canvas.configure(bg=background)
+        mid = height/2
+        canvas.create_line(0, mid, width, mid, fill=axis, tags='wave-bars')
+        bars = []
+        step = width/max(1,count)
+        for i, peak in enumerate(peaks):
+            x = (i+.5)*step
+            size = max(.5, math.sqrt(max(0,min(1,peak)))*max(0,mid-5))
+            bars.append(canvas.create_line(x, mid-size, x, mid+size,
+                         fill=played if i < crossed else remaining,
+                         width=max(1,int(step*.64)), capstyle=tk.ROUND, tags='wave-bars'))
+        cursor = canvas.create_line(0, 3, 0, max(3,height-3), fill=played,
+                                    width=2, tags=('wave-bars','wave-cursor'))
+        cache = canvas._wave_cache = dict(peaks=peaks, geometry=(width,height,dark),
+                                          bars=bars, cursor=cursor, crossed=crossed)
+        canvas.tag_lower('wave-bars')
+    else:
+        old = cache['crossed']
+        for i in range(min(old,crossed),max(old,crossed)):
+            canvas.itemconfigure(cache['bars'][i], fill=played if i < crossed else remaining)
+        cache['crossed'] = crossed
+    x = min(width-1, fraction*width)
+    canvas.coords(cache['cursor'], x, 3, x, max(3,height-3))
+    canvas.itemconfigure(cache['cursor'], state='normal' if count and fraction > 0 else 'hidden')
+    canvas.tag_raise('wave-cursor')
+
+
+def update_overlays(canvas, data, selection, marks, dark):
+    """Rebuild selection/marker items only when their inputs change."""
+    width, height = max(1,canvas.winfo_width()), max(1,canvas.winfo_height())
+    interval = (data['start'],data['end']) if data else None
+    cached = getattr(canvas, '_overlay_cache', None)
+    if (cached is not None and cached[0] == interval and cached[1] == selection
+            and cached[2] is marks and cached[3:] == (width,height,dark)):
+        return
+    canvas._overlay_cache = (interval,selection,marks,width,height,dark)
+    canvas.delete('wave-overlay')
+    if not interval or interval[1] <= interval[0]:
+        return
+    start, end = interval
+    span = end-start
+    if selection:
+        x1, x2 = ((x-start)/span*width for x in selection)
+        canvas.create_rectangle(x1,2,x2,max(2,height-2),
+                                outline='#d6a53f' if dark else '#98610a',
+                                width=2,tags='wave-overlay')
+    for mark in marks:
+        position = mark['ms']/1000
+        if start <= position < end:
+            x = (position-start)/span*width
+            canvas.create_line(x,0,x,height,fill='#d69b37',width=1,tags='wave-overlay')
+            canvas.create_polygon(x-4,0,x+4,0,x,7,fill='#d69b37',outline='',tags='wave-overlay')
+    canvas.tag_raise('wave-cursor')
+
+
 class PlaybackVisual:
     def __init__(self, app):
         # Studio owns this controller; avoid a reference cycle across Tk shutdown.
@@ -146,7 +214,8 @@ class PlaybackVisual:
         # Release sibling widget references and the editor callback on the UI thread.
         for name in ('caption', 'pause_button', 'back_button', 'forward_button',
                      'zoom_button', 'overview_button', 'clip_button', 'export_button',
-                     'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position'):
+                     'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position',
+                     '_wave_cache', '_overlay_cache'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -489,7 +558,8 @@ class PlaybackVisual:
     def draw(self, view):
         data = self.data
         fraction = 0 if not data else (self.position-data['start'])/(data['end']-data['start'])
-        draw_bars(view, data['peaks'] if data else (), self.app.dark, fraction)
+        update_bars(view, data['peaks'] if data else (), self.app.dark, fraction)
+        update_overlays(view, data, self.selection, self.marks, self.app.dark)
         if data:
             label = (f'{self.source_name[:36]} · {stamp(self.position)[:8]} yaklaşık · '
                      f'Dalga {stamp(data["start"])[:8]} – {stamp(data["end"])[:8]}')
@@ -501,23 +571,9 @@ class PlaybackVisual:
                      'unavailable': 'Ses dalgası okunamadı · oynatma etkilenmez'}[self.state]
         if data and self.selection:
             start, end = self.selection
-            span = data['end']-data['start']
-            width = max(1, view.winfo_width())
-            x1, x2 = ((x-data['start'])/span*width for x in (start,end))
-            view.create_rectangle(x1, 2, x2, max(2,view.winfo_height()-2),
-                                  outline='#d6a53f' if self.app.dark else '#98610a', width=2)
             label += f' · Seçim {stamp(start)} – {stamp(end)}'
         elif data:
             label += ' · Shift+sürükle: bölüm seç'
-        if data and self.marks:
-            span = data['end']-data['start']
-            width = max(1, view.winfo_width())
-            for mark in self.marks:
-                position = mark['ms']/1000
-                if data['start'] <= position < data['end']:
-                    x = (position-data['start'])/span*width
-                    view.create_line(x, 0, x, view.winfo_height(), fill='#d69b37', width=1)
-                    view.create_polygon(x-4, 0, x+4, 0, x, 7, fill='#d69b37', outline='')
         if self.loop_range:
             label += f' · A-B tekrar {self.loop_count}'
         view.caption.configure(text=label)
