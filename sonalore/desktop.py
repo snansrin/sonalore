@@ -365,6 +365,7 @@ class Studio:
         tk.Label(advanced,text='Ses izi · varsayılan ilk iz',bg=PAPER,fg=MUTED).grid(row=12,column=0,columnspan=2,sticky='w',pady=(8,0))
         self.button(advanced,'Ses izini seç',self.choose_audio_track).grid(row=12,column=2,sticky='ew',pady=(8,0))
         self.button(advanced,'Son model hazırlığı',self.show_model_preparation).grid(row=13,column=0,columnspan=3,sticky='w',pady=(8,0))
+        self.button(advanced,'Yerel AI kaynakları',self.show_ai_resources).grid(row=14,column=0,columnspan=3,sticky='w',pady=(8,0))
         status_panel=tk.Frame(analysis_card,bg=WHITE,padx=12,pady=5)
         status_panel.pack(fill='x')
         status_row=tk.Frame(status_panel,bg=WHITE); status_row.pack(fill='x')
@@ -2009,6 +2010,12 @@ class Studio:
 
     def recommend(self):
         self.model.set('auto'); self.save_workspace(); self.status.set('Akıllı seçim etkin · donanım ve indirilen modeller analizde kontrol edilecek.')
+
+    def show_ai_resources(self):
+        if self.job or self.recording_session is not None:
+            return
+        from .ollama_resources_window import open_resources
+        open_resources(self.root,lambda:self.job or self.recording_session is not None)
 
     def show_model_preparation(self):
         messagebox.showinfo('Yerel model hazırlığı', preparation_summary(self.model_component_state), parent=self.root)
