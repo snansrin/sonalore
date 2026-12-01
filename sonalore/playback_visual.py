@@ -713,7 +713,8 @@ class PlaybackVisual:
         parent = self.app.root.grab_current() or self.app.root
         identity = self.part_identity()
         dialog = PartsDialog(parent,self.parts,lambda part:self.preview_part(part,identity),
-                             source_context=(self.path,list(self.signature),self.audio_index))
+                             source_context=(self.path,list(self.signature),self.audio_index),
+                             preview_lock=self.effect_preview_lock,before_preview=self.before_stereo_preview)
         if dialog.result is None or self.part_identity() != identity or not self.source_valid():
             return
         action,parts = dialog.result

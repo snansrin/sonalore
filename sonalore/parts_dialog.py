@@ -2,6 +2,8 @@
 import tkinter as tk
 import queue
 import threading
+import time
+from .sequence_preview import sequence_preview_worker
 from .part_waveforms import load_part_peaks, visible_peaks, reorder_part
 from tkinter import ttk, simpledialog, messagebox
 from .part_history import PartHistory, split_part, replace_part, sequence_layout, trim_edge
@@ -19,7 +21,7 @@ def move_part(parts, index, delta):
 
 
 class PartsDialog(simpledialog.Dialog):
-    def __init__(self,parent,parts,preview,*,source_context=None):
+    def __init__(self,parent,parts,preview,*,source_context=None,preview_lock=None,before_preview=None):
         self.history = PartHistory(parts)
         self.parts = list(self.history.current)
         self.preview = preview
@@ -31,6 +33,13 @@ class PartsDialog(simpledialog.Dialog):
         self.drag=None
         self.trim_drag=None
         self.timeline_zoom=1
+        self.preview_lock=preview_lock
+        self.before_preview=before_preview
+        self.sequence_cancel=None
+        self.sequence_timer=None
+        self.sequence_clock=None
+        self.sequence_position=0.
+        self.sequence_events=queue.Queue()
         super().__init__(parent,'Ses bölümlerini düzenle')
 
     def body(self,master):
@@ -52,6 +61,16 @@ class PartsDialog(simpledialog.Dialog):
         self.timeline.bind('<Button-1>',self.select_timeline)
         self.timeline.bind('<B1-Motion>',self.drag_timeline)
         self.timeline.bind('<ButtonRelease-1>',self.drop_timeline)
+        transport=ttk.Frame(master)
+        transport.pack(fill='x',pady=3)
+        self.sequence_play=ttk.Button(transport,text='▶ Birleşik önizleme',command=self.play_sequence)
+        self.sequence_play.pack(side='left')
+        self.sequence_stop=ttk.Button(transport,text='■ Durdur',command=self.stop_sequence,state='disabled')
+        self.sequence_stop.pack(side='left',padx=4)
+        self.sequence_time=ttk.Label(transport,text='00:00')
+        self.sequence_time.pack(side='right')
+        self.sequence_status=ttk.Label(master,text='Cetvele tıkla: başlangıç · Efektsiz, geçişsiz önizleme.',wraplength=580)
+        self.sequence_status.pack(anchor='w')
         self.table = ttk.Treeview(master,columns=('order','start','end','duration'),show='headings',
                                   selectmode='browse',height=9)
         for key,label,width in [('order','Sıra',55),('start','Başlangıç',105),
@@ -106,6 +125,7 @@ class PartsDialog(simpledialog.Dialog):
 
     def refresh(self,index):
         self.drag=self.trim_drag=None
+        self.sequence_position=min(self.sequence_position,max(0,sum(b-a for a,b in self.parts)-.001))
         self.table.delete(*self.table.get_children())
         for i,(a,b) in enumerate(self.parts):
             self.table.insert('','end',iid=str(i),values=(i+1,stamp(a),stamp(b),stamp(b-a)))
@@ -118,11 +138,14 @@ class PartsDialog(simpledialog.Dialog):
 
     def update_buttons(self,event=None):
         i = self.index()
+        busy=self.sequence_cancel is not None
+        self.sequence_play.configure(state='normal' if self.parts and self.source_context and self.preview_lock and not busy else 'disabled')
+        self.sequence_stop.configure(state='normal' if busy else 'disabled')
         for button,enabled in ((self.up,i>0),(self.down,0<=i<len(self.parts)-1),
                                (self.listen,i>=0),(self.remove,i>=0),(self.trim,i>=0),
                                (self.split,i>=0),(self.undo_button,bool(self.history.past)),
                                (self.redo_button,bool(self.history.future))):
-            button.configure(state='normal' if enabled else 'disabled')
+            button.configure(state='normal' if enabled and not busy else 'disabled')
         self.draw_timeline()
 
     def draw_timeline(self):
@@ -158,6 +181,78 @@ class PartsDialog(simpledialog.Dialog):
                 canvas.create_text((x1+x2)/2,43,text='Dalga yok',fill='#cbd5e1',font=('TkDefaultFont',8))
         canvas.create_text(8,79,text='0',fill='#cbd5e1',anchor='w')
         canvas.create_text(width+8,79,text=stamp(total),fill='#cbd5e1',anchor='e')
+        self.draw_sequence_cursor()
+
+    def draw_sequence_cursor(self):
+        self.timeline.delete('playhead')
+        total=sum(b-a for a,b in self.parts)
+        if total:
+            x=8+min(total,self.sequence_position)/total*self.timeline_width()
+            self.timeline.create_line(x,2,x,70,fill='#f5c56b',width=2,tags='playhead')
+        self.sequence_time.configure(text=f'{stamp(self.sequence_position)} / {stamp(total)}')
+
+    def play_sequence(self):
+        if not self.parts or self.sequence_cancel is not None or not self.preview_lock:
+            return
+        if not self.preview_lock.acquire(blocking=False):
+            self.sequence_status.configure(text='Başka bir ses önizlemesi sürüyor.')
+            return
+        try:
+            volume=self.before_preview() if self.before_preview else 80
+            if volume is None:
+                self.preview_lock.release()
+                return
+            self.sequence_cancel=threading.Event()
+            total=sum(b-a for a,b in self.parts)
+            if self.sequence_position>=total-.01:
+                self.sequence_position=0.
+            threading.Thread(target=sequence_preview_worker,
+                args=(self.source_context,list(self.parts),self.sequence_position,volume,
+                      self.sequence_cancel,self.sequence_events,self.preview_lock),daemon=True).start()
+        except BaseException:
+            self.sequence_cancel=None
+            self.preview_lock.release()
+            raise
+        self.sequence_status.configure(text='Önizleme hazırlanıyor…')
+        self.update_buttons()
+        self.sequence_timer=self.after(80,self.poll_sequence)
+
+    def stop_sequence(self):
+        if self.sequence_cancel is not None:
+            self.sequence_cancel.set()
+            self.sequence_status.configure(text='Önizleme durduruluyor…')
+
+    def poll_sequence(self):
+        self.sequence_timer=None
+        while True:
+            try:
+                kind,value=self.sequence_events.get_nowait()
+            except queue.Empty:
+                break
+            if kind=='playing':
+                self.sequence_clock=value
+                self.sequence_status.configure(text='Birleşik ses oynatılıyor · imleç yaklaşık.')
+            elif kind=='finished':
+                self.sequence_clock=None
+                self.sequence_position=value
+                self.sequence_status.configure(text='Önizleme tamamlandı.')
+            elif kind=='error':
+                self.sequence_clock=None
+                self.sequence_status.configure(text='Önizleme hatası: '+value)
+            elif kind=='done':
+                if self.sequence_cancel.is_set():
+                    self.sequence_status.configure(text='Önizleme durduruldu.')
+                self.sequence_cancel=None
+                self.sequence_clock=None
+                self.update_buttons()
+                return
+            else:
+                self.sequence_status.configure(text=value)
+        if self.sequence_clock is not None:
+            start,duration,started=self.sequence_clock
+            self.sequence_position=min(duration,start+max(0,time.monotonic()-started))
+            self.draw_sequence_cursor()
+        self.sequence_timer=self.after(80,self.poll_sequence)
 
     def timeline_width(self):
         return max(1,self.timeline.winfo_width()-16)*self.timeline_zoom
@@ -184,7 +279,14 @@ class PartsDialog(simpledialog.Dialog):
         return next((i for i,(a,b,_,_) in enumerate(rows) if a<=position<b),len(rows)-1)
 
     def select_timeline(self,event):
+        if self.sequence_cancel is not None:
+            return
         x=self.timeline.canvasx(event.x)
+        if event.y>=70:
+            total=sum(b-a for a,b in self.parts)
+            self.sequence_position=max(0,min(total,(x-8)/self.timeline_width()*total))
+            self.draw_sequence_cursor()
+            return
         index=self.timeline_index(x)
         if index is None:
             return
@@ -267,11 +369,18 @@ class PartsDialog(simpledialog.Dialog):
     def close_peaks(self,event):
         if event.widget is self:
             self.peak_cancel.set()
+            if self.sequence_cancel is not None:
+                self.sequence_cancel.set()
+            if self.sequence_timer is not None:
+                self.after_cancel(self.sequence_timer)
+                self.sequence_timer=None
             if self.peak_timer is not None:
                 self.after_cancel(self.peak_timer)
                 self.peak_timer=None
 
     def change(self,parts,index):
+        if self.sequence_cancel is not None:
+            return
         try:
             if self.history.commit(parts):
                 self.parts=list(self.history.current)
@@ -280,12 +389,16 @@ class PartsDialog(simpledialog.Dialog):
             messagebox.showwarning('Ses bölümleri',str(error),parent=self)
 
     def undo(self,event=None):
+        if self.sequence_cancel is not None:
+            return 'break'
         index=self.index()
         self.parts=self.history.undo()
         self.refresh(index)
         return 'break'
 
     def redo(self,event=None):
+        if self.sequence_cancel is not None:
+            return 'break'
         index=self.index()
         self.parts=self.history.redo()
         self.refresh(index)
@@ -333,13 +446,21 @@ class PartsDialog(simpledialog.Dialog):
         return 'break'
 
     def audition(self,event=None):
+        if self.sequence_cancel is not None:
+            return 'break'
         i = self.index()
         if i>=0:
             self.preview(self.parts[i])
         return 'break'
 
+    def validate(self):
+        if self.sequence_cancel is not None:
+            self.sequence_status.configure(text='Önce birleşik önizlemeyi durdurun.')
+            return False
+        return True
+
     def export(self):
-        if self.parts:
+        if self.parts and self.sequence_cancel is None:
             self.action = 'export'
             self.ok()
 
