@@ -9,6 +9,7 @@ from tkinter import font, messagebox, ttk
 from .help_guide import LANGUAGES
 from .live_preview import METER_HZ, METER_SECONDS
 from .signal_meter import BAND_LABELS, dbfs, signal_status
+from .live_meter import draw_meter, draw_waterfall
 from .recorder import Recording, microphones, capture_pending, mark_capture_queued
 from .report import stamp
 from .core import save
@@ -36,6 +37,7 @@ class RecorderPanel:
         self.quality = None
         self.levels = []
         self.spectrum = ()
+        self.spectrum_history=[]
         self.playback_view = None
         self.seconds = 0
         self.devices = []
@@ -73,6 +75,13 @@ class RecorderPanel:
         self.level_label.pack(side='right')
         self.signal_canvas = tk.Canvas(self.surface, height=48, highlightthickness=0)
         self.signal_canvas.bind('<Configure>', self.draw_signal)
+        self.meter_canvas=tk.Canvas(self.surface,height=44,highlightthickness=0)
+        self.meter_canvas.bind('<Configure>',self.draw_live_meter)
+        self.waterfall_enabled=tk.BooleanVar(master=w,value=False)
+        self.waterfall_button=ttk.Checkbutton(self.surface,text='12 sn frekans geçmişi',
+                   variable=self.waterfall_enabled,command=self.toggle_waterfall)
+        self.waterfall_canvas=tk.Canvas(self.surface,height=102,highlightthickness=0)
+        self.waterfall_canvas.bind('<Configure>',self.draw_waterfall)
         self.quality_button = ttk.Button(self.surface, text='Kayıt sinyal raporu', command=self.show_quality)
         controls = tk.Frame(self.surface)
         controls.pack(fill='x')
@@ -128,6 +137,10 @@ class RecorderPanel:
         self.active_mic.configure(bg=surface, fg=ink)
         if self.signal_canvas.winfo_ismapped():
             self.draw_signal()
+        if self.meter_canvas.winfo_ismapped():
+            self.draw_live_meter()
+        if self.waterfall_canvas.winfo_ismapped():
+            self.draw_waterfall()
         canvas = self.canvas
         canvas.configure(bg=colors.get(PAPER,PAPER))
         canvas.delete('all')
@@ -155,6 +168,19 @@ class RecorderPanel:
                 canvas.create_line(x, plot_height, x, plot_height+3, fill=border)
                 canvas.create_text(x, height-6, text=stamp(second)[:8], fill=muted, font=(self.app.family, 8))
         canvas.create_line(width-1, 0, width-1, plot_height, fill=accent)
+
+    def draw_live_meter(self,event=None):
+        draw_meter(self.meter_canvas,self.levels,getattr(self.app,'dark',False))
+
+    def draw_waterfall(self,event=None):
+        draw_waterfall(self.waterfall_canvas,self.spectrum_history,getattr(self.app,'dark',False))
+
+    def toggle_waterfall(self):
+        if self.waterfall_enabled.get() and self.session is not None:
+            self.waterfall_canvas.pack(fill='x',pady=(0,4),before=self.choice.master)
+            self.draw_waterfall()
+        else:
+            self.waterfall_canvas.pack_forget()
 
     def draw_signal(self, event=None):
         canvas = self.signal_canvas
@@ -218,6 +244,10 @@ class RecorderPanel:
             self.playback_view = None
         self.levels.clear()
         self.spectrum = ()
+        self.spectrum_history=[]
+        self.meter_canvas.pack(fill='x',pady=(0,3),before=self.choice.master)
+        self.waterfall_button.pack(anchor='w',before=self.choice.master)
+        self.toggle_waterfall()
         self.signal_canvas.pack(fill='x', pady=(0,4), before=self.choice.master)
         self.draw_signal()
         self.seconds = 0
@@ -284,6 +314,11 @@ class RecorderPanel:
                 if spectrum != self.spectrum:
                     self.spectrum=spectrum
                     self.draw_signal()
+            if self.waterfall_enabled.get() and hasattr(recording.preview,'spectrum_history_snapshot'):
+                history=recording.preview.spectrum_history_snapshot()
+                if history!=self.spectrum_history:
+                    self.spectrum_history=history
+                    self.draw_waterfall()
             if self.live.get():
                 self.update_preview(recording.preview)
         if recording.poll() is None:
@@ -319,6 +354,9 @@ class RecorderPanel:
             recording.process.stdin.close()
         self.session = self.app.recording_session = None
         self.signal_canvas.pack_forget()
+        self.meter_canvas.pack_forget()
+        self.waterfall_button.pack_forget()
+        self.waterfall_canvas.pack_forget()
         self.stop.pack_forget()
         self.active_mic.pack_forget()
         self.choice.configure(state='readonly')

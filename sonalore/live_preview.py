@@ -15,6 +15,7 @@ import sys
 import threading
 from pathlib import Path
 from .signal_meter import pcm_spectrum, RecordingStats
+from .live_meter import HISTORY_FRAMES
 
 RATE=16000
 SECONDS=8
@@ -94,6 +95,7 @@ class LivePreview:
         self.level_lock=threading.Lock()
         self.sample_count=0
         self.spectrum=()
+        self.spectrum_history=deque(maxlen=HISTORY_FRAMES)
         self.stats=RecordingStats()
         self.meter_complete=False
         try:
@@ -129,6 +131,10 @@ class LivePreview:
         with self.level_lock:
             return self.spectrum
 
+    def spectrum_history_snapshot(self):
+        with self.level_lock:
+            return list(self.spectrum_history)
+
     def quality_snapshot(self):
         with self.level_lock:
             return self.stats.summary(self.meter_complete)
@@ -157,6 +163,8 @@ class LivePreview:
                     stats.add(*level,len(data)//2)
                     if spectrum is not None:
                         self.spectrum=spectrum
+                        if spectrum:
+                            self.spectrum_history.append(spectrum)
                 if self.closed.is_set() or self.process is None or self.process.poll() is not None:
                     chunk.clear(); continue
                 chunk.extend(data)
