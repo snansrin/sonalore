@@ -9,12 +9,14 @@ from .core import normalize
 from .review import verify_playback_source
 from .recorder import flac_sample_count
 from .progress import check_cancel, stage
+from .clip_effects import validate_effects, apply_effects
 
 MAX_PARTS = 20
 MAX_TOTAL_SECONDS = 1800
 
 
-def export_waveform_clip(source, destination, start, end, audio_index, signature):
+def export_waveform_clip(source, destination, start, end, audio_index, signature, *, effects=None):
+    effects = validate_effects(effects)
     source = Path(source).resolve(strict=True)
     destination = Path(destination)
     if destination.suffix.lower() != '.flac':
@@ -35,11 +37,12 @@ def export_waveform_clip(source, destination, start, end, audio_index, signature
     with tempfile.TemporaryDirectory(prefix='.sonalore-clip-', dir=destination.parent) as folder:
         staged = Path(folder)/'clip.flac'
         try:
-            normalize(source, staged, interval=(start,end), audio_index=audio_index)
+            normalize(source, staged, cleanup=effects['cleanup'], interval=(start,end), audio_index=audio_index)
         except subprocess.CalledProcessError as error:
             raise ValueError('FFmpeg klibi oluşturamadı.') from error
         if flac_sample_count(staged) <= 0:
             raise ValueError('Seçili aralıkta ses örneği bulunamadı.')
+        staged = apply_effects(staged,Path(folder)/'effects.flac',effects)
         verify_playback_source(source, signature)
         try:
             os.link(staged, destination)
@@ -65,7 +68,8 @@ def validate_intervals(intervals):
     return result
 
 
-def export_waveform_sequence(source, destination, intervals, audio_index, signature):
+def export_waveform_sequence(source, destination, intervals, audio_index, signature, *, effects=None):
+    effects = validate_effects(effects)
     intervals = validate_intervals(intervals)
     source = Path(source).resolve(strict=True)
     destination = Path(destination)
@@ -81,7 +85,8 @@ def export_waveform_sequence(source, destination, intervals, audio_index, signat
         for i,(a,b) in enumerate(intervals):
             stage(f'Ses bölümü {i+1}/{len(intervals)} hazırlanıyor')
             name = f'part-{i:02}.flac'
-            export_waveform_clip(source, folder/name, a,b,audio_index,signature)
+            export_waveform_clip(source, folder/name, a,b,audio_index,signature,
+                                 effects={'cleanup':effects['cleanup']})
             names.append(name)
             total_samples += flac_sample_count(folder/name)
         # Only generated relative filenames enter the concat manifest.
@@ -99,6 +104,7 @@ def export_waveform_sequence(source, destination, intervals, audio_index, signat
             raise ValueError('Ses bölümleri birleştirilemedi.') from error
         if flac_sample_count(target) != total_samples:
             raise ValueError('Birleşik klibin örnek sayısı doğrulanamadı.')
+        target = apply_effects(target,folder/'effects.flac',effects)
         check_cancel()
         verify_playback_source(source,signature)
         os.link(target,destination)

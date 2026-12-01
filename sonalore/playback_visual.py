@@ -13,6 +13,7 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 from .waveform_marks import marker_file, read_markers, set_marker
 from .marker_dialog import MarkerDialog
 from .parts_dialog import PartsDialog
+from .effects_dialog import EffectsDialog
 from .spectrogram_window import open_spectrogram
 from .spectrogram import MAX_SECONDS
 
@@ -626,12 +627,15 @@ class PlaybackVisual:
         if not messagebox.askokcancel('Bölümleri birleştir',
                 'Bölümler aşağıdaki sırayla tek FLAC dosyasına aktarılır:\n'+preview,parent=parent):
             return
+        effects = EffectsDialog(parent,'Çıktı ses efektleri').result
+        if effects is None:
+            return
         destination = filedialog.asksaveasfilename(parent=parent,title='Birleşik ses klibini kaydet',
                       defaultextension='.flac',filetypes=[('FLAC ses','*.flac')],initialfile='birlesik-klip.flac')
         if not destination or self.app.job or self.app.recording_session is not None:
             return
         self.app.spawn([sys.executable,'-u','-m','sonalore','export-waveform-sequence',
-                        str(source),destination,json.dumps(parts),str(ordinal),json.dumps(signature)],
+                        str(source),destination,json.dumps(parts),str(ordinal),json.dumps(signature),'--effects',json.dumps(effects)],
                        cwd=self.app.home,kind='clip')
 
     def export_selection(self, parent=None):
@@ -643,6 +647,9 @@ class PlaybackVisual:
             return
         source, signature, ordinal = self.path, list(self.signature), self.audio_index
         start, end = self.selection
+        effects = EffectsDialog(parent,'Çıktı ses efektleri').result
+        if effects is None:
+            return
         destination = filedialog.asksaveasfilename(parent=parent, title='Seçili sesi FLAC olarak aktar',
                     defaultextension='.flac', filetypes=[('FLAC ses', '*.flac')], initialfile='ses-klibi.flac')
         if not destination:
@@ -653,7 +660,7 @@ class PlaybackVisual:
         if self.app.job or self.app.recording_session is not None:
             return
         self.app.spawn([sys.executable, '-u', '-m', 'sonalore', 'export-waveform-clip',
-                        str(source), destination, str(start), str(end), str(ordinal), json.dumps(signature)],
+                        str(source), destination, str(start), str(end), str(ordinal), json.dumps(signature),'--effects',json.dumps(effects)],
                        cwd=self.app.home, kind='clip')
 
     def add_mark(self):

@@ -89,6 +89,8 @@ def parser():
     sequence.add_argument('intervals',type=json.loads)
     sequence.add_argument('audio_index',type=int)
     sequence.add_argument('signature',type=json.loads)
+    for command in (waveclip,sequence):
+        command.add_argument('--effects',type=json.loads,default=None)
     ask = sub.add_parser('ask-recording', help='Yerel kanıtlarla kayıt hakkında soru sor')
     ask.add_argument('transcript', type=Path); ask.add_argument('question', type=Path); ask.add_argument('answer', type=Path)
     variant = sub.add_parser('template-ai', help='Yerel AI ile farklı rapor şablonu oluştur')
@@ -424,13 +426,13 @@ def main(argv=None):
             return 0
         if a.command == 'export-waveform-sequence':
             from .waveform_clip import export_waveform_sequence
-            export_waveform_sequence(a.source,a.destination,a.intervals,a.audio_index,a.signature)
+            export_waveform_sequence(a.source,a.destination,a.intervals,a.audio_index,a.signature,effects=a.effects)
             print('OK: Birleşik FLAC klibi oluşturuldu.')
             return 0
         if a.command == 'export-waveform-clip':
             from .waveform_clip import export_waveform_clip
             stage('Seçili ses klibi hazırlanıyor')
-            export_waveform_clip(a.source, a.destination, a.start, a.end, a.audio_index, a.signature)
+            export_waveform_clip(a.source, a.destination, a.start, a.end, a.audio_index, a.signature,effects=a.effects)
             print('OK: FLAC ses klibi oluşturuldu.')
             return 0
         if a.command == 'export-clip':

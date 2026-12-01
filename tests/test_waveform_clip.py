@@ -62,3 +62,29 @@ class WaveformClipTests(unittest.TestCase):
         for bad in ([],[(0,1)]*21,[(0,1000),(0,1000)],[(1,0)],[(0,float('nan'))]):
             with self.assertRaises(ValueError):
                 validate_intervals(bad)
+
+    def test_effects_gain_and_fades_preserve_samples(self):
+        from sonalore.media_clock import interval_pcm
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder)/'tone.wav'
+            destination = Path(folder)/'effects.flac'
+            with wave.open(str(source),'wb') as f:
+                f.setparams((1,2,16000,0,'NONE','not compressed'))
+                f.writeframes(struct.pack('<16000h',*([4000]*16000)))
+            original = source.read_bytes()
+            st = source.stat()
+            sig = [st.st_size,st.st_mtime_ns,st.st_ino]
+            export_waveform_clip(source,destination,0,1,0,sig,
+                                 effects={'gain':6,'fade_in':.2,'fade_out':.2})
+            self.assertEqual(flac_sample_count(destination),16000)
+            pcm = interval_pcm(destination,0,1)
+            self.assertLess(abs(struct.unpack_from('<h',pcm,10)[0]),100)
+            self.assertGreater(struct.unpack_from('<h',pcm,16000)[0],7500)
+            self.assertLess(abs(struct.unpack_from('<h',pcm,31990)[0]),100)
+            self.assertEqual(source.read_bytes(),original)
+
+    def test_effect_validation_rejects_nonfinite_and_invalid_values(self):
+        from sonalore.clip_effects import validate_effects
+        for bad in ({'gain':float('nan')},{'fade_in':6},{'peak':1},{'unknown':True}):
+            with self.assertRaises(ValueError):
+                validate_effects(bad)
