@@ -51,6 +51,10 @@ def open_benchmark(parent,model,busy,*,home=None):
     ttk.Label(frame,text='İlk tur önceden yüklü olabilir; ikinci turda model/prompt önbelleği etkili olabilir. '
               'İptal, yerel istemciyi durdurur; paylaşılan Ollama sunucusunu kapatmaz.',
               wraplength=640).pack(anchor='w')
+    release_after=tk.BooleanVar(master=win,value=False)
+    release_check=ttk.Checkbutton(frame,text='Son benchmark turu bitince modelin bellekte tutulmasını sonlandır',variable=release_after)
+    release_check.pack(anchor='w',pady=(5,0))
+    ttk.Label(frame,text='İsteğe bağlıdır. Paylaşılan Ollama sunucusunda başka uygulamalar aynı modeli kullanıyorsa seçmeyin. İptal veya hata durumunda bellek boşaltma garanti edilmez.',wraplength=640).pack(anchor='w')
     events=queue.Queue()
     cancel=None
     timer=None
@@ -93,6 +97,7 @@ def open_benchmark(parent,model,busy,*,home=None):
                 start.configure(state='normal' if count<MAX_RUNS else 'disabled')
                 name.configure(state='normal')
                 refresh.configure(state='normal')
+                release_check.configure(state='normal')
                 stop.configure(state='disabled')
                 return
         timer=win.after(100,poll)
@@ -116,7 +121,9 @@ def open_benchmark(parent,model,busy,*,home=None):
         model=name.get().strip()
         if active or not model or count>=MAX_RUNS or busy():
             return
-        if not messagebox.askyesno('Yerel benchmark','Bu test CPU/GPU ve RAM kullanacaktır. Tamamlanan ölçümler ve temel donanım bilgileri yerel geçmişe kaydedilir. Başka model işlemi olmadığından emin olun. Başlatılsın mı?',parent=win):
+        release=release_after.get()
+        warning=' Son tur bitince bu model için bellek boşaltma istenecektir; diğer uygulamalar etkilenebilir.' if release else ''
+        if not messagebox.askyesno('Yerel benchmark','Bu test CPU/GPU ve RAM kullanacaktır. Tamamlanan ölçümler ve temel donanım bilgileri yerel geçmişe kaydedilir. Başka model işlemi olmadığından emin olun.'+warning+' Başlatılsın mı?',parent=win):
             return
         if busy():
             return
@@ -125,7 +132,9 @@ def open_benchmark(parent,model,busy,*,home=None):
         start.configure(state='disabled'); name.configure(state='disabled'); stop.configure(state='normal')
         refresh.configure(state='disabled')
         status.configure(text='Yerel model doğrulanıyor ve iki ölçüm turu çalışıyor…')
-        threading.Thread(target=benchmark_worker,args=(model,cancel,events,home),daemon=True).start()
+        release_check.configure(state='disabled')
+        running_status.configure(text='Bellek bilgisi eski olabilir; benchmark sonrasında yeniden sorgulayın.')
+        threading.Thread(target=benchmark_worker,args=(model,cancel,events,home),kwargs={'release_after':release},daemon=True).start()
         timer=win.after(100,poll)
 
     def close(event):
