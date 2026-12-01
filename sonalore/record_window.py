@@ -10,6 +10,7 @@ from .help_guide import LANGUAGES
 from .live_preview import METER_HZ, METER_SECONDS
 from .signal_meter import BAND_LABELS, dbfs, signal_status
 from .live_meter import draw_meter, draw_waterfall
+from .mic_test import mic_test_worker, calibration_hint
 from .recorder import Recording, microphones, capture_pending, mark_capture_queued
 from .report import stamp
 from .core import save
@@ -32,6 +33,9 @@ class RecorderPanel:
         w = self.window
         self.events = queue.Queue()
         self.timer = self.session = self.saved = None
+        self.test_cancel=self.test_timer=None
+        self.test_events=queue.Queue()
+        self.test_levels=[]
         self.preview_deadline = None
         self.meter_deadline = None
         self.quality = None
@@ -82,6 +86,9 @@ class RecorderPanel:
                    variable=self.waterfall_enabled,command=self.toggle_waterfall)
         self.waterfall_canvas=tk.Canvas(self.surface,height=102,highlightthickness=0)
         self.waterfall_canvas.bind('<Configure>',self.draw_waterfall)
+        self.test_meter=tk.Canvas(self.surface,height=44,highlightthickness=0)
+        self.test_meter.bind('<Configure>',lambda event:self.draw_test_meter())
+        self.test_hint=ttk.Label(self.surface,wraplength=480)
         self.quality_button = ttk.Button(self.surface, text='Kayıt sinyal raporu', command=self.show_quality)
         controls = tk.Frame(self.surface)
         controls.pack(fill='x')
@@ -92,6 +99,9 @@ class RecorderPanel:
         self.start = self.button(controls, 'Kaydı başlat', self.begin, primary=True)
         self.start.configure(state='disabled')
         self.start.pack(side='right', padx=(5, 0))
+        self.test_button=self.button(controls,'Mikrofon testi',self.start_test)
+        self.test_button.configure(state='disabled')
+        self.test_button.pack(side='right',padx=4)
         self.stop = self.button(controls, 'Kaydı bitir', self.end, primary=True)
         self.play = self.button(controls, 'Dinle', self.listen)
         self.live_button = ttk.Checkbutton(self.surface, text='Canlı metin önizlemesi (isteğe bağlı)',
@@ -214,6 +224,7 @@ class RecorderPanel:
         self.choice.configure(state='readonly', values=[name for name, _ in self.devices])
         self.choice.current(0)
         self.start.configure(state='normal')
+        self.test_button.configure(state='normal')
         self.status.set('Hazır')
 
     def show_preview(self):
@@ -222,8 +233,61 @@ class RecorderPanel:
         else:
             self.preview.pack_forget()
 
+    def draw_test_meter(self):
+        draw_meter(self.test_meter,self.test_levels,getattr(self.app,'dark',False))
+
+    def start_test(self):
+        if self.test_cancel is not None:
+            self.test_cancel.set()
+            self.test_button.configure(state='disabled')
+            return
+        if self.app.job or self.app.recording_session is not None or self.choice.current()<0:
+            return
+        self.app.stop_player()
+        self.test_cancel=threading.Event()
+        self.test_levels=[]
+        self.test_hint.configure(text='8 saniye normal sesinizle konuşun. Ses dosyası oluşturulmaz.')
+        self.test_meter.pack(fill='x',before=self.choice.master)
+        self.test_hint.pack(fill='x',before=self.choice.master)
+        self.start.configure(state='disabled')
+        self.choice.configure(state='disabled')
+        self.test_button.configure(text='Testi durdur')
+        self.status.set('Mikrofon testi · kayıt yapılmıyor')
+        threading.Thread(target=mic_test_worker,
+            args=(self.devices[self.choice.current()][1],self.test_cancel,self.test_events),
+            daemon=True).start()
+        self.test_timer=self.window.after(100,self.poll_test)
+
+    def poll_test(self):
+        self.test_timer=None
+        while True:
+            try:
+                kind,value=self.test_events.get_nowait()
+            except queue.Empty:
+                break
+            if kind=='meter':
+                seconds,self.test_levels,quality=value
+                self.draw_test_meter()
+                self.status.set(f'Mikrofon testi · {seconds:.1f} sn')
+                self.test_hint.configure(text=calibration_hint(quality))
+            elif kind=='result':
+                self.test_hint.configure(text=f"RMS {value['rms_dbfs']:.1f} · Tepe {value['peak_dbfs']:.1f} dBFS\n"+calibration_hint(value))
+                self.status.set('Mikrofon testi tamamlandı')
+            elif kind=='error':
+                self.test_hint.configure(text=value)
+                self.status.set('Mikrofon testi başarısız')
+            elif kind=='done':
+                if self.test_cancel.is_set():
+                    self.status.set('Mikrofon testi durduruldu')
+                self.test_cancel=None
+                self.choice.configure(state='readonly')
+                self.start.configure(state='normal')
+                self.test_button.configure(text='Mikrofon testi',state='normal')
+                return
+        self.test_timer=self.window.after(100,self.poll_test)
+
     def begin(self):
-        if self.app.job or self.session is not None or self.choice.current() < 0:
+        if self.app.job or self.app.recording_session is not None or self.test_cancel is not None or self.session is not None or self.choice.current() < 0:
             return
         try:
             device = self.devices[self.choice.current()][1]
@@ -237,6 +301,9 @@ class RecorderPanel:
         self.meter_deadline = None
         self.quality = None
         self.quality_button.pack_forget()
+        self.test_meter.pack_forget()
+        self.test_hint.pack_forget()
+        self.test_button.pack_forget()
         self.app.stop_player()
         self.saved = None
         if self.playback_view is not None:
@@ -363,6 +430,7 @@ class RecorderPanel:
         self.choice.pack(side='left', fill='x', expand=True)
         self.start.configure(state='normal')
         self.start.pack(side='right', padx=(5, 0))
+        self.test_button.pack(side='right',padx=4)
         self.live_button.configure(state='normal')
         self.live_button.pack(anchor='w', pady=(3, 0), before=self.preview if self.preview.winfo_manager() else None)
         self.close_button.configure(state='normal')
@@ -440,6 +508,11 @@ class RecorderPanel:
     def destroyed(self, event):
         if event.widget is not self.window:
             return
+        if self.test_cancel is not None:
+            self.test_cancel.set()
+        if self.test_timer is not None:
+            self.window.after_cancel(self.test_timer)
+            self.test_timer=None
         if self.timer is not None:
             self.window.after_cancel(self.timer)
             self.timer = None
