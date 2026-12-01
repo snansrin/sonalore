@@ -40,3 +40,37 @@ class StereoAudioTests(unittest.TestCase):
         self.assertEqual(list(samples[1::2]),[1000]*10)
         with self.assertRaises(ValueError):
             adjust_stereo(samples,float('nan'),0)
+
+    def test_solo_mute_and_balance_are_independent(self):
+        for mix,expected in [
+            ({'solo':'left'},[1000,0]),
+            ({'solo':'right'},[0,-2000]),
+            ({'mute_left':True},[0,-2000]),
+            ({'balance':50},[500,-2000]),
+            ({'balance':-50},[1000,-1000]),
+            ({'solo':'left','mute_left':True},[0,0])]:
+            samples=array('h',[1000,-2000]*4)
+            adjust_stereo(samples,0,0,mix)
+            self.assertEqual(list(samples),expected*4)
+
+    def test_mix_validation(self):
+        from sonalore.stereo_audio import validate_mix
+        for bad in ({'balance':101},{'balance':float('nan')},{'solo':'other'},
+                    {'mute_left':1},{'unexpected':True}):
+            with self.assertRaises(ValueError):
+                validate_mix(bad)
+
+    def test_mix_export_preserves_stereo_with_silent_channel(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source=Path(folder)/'source.wav'
+            output=Path(folder)/'solo.flac'
+            with wave.open(str(source),'wb') as stream:
+                stream.setparams((2,2,16000,0,'NONE','not compressed'))
+                stream.writeframes(struct.pack('<32000h',*([1000,-2000]*16000)))
+            st=source.stat()
+            export_stereo(source,output,0,1,0,[st.st_size,st.st_mtime_ns,st.st_ino],0,0,mix={'solo':'right'})
+            st=output.stat()
+            pcm=stereo_pcm(output,0,1,0,[st.st_size,st.st_mtime_ns,st.st_ino])
+            self.assertEqual(len(pcm),32000)
+            self.assertEqual(max(abs(n) for n in pcm[::2]),0)
+            self.assertEqual(pcm[1001],-2000)

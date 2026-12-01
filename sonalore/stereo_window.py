@@ -4,7 +4,7 @@ import subprocess
 import threading
 import tkinter as tk
 from tkinter import ttk,messagebox
-from .stereo_audio import stereo_pcm, channel_levels, validate_gains, RATE
+from .stereo_audio import stereo_pcm, channel_levels, validate_gains, validate_mix, RATE
 from .report import stamp
 
 
@@ -33,7 +33,10 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export):
         canvas=tk.Canvas(frame,width=580,height=180,bg='#17212b',highlightthickness=0)
         canvas.pack(fill='both',expand=True,pady=6)
         gains=[]
-        for label in ('Sol L','Sağ R'):
+        mutes=[]
+        solo=tk.StringVar(master=window,value='none')
+        balance=tk.DoubleVar(master=window,value=0)
+        for i,label in enumerate(('Sol L','Sağ R')):
             row=ttk.Frame(frame)
             row.pack(fill='x',pady=2)
             ttk.Label(row,text=label+' · kazanç (−24…+12 dB)').pack(side='left')
@@ -41,6 +44,17 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export):
             entry.set('0')
             entry.pack(side='right')
             gains.append(entry)
+            mute=tk.BooleanVar(master=window,value=False)
+            mutes.append(mute)
+            ttk.Checkbutton(row,text='Mute',variable=mute).pack(side='right',padx=4)
+            ttk.Radiobutton(row,text='Solo',variable=solo,value=('left','right')[i]).pack(side='right',padx=4)
+        balance_row=ttk.Frame(frame)
+        balance_row.pack(fill='x',pady=3)
+        ttk.Label(balance_row,text='L').pack(side='left')
+        ttk.Scale(balance_row,from_=-100,to=100,variable=balance).pack(side='left',fill='x',expand=True,padx=5)
+        ttk.Label(balance_row,text='R').pack(side='left')
+        ttk.Button(balance_row,text='Merkez',command=lambda:balance.set(0)).pack(side='right',padx=4)
+        ttk.Radiobutton(balance_row,text='Solo kapalı',variable=solo,value='none').pack(side='right')
         ttk.Label(frame,text='16 kHz stereo FLAC · pozitif kazanç tepeye göre sınırlandırılır. '
                   'Grafik işlenmemiş kaynak kanallarını gösterir.',wraplength=580).pack(anchor='w',pady=4)
         controls=ttk.Frame(frame)
@@ -73,7 +87,13 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export):
                 return
             try:
                 left,right=validate_gains(*(float(e.get().replace(',','.')) for e in gains))
-                export(window,path,start,min(end,state['data'][1]),ordinal,signature,left,right)
+                mix=validate_mix(dict(balance=balance.get(),solo=solo.get(),
+                                      mute_left=mutes[0].get(),mute_right=mutes[1].get()))
+                if all((mix['mute_left'] or mix['solo']=='right' or mix['balance']==100,
+                        mix['mute_right'] or mix['solo']=='left' or mix['balance']==-100)):
+                    if not messagebox.askyesno('Stereo kanallar','Her iki kanal sessiz olacak. Aktarılsın mı?',parent=window):
+                        return
+                export(window,path,start,min(end,state['data'][1]),ordinal,signature,left,right,mix)
             except (OSError,ValueError) as error:
                 messagebox.showwarning('Stereo kanallar',str(error),parent=window)
 

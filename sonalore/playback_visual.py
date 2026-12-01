@@ -866,7 +866,7 @@ class PlaybackVisual:
         open_stereo(parent,self.path,start,end,self.audio_index,list(self.signature),
                     self.stereo_lock,self.export_stereo_window)
 
-    def export_stereo_window(self,parent,source,start,end,ordinal,signature,left,right):
+    def export_stereo_window(self,parent,source,start,end,ordinal,signature,left,right,mix=None):
         if self.app.job or self.app.recording_session is not None:
             return
         verify_playback_source(source,signature)
@@ -875,7 +875,7 @@ class PlaybackVisual:
         if not dest or self.app.job or self.app.recording_session is not None:
             return
         self.app.spawn([sys.executable,'-u','-m','sonalore','export-stereo',str(source),dest,
-                        str(start),str(end),str(ordinal),json.dumps(signature),str(left),str(right)],
+                        str(start),str(end),str(ordinal),json.dumps(signature),str(left),str(right),'--mix',json.dumps(mix)],
                        cwd=self.app.home,kind='clip')
 
     def show_tracks(self):

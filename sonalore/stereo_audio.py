@@ -58,22 +58,52 @@ def validate_gains(left,right):
     return left,right
 
 
-def adjust_stereo(samples,left,right):
+def validate_mix(mix=None):
+    result=dict(balance=0,solo='none',mute_left=False,mute_right=False)
+    if mix is not None:
+        if not isinstance(mix,dict) or set(mix)-set(result):
+            raise ValueError('Geçersiz stereo mikser ayarı.')
+        result.update(mix)
+    balance=result['balance']
+    if type(balance) not in (int,float) or not math.isfinite(balance) or not -100<=balance<=100:
+        raise ValueError('Balance −100…+100 olmalı.')
+    if result['solo'] not in ('none','left','right'):
+        raise ValueError('Geçersiz solo seçimi.')
+    if any(type(result[key]) is not bool for key in ('mute_left','mute_right')):
+        raise ValueError('Geçersiz mute ayarı.')
+    return result
+
+
+def mix_factors(samples,left,right,mix=None):
     gains=validate_gains(left,right)
-    applied=[]
+    mix=validate_mix(mix)
+    factors=[]
     for i,gain in enumerate(gains):
         peak=max(abs(x) for x in samples[i::2])
         factor=10**(gain/20)
         if factor>1 and peak:
             factor=max(1,min(factor,28835/peak))
-        applied.append(20*math.log10(factor))
+        # Balance attenuates the opposite existing channel, not a mono panner.
+        factor*=1-max(0,mix['balance'] if i==0 else -mix['balance'])/100
+        if mix['mute_left' if i==0 else 'mute_right'] or mix['solo']==('right' if i==0 else 'left'):
+            factor=0
+        factors.append(factor)
+    return factors
+
+
+def adjust_stereo(samples,left,right,mix=None):
+    factors=mix_factors(samples,left,right,mix)
+    applied=[]
+    for i,factor in enumerate(factors):
+        applied.append(20*math.log10(factor) if factor else -math.inf)
         for j in range(i,len(samples),2):
             samples[j]=max(-32768,min(32767,round(samples[j]*factor)))
     return applied
 
 
-def export_stereo(source,destination,start,end,ordinal,signature,left,right):
+def export_stereo(source,destination,start,end,ordinal,signature,left,right,*,mix=None):
     validate_gains(left,right)
+    mix=validate_mix(mix)
     destination=Path(destination)
     if destination.suffix.lower()!='.flac':
         raise ValueError('Yeni bir FLAC dosyası seçin.')
@@ -83,7 +113,7 @@ def export_stereo(source,destination,start,end,ordinal,signature,left,right):
     stage('Stereo ses örnekleri okunuyor')
     samples=stereo_pcm(source,start,end,ordinal,signature)
     check_cancel()
-    applied=adjust_stereo(samples,left,right)
+    applied=adjust_stereo(samples,left,right,mix)
     stage(f'Kanal kazançları: sol {applied[0]:+.2f} dB · sağ {applied[1]:+.2f} dB')
     if sys.byteorder!='little':
         samples.byteswap()

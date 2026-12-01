@@ -107,6 +107,7 @@ def parser():
     stereo.add_argument('signature',type=json.loads)
     stereo.add_argument('left',type=float)
     stereo.add_argument('right',type=float)
+    stereo.add_argument('--mix',type=json.loads,default=None)
     for command in (waveclip,sequence):
         command.add_argument('--effects',type=json.loads,default=None)
     ask = sub.add_parser('ask-recording', help='Yerel kanıtlarla kayıt hakkında soru sor')
@@ -444,7 +445,7 @@ def main(argv=None):
             return 0
         if a.command == 'export-stereo':
             from .stereo_audio import export_stereo
-            export_stereo(a.source,a.destination,a.start,a.end,a.audio_index,a.signature,a.left,a.right)
+            export_stereo(a.source,a.destination,a.start,a.end,a.audio_index,a.signature,a.left,a.right,mix=a.mix)
             print('OK: Stereo FLAC oluşturuldu.')
             return 0
         if a.command == 'export-speaker-balance':
