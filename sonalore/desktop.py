@@ -2016,7 +2016,8 @@ class Studio:
         if self.job or self.recording_session is not None:
             return
         from .performance_window import open_performance
-        open_performance(self.root,self.home)
+        open_performance(self.root,self.home,model=self.llm.get().strip(),
+                         busy=lambda:self.job or self.recording_session is not None)
 
     def show_ai_resources(self):
         if self.job or self.recording_session is not None:

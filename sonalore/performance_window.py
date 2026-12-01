@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 from .performance import performance_history
 from .performance_compare_window import open_comparison
+from .ollama_benchmark_window import open_benchmark
 
 
 def worker(home,cancel,events):
@@ -18,7 +19,7 @@ def worker(home,cancel,events):
         events.put(('error',str(error)))
 
 
-def open_performance(parent,home):
+def open_performance(parent,home,*,model='',busy=lambda:False):
     win=tk.Toplevel(parent)
     win.title('SonaLore · Performans geçmişi')
     win.transient(parent)
@@ -78,6 +79,7 @@ def open_performance(parent,home):
     bar=ttk.Frame(frame); bar.pack(fill='x')
     compare=ttk.Button(bar,text='Model karşılaştırma grafikleri',command=lambda:open_comparison(win,list(rows)),state='disabled')
     compare.pack(side='left')
+    ttk.Button(bar,text='Yerel AI benchmark',command=lambda:open_benchmark(win,model,busy)).pack(side='left',padx=5)
     ttk.Button(bar,text='Kapat',command=win.destroy).pack(side='right')
     win.bind('<Destroy>',close,add='+')
     win.bind('<Escape>',lambda event:win.destroy())
