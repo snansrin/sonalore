@@ -55,8 +55,10 @@ def open_memory(app):
         search.configure(state='disabled'); prepare.configure(state='disabled'); status.set('Yerel arşiv aranıyor…')
         use_semantic=semantic.get()
         include_notes=notes_enabled.get()
+        # The worker must not retain Studio, which owns the Tcl interpreter.
+        home=app.home
         def complete(hits, message):
-            notes = search_ledger(app.home,text) if include_notes else []
+            notes = search_ledger(home,text) if include_notes else []
             if notes:
                 message += f' · {len(notes)} not adayı (kaynağı doğrulayın).'
             events.put(('ok',(hits + notes,message,text)))
@@ -64,21 +66,25 @@ def open_memory(app):
             try:
                 if use_semantic:
                     try:
-                        hits,info=search_semantic(app.home,text,cancel=cancelled,progress=lambda a,b:events.put(('progress',(a,b))))
+                        hits,info=search_semantic(home,text,cancel=cancelled,progress=lambda a,b:events.put(('progress',(a,b))))
                         message=f'Anlamsal benzerlik · {info["scanned"]} bölüm tarandı. Benzerlik doğruluk değildir.'
                         if info['truncated']: message+=' Yalnızca son 600 bölüm.'
                         complete(hits,message)
                     except InterruptedError: return
                     except (OSError,ValueError,RuntimeError,KeyError,TypeError):
-                        if not cancelled.is_set(): complete(search_memory(app.home,text),'Anlamsal model hazır değil veya hata verdi; kelime araması kullanıldı.')
-                else: complete(search_memory(app.home,text),'Kelime eşleşmesi · En çok 60 transkript sonucu.')
+                        if not cancelled.is_set(): complete(search_memory(home,text),'Anlamsal model hazır değil veya hata verdi; kelime araması kullanıldı.')
+                else: complete(search_memory(home,text),'Kelime eşleşmesi · En çok 60 transkript sonucu.')
             except Exception: events.put(('error',None))
         threading.Thread(target=worker,daemon=True).start()
         timer[0]=w.after(100,poll)
-    def close(event=None):
+    def stop_search(event=None):
+        if event is not None and event.widget is not w:
+            return
         cancelled.set()
         if timer[0] is not None:
             w.after_cancel(timer[0]); timer[0]=None
+    def close(event=None):
+        stop_search()
         w.destroy()
     def jump(event=None):
         selected=table.selection()
@@ -107,5 +113,6 @@ def open_memory(app):
     ttk.Button(actions,text='Kaynağı aç ve dinle',command=jump).pack(side='right')
     entry.bind('<Return>',run); table.bind('<Double-1>',jump)
     w.protocol('WM_DELETE_WINDOW',close); w.bind('<Escape>',close); entry.focus_set()
+    w.bind('<Destroy>', stop_search, add='+')
     w.grab_set()
     return w

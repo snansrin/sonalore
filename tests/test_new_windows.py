@@ -1,4 +1,6 @@
 import os
+import gc
+import threading
 import queue
 import tempfile
 import time
@@ -35,6 +37,14 @@ def wait(root,predicate):
 
 @unittest.skipUnless(os.environ.get('DISPLAY') or os.name=='nt','desktop display needed')
 class NewWindowTests(unittest.TestCase):
+    def setUp(self):
+        # These tests create successive Tcl interpreters; collect discarded UI
+        # cycles on their owning thread before starting any background worker.
+        gc.collect()
+
+    def tearDown(self):
+        gc.collect()
+
     def test_memory_graph_uses_completed_query_and_real_source(self):
         with tempfile.TemporaryDirectory() as d:
             home=Path(d); p=home/'reports'/'Atlas'; p.mkdir(parents=True)
@@ -60,6 +70,28 @@ class NewWindowTests(unittest.TestCase):
                 self.assertNotIn('Başka sorgu',texts)
                 graph.event_generate('<Escape>'); root.update()
             finally: root.destroy()
+
+    def test_memory_direct_destroy_cancels_background_search(self):
+        started, finished = threading.Event(), threading.Event()
+        root = create_root()
+        def search(home, text, *, cancel, progress):
+            started.set()
+            if cancel.wait(3):
+                finished.set()
+            raise InterruptedError()
+        try:
+            app = SimpleNamespace(root=root, home=Path('.'), family='Arial', dark=False, job=None)
+            with patch('sonalore.memory_window.search_semantic', side_effect=search):
+                window = open_memory(app)
+                button(window, 'Anlamsal arama').invoke()
+                entry = next(w for w in widgets(window) if isinstance(w, ttk.Entry))
+                entry.insert(0, 'synthetic')
+                button(window, 'Hafızada ara').invoke()
+                self.assertTrue(started.wait(2))
+                window.destroy()
+                self.assertTrue(finished.wait(2))
+        finally:
+            root.destroy()
 
     def test_recording_preview_toggle_and_discovery(self):
         root=create_root()
