@@ -8,6 +8,7 @@ from .progress import stage, wait_for_response
 from .privacy import local_model_digest, local_model_name, check_model_info
 from .report_profiles import PROFILE_INSTRUCTIONS
 from .quality import tokens
+from .performance import generation_measurement
 
 FIELDS = ('topics', 'projects', 'decisions', 'actions', 'risks', 'questions', 'details')
 VERSION = 5
@@ -139,6 +140,7 @@ def merge(parts):
 class Analyst:
     def __init__(self, args, cache):
         self.a, self.cache, self.calls, self.input_tokens, self.output_tokens = args, cache, 0, 0, 0
+        self.timed_output_tokens, self.generation_ns = 0, 0
         self.model_digest = None
         self._evidence_progress = None
 
@@ -198,6 +200,9 @@ class Analyst:
             self.calls += 1
             self.input_tokens += result.get('prompt_eval_count', 0)
             self.output_tokens += result.get('eval_count', 0)
+            measured_tokens,measured_ns=generation_measurement(result)
+            self.timed_output_tokens+=measured_tokens
+            self.generation_ns+=measured_ns
             if result.get('done_reason') == 'length':
                 raise OutputLimit('Yerel model yanıt sınırına ulaştı.')
             return valid_notes(json.loads(result['message']['content']), allowed, source=source)

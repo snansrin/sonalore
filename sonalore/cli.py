@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from time import perf_counter
+from .performance import analyst_counters,analysis_delta
 from pathlib import Path
 from .archive import TRASH, archive_title
 from .source_identity import register as register_recording, resolve_source
@@ -143,9 +144,13 @@ def report(a, directory, name, data, analyst):
             data.get('audio_index',0),signature=data['source_signature'])
     rows = data['rows']
     stage("Özet hazırlanıyor")
+    before=analyst_counters(analyst)
+    started=perf_counter()
     notes, mode = analyst.summarize(rows)
     stage("Rapor yazılıyor")
-    write_bundle(directory, name, data, notes, mode, analyst.overview(notes,rows,mode), expected_revision=revision)
+    overview=analyst.overview(notes,rows,mode)
+    data['llm_metrics']=analysis_delta(before,analyst_counters(analyst),perf_counter()-started)
+    write_bundle(directory, name, data, notes, mode, overview, expected_revision=revision)
     print(f'OK: {directory / "report.html"}')
     return rows, notes, mode
 

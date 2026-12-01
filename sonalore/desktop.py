@@ -366,6 +366,7 @@ class Studio:
         self.button(advanced,'Ses izini seç',self.choose_audio_track).grid(row=12,column=2,sticky='ew',pady=(8,0))
         self.button(advanced,'Son model hazırlığı',self.show_model_preparation).grid(row=13,column=0,columnspan=3,sticky='w',pady=(8,0))
         self.button(advanced,'Yerel AI kaynakları',self.show_ai_resources).grid(row=14,column=0,columnspan=3,sticky='w',pady=(8,0))
+        self.button(advanced,'Performans geçmişi',self.show_performance).grid(row=15,column=0,columnspan=3,sticky='w',pady=(8,0))
         status_panel=tk.Frame(analysis_card,bg=WHITE,padx=12,pady=5)
         status_panel.pack(fill='x')
         status_row=tk.Frame(status_panel,bg=WHITE); status_row.pack(fill='x')
@@ -2010,6 +2011,12 @@ class Studio:
 
     def recommend(self):
         self.model.set('auto'); self.save_workspace(); self.status.set('Akıllı seçim etkin · donanım ve indirilen modeller analizde kontrol edilecek.')
+
+    def show_performance(self):
+        if self.job or self.recording_session is not None:
+            return
+        from .performance_window import open_performance
+        open_performance(self.root,self.home)
 
     def show_ai_resources(self):
         if self.job or self.recording_session is not None:

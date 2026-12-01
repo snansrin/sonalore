@@ -1,0 +1,80 @@
+"""Native local performance history. No synthetic metrics or background monitoring."""
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk
+from .performance import performance_history
+
+
+def worker(home,cancel,events):
+    try:
+        result=performance_history(home,cancel)
+        if not cancel.is_set():
+            events.put(('result',result))
+    except InterruptedError:
+        pass
+    except (OSError,ValueError,TypeError) as error:
+        events.put(('error',str(error)))
+
+
+def open_performance(parent,home):
+    win=tk.Toplevel(parent)
+    win.title('SonaLore · Performans geçmişi')
+    win.transient(parent)
+    win.geometry(f'{min(1020,int(win.winfo_screenwidth()*.92))}x{min(580,int(win.winfo_screenheight()*.85))}')
+    frame=ttk.Frame(win,padding=12); frame.pack(fill='both',expand=True)
+    ttk.Label(frame,text='Son analizler · en fazla 100 ölçümlü rapor · önbellek süreleri çıkarım hızı değildir.',
+              wraplength=780).pack(anchor='w')
+    status=ttk.Label(frame,text='Arşiv okunuyor…'); status.pack(anchor='w',pady=4)
+    area=ttk.Frame(frame); area.pack(fill='both',expand=True)
+    table=ttk.Treeview(area,columns=('title','model','cache','asr','speed','tokens'),show='headings',selectmode='browse')
+    for key,label,width in [('title','Kayıt',240),('model','Whisper / cihaz',185),('cache','Önbellek',90),
+                            ('asr','ASR süresi',90),('speed','Ses / süre',100),('tokens','AI token/sn',100)]:
+        table.heading(key,text=label); table.column(key,width=width)
+    scroll=ttk.Scrollbar(area,command=table.yview); scroll.pack(side='right',fill='y')
+    table.configure(yscrollcommand=scroll.set); table.pack(fill='both',expand=True)
+    detail=tk.Text(frame,height=8,wrap='word',state='disabled'); detail.pack(fill='x',pady=5)
+    rows=[]
+    def fmt(value,suffix=''):
+        return '—' if value is None else f'{value:.2f}{suffix}'
+    def select(event=None):
+        detail.configure(state='normal'); detail.delete('1.0','end')
+        selected=table.selection()
+        if selected:
+            row=rows[int(selected[0])]
+            detail.insert('end',f"{row['title']}\nSes: {fmt(row['duration'],' sn')} · Konuşmacı ayrımı: {fmt(row['diar_seconds'],' sn')}\n"
+                          f"AI modeli: {row['llm_model']} · Özet ve genel bakış: {fmt(row['llm_seconds'],' sn')}\n"
+                          f"Gerçek AI çağrıları: {fmt(row['calls'])} · Giriş token: {fmt(row['input_tokens'])} · Çıkış token: {fmt(row['output_tokens'])}\n"
+                          "Token/sn yalnız süre bilgisi bulunan üretim yanıtlarından hesaplanır. ASR süresi ses hazırlığını da içerebilir.")
+        detail.configure(state='disabled')
+    table.bind('<<TreeviewSelect>>',select)
+    events=queue.Queue(); cancel=threading.Event(); timer=None
+    def poll():
+        nonlocal timer
+        timer=None
+        try:
+            kind,value=events.get_nowait()
+        except queue.Empty:
+            timer=win.after(100,poll); return
+        if kind=='error':
+            status.configure(text='Ölçümler okunamadı: '+value)
+            return
+        result,missing=value
+        rows.extend(result)
+        for i,row in enumerate(rows):
+            cache={True:'Evet',False:'Hayır',None:'—'}[row['cache_hit']]
+            table.insert('','end',iid=str(i),values=(row['title'],row['model']+' / '+row['device'],cache,
+                         fmt(row['asr_seconds'],' sn'),fmt(row['realtime'],'×'),fmt(row['tokens_per_second'])))
+        status.configure(text=f'{len(rows)} ölçümlü rapor · tarananlar içinde {missing} ölçümsüz/okunamayan rapor.')
+        if rows:
+            table.selection_set('0'); select()
+    def close(event):
+        if event.widget is win:
+            cancel.set()
+            if timer is not None:
+                win.after_cancel(timer)
+    ttk.Button(frame,text='Kapat',command=win.destroy).pack(anchor='e')
+    win.bind('<Destroy>',close,add='+')
+    win.bind('<Escape>',lambda event:win.destroy())
+    threading.Thread(target=worker,args=(home,cancel,events),daemon=True).start()
+    timer=win.after(100,poll)
