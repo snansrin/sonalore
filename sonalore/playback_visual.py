@@ -850,7 +850,7 @@ class PlaybackVisual:
         dialog = PartsDialog(parent,parts,lambda part:self.preview_part(part,identity),
                              source_context=(self.path,list(self.signature),self.audio_index),
                              preview_lock=self.effect_preview_lock,before_preview=self.before_stereo_preview,
-                             draft=draft,autosave=autosave)
+                             draft=draft,autosave=autosave,home=home)
         if dialog.result is None or self.part_identity() != identity or not self.source_valid():
             return
         action,parts = dialog.result
@@ -899,7 +899,7 @@ class PlaybackVisual:
     def effects_options(self,parent,source,start,end,ordinal,signature):
         context = (source,start,end,ordinal,signature,float(self.app.play_volume.get()))
         return EffectsDialog(parent,'Çıktı ses efektleri',context=context,
-                             lock=self.effect_preview_lock,
+                             lock=self.effect_preview_lock,home=self.app.home,
                              before_preview=lambda:self.toggle_pause() if self.active else None).result
 
     def export_parts(self,*,options=None):

@@ -8,12 +8,14 @@ from tkinter import ttk, simpledialog, messagebox
 from .clip_effects import validate_effects, EQ_FREQUENCIES, EQ_PROFILES, DYNAMICS_PROFILES
 from .eq_response import draw_eq
 from .dynamics_visual import draw_dynamics,profile_description
+from .effect_presets import read_presets,add_preset,remove_preset,chain_labels
 
 
 class EffectsDialog(simpledialog.Dialog):
-    def __init__(self,parent,title,*,context=None,lock=None,before_preview=None,initial=None):
+    def __init__(self,parent,title,*,context=None,lock=None,before_preview=None,initial=None,home=None):
         self.context,self.lock,self.before_preview = context,lock,before_preview
         self.initial=validate_effects(initial)
+        self.preset_home=home
         self.events = queue.Queue()
         self.preview_cancel = self.timer = None
         super().__init__(parent,title)
@@ -93,7 +95,87 @@ class EffectsDialog(simpledialog.Dialog):
             self.preview_metrics=ttk.Label(master,text='Ölçüm: henüz önizleme yapılmadı.',wraplength=420)
             self.preview_metrics.grid(row=13,columnspan=2,sticky='w')
             self.bind('<Destroy>',self.destroy_preview,add='+')
+        if self.preset_home is not None:
+            self.preset_controls(master)
         return self.values['gain']
+
+    def preset_controls(self,master):
+        panel=ttk.LabelFrame(master,text='Kişisel efekt profilleri',padding=4)
+        panel.grid(row=14,columnspan=2,sticky='ew',pady=(5,0))
+        self.preset_choice=ttk.Combobox(panel,state='readonly',width=28)
+        self.preset_choice.pack(fill='x')
+        row=ttk.Frame(panel); row.pack(fill='x',pady=2)
+        ttk.Button(row,text='Yükle',command=self.load_preset).pack(side='left')
+        ttk.Button(row,text='Yeni kaydet',command=self.save_preset).pack(side='left',padx=3)
+        ttk.Button(row,text='Sil',command=self.delete_preset).pack(side='left')
+        ttk.Button(row,text='Zinciri göster',command=self.show_chain).pack(side='right')
+        self.preset_status=ttk.Label(panel,text='',wraplength=380)
+        self.preset_status.pack(anchor='w')
+        self.refresh_presets()
+
+    def refresh_presets(self,selected=''):
+        try:
+            self.presets=read_presets(self.preset_home)
+            self.preset_status.configure(text=f'{len(self.presets)} yerel profil')
+        except (OSError,ValueError,TypeError) as error:
+            self.presets={}
+            self.preset_status.configure(text=str(error))
+        self.preset_choice.configure(values=sorted(self.presets,key=str.casefold))
+        self.preset_choice.set(selected if selected in self.presets else '')
+
+    def load_preset(self):
+        name=self.preset_choice.get()
+        if name not in self.presets:
+            return
+        try:
+            options=read_presets(self.preset_home).get(name)
+            if options is None or options!=self.presets[name]:
+                raise ValueError('Profil değişti. Yeniden seçin.')
+        except (OSError,ValueError,TypeError) as error:
+            self.refresh_presets()
+            messagebox.showwarning('Efekt profili',str(error),parent=self)
+            return
+        for key,entry in self.values.items():
+            entry.delete(0,'end'); entry.insert(0,str(options[key]))
+        for entry,gain in zip(self.eq_entries,options['eq']):
+            entry.set(str(gain))
+        self.profile.set(next((n for n,v in EQ_PROFILES.items() if list(v)==options['eq']),'Özel'))
+        self.peak.set(options['peak'])
+        self.cleanup.set(options['cleanup'])
+        self.dynamics.set(options['dynamics'])
+        self.limiter.set(options['limiter'])
+        self.refresh_eq_graph()
+        self.refresh_dynamics()
+        self.preset_status.configure(text='Profil ayarlara yüklendi; henüz ses işlenmedi.')
+
+    def save_preset(self):
+        if not self.validate():
+            return
+        name=simpledialog.askstring('Yeni efekt profili','Profil adı:',parent=self)
+        if name is None:
+            return
+        try:
+            add_preset(self.preset_home,name,self.options)
+            self.refresh_presets(name.strip())
+        except (OSError,ValueError,TypeError) as error:
+            messagebox.showwarning('Efekt profili',str(error),parent=self)
+
+    def delete_preset(self):
+        name=self.preset_choice.get()
+        if name not in self.presets:
+            return
+        if messagebox.askyesno('Efekt profili',f'{name} adlı ayar profili silinsin mi? Ses dosyaları etkilenmez.',parent=self):
+            try:
+                remove_preset(self.preset_home,name,self.presets[name])
+                self.refresh_presets()
+            except (OSError,ValueError,TypeError) as error:
+                messagebox.showwarning('Efekt profili',str(error),parent=self)
+                self.refresh_presets()
+
+    def show_chain(self):
+        if self.validate():
+            labels=chain_labels(self.options)
+            messagebox.showinfo('Sabit efekt sırası','\\n'.join(f'{i+1}. {label} · '+('Etkin' if active else 'Kapalı') for i,(label,active) in enumerate(labels))+'\\n\\nSıra sabittir; kaynak ses değiştirilmez.',parent=self)
 
     def toggle_dynamics(self):
         if self.dynamics_visible.get():
@@ -127,6 +209,8 @@ class EffectsDialog(simpledialog.Dialog):
         draw_eq(self.eq_graph,gains)
 
     def select_profile(self,event=None):
+        if self.profile.get() not in EQ_PROFILES:
+            return
         for entry,gain in zip(self.eq_entries,EQ_PROFILES[self.profile.get()]):
             entry.set(str(gain))
 

@@ -22,7 +22,8 @@ def move_part(parts, index, delta):
 
 
 class PartsDialog(simpledialog.Dialog):
-    def __init__(self,parent,parts,preview,*,source_context=None,preview_lock=None,before_preview=None,draft=None,autosave=None):
+    def __init__(self,parent,parts,preview,*,source_context=None,preview_lock=None,before_preview=None,draft=None,autosave=None,home=None):
+        self.preset_home=home
         self.history = PartHistory(parts)
         self.parts = list(self.history.current)
         self.preview = preview
@@ -205,7 +206,7 @@ class PartsDialog(simpledialog.Dialog):
                            minvalue=0,maxvalue=500,initialvalue=self.sequence_crossfade,parent=self)
         if crossfade is None:
             return
-        effects=EffectsDialog(self,'Birleşik çıktı efektleri',initial=self.sequence_effects).result
+        effects=EffectsDialog(self,'Birleşik çıktı efektleri',initial=self.sequence_effects,home=self.preset_home).result
         if effects is None:
             return
         self.sequence_effects,self.sequence_crossfade=sequence_options(effects,crossfade)
