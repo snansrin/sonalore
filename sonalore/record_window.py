@@ -4,13 +4,14 @@ import queue
 import threading
 from time import monotonic
 import tkinter as tk
-from tkinter import font, messagebox, ttk
+from tkinter import font, messagebox, ttk, simpledialog
 
 from .help_guide import LANGUAGES
 from .live_preview import METER_HZ, METER_SECONDS
 from .signal_meter import BAND_LABELS, dbfs, signal_status
 from .live_meter import draw_meter, draw_waterfall
 from .mic_test import mic_test_worker, calibration_hint
+from .capture_marks import add_capture_mark, publish_capture_marks, visible_capture_marks
 from .recorder import Recording, microphones, capture_pending, mark_capture_queued
 from .report import stamp
 from .core import save
@@ -36,6 +37,7 @@ class RecorderPanel:
         self.test_cancel=self.test_timer=None
         self.test_events=queue.Queue()
         self.test_levels=[]
+        self.capture_marks=[]
         self.preview_deadline = None
         self.meter_deadline = None
         self.quality = None
@@ -103,6 +105,8 @@ class RecorderPanel:
         self.test_button.configure(state='disabled')
         self.test_button.pack(side='right',padx=4)
         self.stop = self.button(controls, 'Kaydı bitir', self.end, primary=True)
+        self.mark_button=self.button(controls,'İşaret ekle',self.add_mark)
+        self.mark_list=ttk.Label(self.surface,text='',wraplength=480)
         self.play = self.button(controls, 'Dinle', self.listen)
         self.live_button = ttk.Checkbutton(self.surface, text='Canlı metin önizlemesi (isteğe bağlı)',
                                            variable=self.live, command=self.show_preview)
@@ -177,6 +181,9 @@ class RecorderPanel:
             if 30 < x < width-30:
                 canvas.create_line(x, plot_height, x, plot_height+3, fill=border)
                 canvas.create_text(x, height-6, text=stamp(second)[:8], fill=muted, font=(self.app.family, 8))
+        for x,row in visible_capture_marks(self.capture_marks,self.seconds,width,METER_SECONDS):
+            canvas.create_line(x,0,x,plot_height,fill='#e5ad57',width=2)
+            canvas.create_polygon(x-4,0,x+4,0,x,7,fill='#e5ad57')
         canvas.create_line(width-1, 0, width-1, plot_height, fill=accent)
 
     def draw_live_meter(self,event=None):
@@ -287,6 +294,24 @@ class RecorderPanel:
                 return
         self.test_timer=self.window.after(100,self.poll_test)
 
+    def add_mark(self):
+        recording=self.session
+        if recording is None or recording.stop_at is not None or recording.preview is None:
+            return
+        seconds,_=recording.preview.meter_snapshot()
+        if seconds<=0:
+            return
+        note=simpledialog.askstring('Kayıt işareti','Önemli an için kısa not (1–160 karakter):',
+                  initialvalue=f'İşaret {len(self.capture_marks)+1}',parent=self.window)
+        if note is None or self.session is not recording or recording.stop_at is not None:
+            return
+        try:
+            self.capture_marks=add_capture_mark(recording.path,seconds,note)
+            self.mark_list.configure(text=f'{len(self.capture_marks)} işaret · {stamp(seconds)} · {note.strip()}')
+            self.draw()
+        except (OSError,ValueError) as error:
+            messagebox.showwarning('Kayıt işareti',str(error),parent=self.window)
+
     def begin(self):
         if self.app.job or self.app.recording_session is not None or self.test_cancel is not None or self.session is not None or self.choice.current() < 0:
             return
@@ -307,6 +332,9 @@ class RecorderPanel:
         self.test_button.pack_forget()
         self.app.stop_player()
         self.saved = None
+        self.capture_marks=[]
+        self.mark_list.configure(text='Önemli anları kayıt sırasında işaretleyin.')
+        self.mark_list.pack(fill='x',before=self.choice.master)
         if self.playback_view is not None:
             self.playback_view.destroy()
             self.playback_view = None
@@ -339,6 +367,8 @@ class RecorderPanel:
         self.play.pack_forget()
         self.stop.configure(state='normal')
         self.stop.pack(side='right', padx=(5, 0))
+        self.mark_button.pack(side='right',padx=4)
+        self.mark_button.configure(state='normal')
         self.timer = self.window.after(80, self.tick)
 
     def update_preview(self, preview):
@@ -426,6 +456,8 @@ class RecorderPanel:
         self.waterfall_button.pack_forget()
         self.waterfall_canvas.pack_forget()
         self.stop.pack_forget()
+        self.mark_button.pack_forget()
+        self.mark_list.pack_forget()
         self.active_mic.pack_forget()
         self.choice.configure(state='readonly')
         self.choice.pack(side='left', fill='x', expand=True)
@@ -438,6 +470,10 @@ class RecorderPanel:
         self.close_button.pack(side='right', before=self.clock)
         if recording.usable():
             self.saved = recording.path
+            try:
+                publish_capture_marks(self.app.home,recording.path)
+            except (OSError,ValueError) as error:
+                messagebox.showwarning('Kayıt işaretleri','İşaretler kayıt klasöründe korundu: '+str(error),parent=self.window)
             persisted=self.app.add([recording.path])
             if persisted and mark_capture_queued(recording.path):
                 self.status.set('Disk alanı azaldı · kayıt kaydedildi ve kuyruğa eklendi' if getattr(recording,'low_disk',False)
@@ -496,6 +532,7 @@ class RecorderPanel:
     def end(self):
         if self.session is not None:
             self.stop.configure(state='disabled')
+            self.mark_button.configure(state='disabled')
             self.status.set('Kaydediliyor…')
             self.session.stop()
             self.draw()
@@ -581,6 +618,10 @@ def open_capture_recovery(app):
         if app.job or app.recording_session is not None or path is None or not dict(capture_pending(app.home)).get(path,False):
             choose()
             return
+        try:
+            publish_capture_marks(app.home,path)
+        except (OSError,ValueError) as error:
+            messagebox.showwarning('Kayıt işaretleri','Yerel işaret dosyası korundu: '+str(error),parent=win)
         if not app.add([path]):
             detail.set('Kuyruk kaydedilemedi. Özgün kayıt ve kurtarma işareti korunuyor.')
             return
