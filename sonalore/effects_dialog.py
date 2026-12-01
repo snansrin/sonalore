@@ -1,10 +1,20 @@
 """Optional output-only effects dialog."""
 import tkinter as tk
+import queue
+import threading
+from .effect_preview import preview_worker, preview_interval
+from .report import stamp
 from tkinter import ttk, simpledialog, messagebox
 from .clip_effects import validate_effects
 
 
 class EffectsDialog(simpledialog.Dialog):
+    def __init__(self,parent,title,*,context=None,lock=None,before_preview=None):
+        self.context,self.lock,self.before_preview = context,lock,before_preview
+        self.events = queue.Queue()
+        self.preview_cancel = self.timer = None
+        super().__init__(parent,title)
+
     def body(self,master):
         ttk.Label(master,text='Efektler yalnızca yeni FLAC dosyasına uygulanır.').grid(row=0,columnspan=2,sticky='w')
         self.values = {}
@@ -21,6 +31,20 @@ class EffectsDialog(simpledialog.Dialog):
         ttk.Checkbutton(master,text='Tepe normalizasyonu (−1 dB, en fazla +12 dB)',variable=self.peak).grid(row=4,columnspan=2,sticky='w')
         ttk.Checkbutton(master,text='Konuşma gürültüsü azaltma',variable=self.cleanup).grid(row=5,columnspan=2,sticky='w')
         ttk.Label(master,text='Normalizasyon seçilirse manuel kazanç kullanılmaz.').grid(row=6,columnspan=2,sticky='w')
+        if self.context is not None:
+            start,end = preview_interval(self.context[1],self.context[2])
+            ttk.Label(master,text=f'Örnek: {stamp(start)} – {stamp(end)} · en fazla 10 sn').grid(row=7,columnspan=2,sticky='w',pady=(7,0))
+            ttk.Label(master,text='Örnek normalizasyonu ve fade, tam klipten farklı olabilir.',wraplength=420).grid(row=8,columnspan=2,sticky='w')
+            controls = ttk.Frame(master)
+            controls.grid(row=9,columnspan=2,sticky='w',pady=4)
+            self.before_button = ttk.Button(controls,text='Efektsiz dinle',command=lambda:self.preview(False))
+            self.after_button = ttk.Button(controls,text='Efektli dinle',command=lambda:self.preview(True))
+            self.stop_button = ttk.Button(controls,text='Durdur',command=self.stop_preview,state='disabled')
+            for button in (self.before_button,self.after_button,self.stop_button):
+                button.pack(side='left',padx=2)
+            self.preview_status = ttk.Label(master,text='Önizleme hazır',wraplength=420)
+            self.preview_status.grid(row=10,columnspan=2,sticky='w')
+            self.bind('<Destroy>',self.destroy_preview,add='+')
         return self.values['gain']
 
     def validate(self):
@@ -31,6 +55,60 @@ class EffectsDialog(simpledialog.Dialog):
         except ValueError as error:
             messagebox.showwarning('Ses efektleri',str(error),parent=self)
             return False
+
+    def preview(self,processed):
+        if self.preview_cancel is not None or (processed and not self.validate()):
+            return
+        if not self.lock.acquire(blocking=False):
+            self.preview_status.configure(text='Önceki önizleme temizleniyor.')
+            return
+        try:
+            if self.before_preview:
+                self.before_preview()
+            self.preview_cancel = threading.Event()
+            self.before_button.configure(state='disabled')
+            self.after_button.configure(state='disabled')
+            self.stop_button.configure(state='normal')
+            self.preview_status.configure(text='Örnek hazırlanıyor…')
+            threading.Thread(target=preview_worker,
+                             args=(self.context,self.options if processed else None,
+                                   self.preview_cancel,self.events,self.lock),daemon=True).start()
+        except BaseException:
+            self.lock.release()
+            self.preview_cancel = None
+            raise
+        self.timer = self.after(80,self.poll_preview)
+
+    def poll_preview(self):
+        self.timer = None
+        while True:
+            try:
+                kind,value = self.events.get_nowait()
+            except queue.Empty:
+                break
+            if kind == 'done':
+                if not self.preview_status.cget('text').startswith('Önizleme hatası'):
+                    self.preview_status.configure(text='Önizleme tamamlandı')
+                self.preview_cancel = None
+                self.before_button.configure(state='normal')
+                self.after_button.configure(state='normal')
+                self.stop_button.configure(state='disabled')
+                return
+            self.preview_status.configure(text=('Önizleme hatası: ' if kind=='error' else '')+value)
+        self.timer = self.after(80,self.poll_preview)
+
+    def stop_preview(self):
+        if self.preview_cancel is not None:
+            self.preview_cancel.set()
+            self.preview_status.configure(text='Önizleme durduruluyor…')
+
+    def destroy_preview(self,event):
+        if event.widget is self:
+            if self.preview_cancel is not None:
+                self.preview_cancel.set()
+            if self.timer is not None:
+                self.after_cancel(self.timer)
+                self.timer = None
 
     def apply(self):
         self.result = self.options

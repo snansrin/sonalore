@@ -193,6 +193,7 @@ class PlaybackVisual:
         self.loop_range = None
         self.loop_count = 0
         self.spectrogram_lock = threading.Lock()
+        self.effect_preview_lock = threading.Lock()
         self.marks = []
         self.marks_path = None
         self.active = False
@@ -617,6 +618,12 @@ class PlaybackVisual:
         except (OSError,ValueError) as error:
             messagebox.showwarning('Ses projesi',str(error),parent=parent)
 
+    def effects_options(self,parent,source,start,end,ordinal,signature):
+        context = (source,start,end,ordinal,signature,float(self.app.play_volume.get()))
+        return EffectsDialog(parent,'Çıktı ses efektleri',context=context,
+                             lock=self.effect_preview_lock,
+                             before_preview=lambda:self.toggle_pause() if self.active else None).result
+
     def export_parts(self):
         if not self.parts or self.app.job or self.app.recording_session is not None or not self.source_valid():
             return
@@ -627,7 +634,7 @@ class PlaybackVisual:
         if not messagebox.askokcancel('Bölümleri birleştir',
                 'Bölümler aşağıdaki sırayla tek FLAC dosyasına aktarılır:\n'+preview,parent=parent):
             return
-        effects = EffectsDialog(parent,'Çıktı ses efektleri').result
+        effects = self.effects_options(parent,source,*parts[0],ordinal,signature)
         if effects is None:
             return
         destination = filedialog.asksaveasfilename(parent=parent,title='Birleşik ses klibini kaydet',
@@ -647,7 +654,7 @@ class PlaybackVisual:
             return
         source, signature, ordinal = self.path, list(self.signature), self.audio_index
         start, end = self.selection
-        effects = EffectsDialog(parent,'Çıktı ses efektleri').result
+        effects = self.effects_options(parent,source,start,end,ordinal,signature)
         if effects is None:
             return
         destination = filedialog.asksaveasfilename(parent=parent, title='Seçili sesi FLAC olarak aktar',
