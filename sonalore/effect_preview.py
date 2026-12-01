@@ -9,6 +9,7 @@ from .media_clock import interval_pcm
 from .review import verify_playback_source, playback_command
 from .waveform_clip import export_waveform_clip
 from .dynamics_visual import pcm_metrics
+from .effect_comparison import compare_pcm
 
 
 def preview_interval(start,end):
@@ -47,11 +48,17 @@ def preview_worker(context,effects,cancel,events,lock):
             if cancel.is_set():
                 return
             before=pcm_metrics(pcm)
-            after=before if effects is None else pcm_metrics(interval_pcm(target,0,len(pcm)/32000,audio_index=0,timeout=30))
+            processed_pcm=pcm if effects is None else interval_pcm(target,0,len(pcm)/32000,audio_index=0,timeout=30)
+            after=before if effects is None else pcm_metrics(processed_pcm)
             if after['samples']!=before['samples']:
                 raise ValueError('Önizleme ölçüm süreleri eşleşmiyor.')
             if cancel.is_set():
                 return
+            if effects is not None:
+                comparison=compare_pcm(pcm,processed_pcm,start)
+                if cancel.is_set():
+                    return
+                events.put(('comparison',comparison))
             events.put(('metrics',(effects is not None,before,after)))
             events.put(('status','Efektli örnek çalıyor' if effects is not None else 'Efektsiz örnek çalıyor'))
             with subprocess.Popen(playback_command(target,volume=volume),stdout=subprocess.DEVNULL,

@@ -9,6 +9,7 @@ from .clip_effects import validate_effects, EQ_FREQUENCIES, EQ_PROFILES, DYNAMIC
 from .eq_response import draw_eq
 from .dynamics_visual import draw_dynamics,profile_description
 from .effect_presets import read_presets,add_preset,remove_preset,chain_labels
+from .effect_comparison import open_comparison
 
 
 class EffectsDialog(simpledialog.Dialog):
@@ -18,6 +19,7 @@ class EffectsDialog(simpledialog.Dialog):
         self.preset_home=home
         self.events = queue.Queue()
         self.preview_cancel = self.timer = None
+        self.comparison=None
         super().__init__(parent,title)
 
     def body(self,master):
@@ -94,6 +96,8 @@ class EffectsDialog(simpledialog.Dialog):
             self.preview_status.grid(row=12,columnspan=2,sticky='w')
             self.preview_metrics=ttk.Label(master,text='Ölçüm: henüz önizleme yapılmadı.',wraplength=420)
             self.preview_metrics.grid(row=13,columnspan=2,sticky='w')
+            self.compare_button=ttk.Button(controls,text='A/B grafik',state='disabled',command=self.show_comparison)
+            self.compare_button.pack(side='left',padx=2)
             self.bind('<Destroy>',self.destroy_preview,add='+')
         if self.preset_home is not None:
             self.preset_controls(master)
@@ -225,6 +229,16 @@ class EffectsDialog(simpledialog.Dialog):
             messagebox.showwarning('Ses efektleri',str(error),parent=self)
             return False
 
+    def show_comparison(self):
+        if self.comparison is None or self.preview_cancel is not None:
+            return
+        try:
+            window=open_comparison(self,self.comparison)
+            self.wait_window(window)
+        finally:
+            if self.winfo_exists():
+                self.grab_set()
+
     def preview(self,processed):
         if self.preview_cancel is not None or (processed and not self.validate()):
             return
@@ -240,6 +254,9 @@ class EffectsDialog(simpledialog.Dialog):
             self.stop_button.configure(state='normal')
             self.preview_status.configure(text='Örnek hazırlanıyor…')
             self.preview_metrics.configure(text='Yeni örnek ölçülüyor…')
+            self.compare_button.configure(state='disabled')
+            if processed:
+                self.comparison=None
             threading.Thread(target=preview_worker,
                              args=(self.context,self.options if processed else None,
                                    self.preview_cancel,self.events,self.lock),daemon=True).start()
@@ -263,8 +280,11 @@ class EffectsDialog(simpledialog.Dialog):
                 self.before_button.configure(state='normal')
                 self.after_button.configure(state='normal')
                 self.stop_button.configure(state='disabled')
+                self.compare_button.configure(state='normal' if self.comparison is not None else 'disabled')
                 return
-            if kind=='metrics':
+            if kind=='comparison':
+                self.comparison=value
+            elif kind=='metrics':
                 processed,before,after=value
                 text=f"Kaynak · RMS {before['rms_dbfs']:.1f} · Tepe {before['peak_dbfs']:.1f} dBFS"
                 if processed:
