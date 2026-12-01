@@ -10,6 +10,7 @@ from .help_guide import LANGUAGES
 from .live_preview import METER_HZ, METER_SECONDS
 from .signal_meter import BAND_LABELS, dbfs, signal_status
 from .live_meter import draw_meter, draw_waterfall
+from .live_waveform import timeline_ticks,plot_bars
 from .mic_test import mic_test_worker, calibration_hint
 from .capture_marks import add_capture_mark, publish_capture_marks, visible_capture_marks
 from .recorder import Recording, microphones, capture_pending, mark_capture_queued
@@ -70,7 +71,12 @@ class RecorderPanel:
         self.close_button.pack(side='right')
         self.clock = tk.Label(header, textvariable=self.elapsed, font=self.clockfont)
         self.clock.pack(side='right', padx=(4, 12))
-        self.canvas = tk.Canvas(self.surface, height=104, highlightthickness=0)
+        legend=tk.Frame(self.surface); legend.pack(fill='x',pady=(4,0))
+        self.wave_legend=tk.Label(legend,text='CANLI DALGA · son 6 sn · tepe / RMS',font=(app.family,9,'bold'),anchor='w')
+        self.wave_legend.pack(side='left',fill='x',expand=True)
+        self.linear_wave=tk.BooleanVar(master=w,value=False)
+        ttk.Checkbutton(legend,text='Doğrusal ölçek',variable=self.linear_wave,command=self.draw).pack(side='right')
+        self.canvas = tk.Canvas(self.surface, height=124, highlightthickness=0)
         self.canvas.pack(fill='x', pady=(4, 3))
         self.canvas.bind('<Configure>', self.draw)
         info = tk.Frame(self.surface)
@@ -81,6 +87,8 @@ class RecorderPanel:
         self.level_label.pack(side='right')
         self.signal_canvas = tk.Canvas(self.surface, height=48, highlightthickness=0)
         self.signal_canvas.bind('<Configure>', self.draw_signal)
+        self.spectrum_enabled=tk.BooleanVar(master=w,value=False)
+        self.spectrum_button=ttk.Checkbutton(self.surface,text='Frekans spektrumu',variable=self.spectrum_enabled,command=self.toggle_spectrum)
         self.meter_canvas=tk.Canvas(self.surface,height=44,highlightthickness=0)
         self.meter_canvas.bind('<Configure>',self.draw_live_meter)
         self.waterfall_enabled=tk.BooleanVar(master=w,value=False)
@@ -149,6 +157,8 @@ class RecorderPanel:
         self.status_label.configure(bg=surface, fg=recording_color if active else muted)
         self.level_label.configure(bg=surface, fg=muted)
         self.active_mic.configure(bg=surface, fg=ink)
+        self.wave_legend.configure(bg=surface,fg=muted)
+        self.wave_legend.master.configure(bg=surface)
         if self.signal_canvas.winfo_ismapped():
             self.draw_signal()
         if self.meter_canvas.winfo_ismapped():
@@ -161,26 +171,25 @@ class RecorderPanel:
         width, height = canvas.winfo_width(), canvas.winfo_height()
         plot_height = max(1, height-17)
         mid = plot_height/2
-        canvas.create_line(0, mid, width, mid, fill=border)
-        if not self.levels:
-            canvas.create_text(width/2, mid, text='Ses dalgası kayıt başladığında görünür',
-                               fill=muted, font=(self.app.family, 9))
-            return
         accent, quiet, clipped = ('#91b5fa', '#557ab0', '#ffb681') if dark else (ACCENT, '#a8c0e6', '#a7512c')
-        stroke = max(1, int(width/(METER_HZ*METER_SECONDS)*.64))
-        for (x, peak, rms), (level, _) in zip(wave_geometry(width, plot_height, self.levels), self.levels):
-            peak = math.sqrt(max(0, peak)) * math.sqrt(max(0, plot_height/2-4))
-            rms = math.sqrt(max(0, rms)) * math.sqrt(max(0, plot_height/2-4))
-            canvas.create_line(x, mid-max(.5, peak), x, mid+max(.5, peak),
-                               fill=clipped if level >= .98 else quiet, width=stroke, capstyle=tk.ROUND, tags='audio')
-            if rms >= 1:
-                canvas.create_line(x, mid-rms, x, mid+rms, fill=accent, width=stroke, capstyle=tk.ROUND, tags='audio')
-        first = max(0, math.ceil(self.seconds-METER_SECONDS))
-        for second in range(first, 1+int(self.seconds), 2):
-            x = width * (1-(self.seconds-second)/METER_SECONDS)
-            if 30 < x < width-30:
-                canvas.create_line(x, plot_height, x, plot_height+3, fill=border)
-                canvas.create_text(x, height-6, text=stamp(second)[:8], fill=muted, font=(self.app.family, 8))
+        grid='#35475b' if dark else '#d6e0ed'
+        for y in (plot_height*.25,plot_height*.5,plot_height*.75):
+            canvas.create_line(0,y,width,y,fill=border if y==mid else grid,dash=() if y==mid else (2,4))
+        for x,second in timeline_ticks(self.seconds,width):
+            if 0<=x<=width:
+                canvas.create_line(x,0,x,plot_height+3,fill=grid)
+                if second%2==0 and 28<x<width-28:
+                    canvas.create_text(x,height-6,text=stamp(second)[:8],fill=muted,font=(self.app.family,8))
+        if not self.levels:
+            canvas.create_text(width/2,mid,text='Mikrofon PCM verisi bekleniyor',
+                               fill=muted,font=(self.app.family,9))
+            return
+        stroke=max(1,int(width/(METER_HZ*METER_SECONDS)*.64))
+        for x,peak,rms,near_limit in plot_bars(width,plot_height,self.levels,self.linear_wave.get()):
+            canvas.create_line(x,mid-max(.5,peak),x,mid+max(.5,peak),
+                               fill=clipped if near_limit else quiet,width=stroke,capstyle=tk.ROUND,tags='audio')
+            if rms>=1:
+                canvas.create_line(x,mid-rms,x,mid+rms,fill=accent,width=stroke,capstyle=tk.ROUND,tags='audio')
         for x,row in visible_capture_marks(self.capture_marks,self.seconds,width,METER_SECONDS):
             canvas.create_line(x,0,x,plot_height,fill='#e5ad57',width=2)
             canvas.create_polygon(x-4,0,x+4,0,x,7,fill='#e5ad57')
@@ -191,6 +200,13 @@ class RecorderPanel:
 
     def draw_waterfall(self,event=None):
         draw_waterfall(self.waterfall_canvas,self.spectrum_history,getattr(self.app,'dark',False))
+
+    def toggle_spectrum(self):
+        if self.spectrum_enabled.get() and self.session is not None:
+            self.signal_canvas.pack(fill='x',pady=(0,4),before=self.choice.master)
+            self.draw_signal()
+        else:
+            self.signal_canvas.pack_forget()
 
     def toggle_waterfall(self):
         if self.waterfall_enabled.get() and self.session is not None:
@@ -342,10 +358,10 @@ class RecorderPanel:
         self.spectrum = ()
         self.spectrum_history=[]
         self.meter_canvas.pack(fill='x',pady=(0,3),before=self.choice.master)
+        self.spectrum_button.pack(anchor='w',before=self.choice.master)
         self.waterfall_button.pack(anchor='w',before=self.choice.master)
+        self.toggle_spectrum()
         self.toggle_waterfall()
-        self.signal_canvas.pack(fill='x', pady=(0,4), before=self.choice.master)
-        self.draw_signal()
         self.seconds = 0
         self.elapsed.set('00:00:00')
         self.level.set('')
@@ -411,7 +427,8 @@ class RecorderPanel:
                 spectrum=recording.preview.spectrum_snapshot()
                 if spectrum != self.spectrum:
                     self.spectrum=spectrum
-                    self.draw_signal()
+                    if self.signal_canvas.winfo_ismapped():
+                        self.draw_signal()
             if self.waterfall_enabled.get() and hasattr(recording.preview,'spectrum_history_snapshot'):
                 history=recording.preview.spectrum_history_snapshot()
                 if history!=self.spectrum_history:
@@ -452,6 +469,7 @@ class RecorderPanel:
             recording.process.stdin.close()
         self.session = self.app.recording_session = None
         self.signal_canvas.pack_forget()
+        self.spectrum_button.pack_forget()
         self.meter_canvas.pack_forget()
         self.waterfall_button.pack_forget()
         self.waterfall_canvas.pack_forget()
