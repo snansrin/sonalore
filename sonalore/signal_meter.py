@@ -15,8 +15,8 @@ def dbfs(amplitude):
     return max(-90., min(0., 20*math.log10(max(1e-9, float(amplitude)))))
 
 
-def pcm_spectrum(data):
-    """One Hann-windowed 512-point FFT; peak magnitude per frequency band."""
+def pcm_magnitudes(data):
+    """One Hann-windowed 512-point FFT; single-sided normalized magnitudes."""
     size = FFT_SIZE
     if len(data) < size*2:
         return ()
@@ -41,7 +41,16 @@ def pcm_spectrum(data):
                 values[k],values[k+length//2] = a+b,a-b
                 factor *= step
         length *= 2
-    magnitudes = [2*abs(v)/WINDOW_SUM for v in values[:size//2+1]]
+    return [abs(v)/WINDOW_SUM*(1 if i in (0,size//2) else 2)
+            for i,v in enumerate(values[:size//2+1])]
+
+
+def pcm_spectrum(data):
+    """Peak magnitude per frequency band."""
+    magnitudes = pcm_magnitudes(data)
+    if not magnitudes:
+        return ()
+    size = FFT_SIZE
     return tuple(dbfs(max((v for i,v in enumerate(magnitudes) if low <= i*RATE/size < high),
                           default=0.)) for low,high in BANDS)
 

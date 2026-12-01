@@ -12,6 +12,8 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 from .waveform_marks import marker_file, read_markers, set_marker
 from .marker_dialog import MarkerDialog
+from .spectrogram_window import open_spectrogram
+from .spectrogram import MAX_SECONDS
 
 from .report import stamp
 from .review import verify_playback_source
@@ -150,6 +152,7 @@ class PlaybackVisual:
         self.drag = None
         self.loop_range = None
         self.loop_count = 0
+        self.spectrogram_lock = threading.Lock()
         self.marks = []
         self.marks_path = None
         self.active = False
@@ -191,6 +194,8 @@ class PlaybackVisual:
         view.mark_button.pack(side='left', padx=(4,0))
         view.marks_button = ttk.Button(clip_controls, text='İşaretler', command=self.open_marks)
         view.marks_button.pack(side='left', padx=(4,0))
+        view.spectrum_button = ttk.Button(clip_controls, text='Spektrogram', command=self.show_spectrogram)
+        view.spectrum_button.pack(side='left', padx=(4,0))
         view.bind('<Button-1>', self.seek_event)
         view.bind('<Shift-Button-1>', self.select_start)
         view.bind('<Shift-B1-Motion>', self.select_motion)
@@ -215,7 +220,7 @@ class PlaybackVisual:
         for name in ('caption', 'pause_button', 'back_button', 'forward_button',
                      'zoom_button', 'overview_button', 'clip_button', 'export_button',
                      'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position',
-                     '_wave_cache', '_overlay_cache'):
+                     '_wave_cache', '_overlay_cache', 'spectrum_button'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -485,6 +490,25 @@ class PlaybackVisual:
         else:
             self.app.play(self.path, ms/1000, audio_index=self.audio_index)
 
+    def show_spectrogram(self):
+        if not self.data or not self.source_valid():
+            return
+        if self.spectrogram_lock.locked():
+            self.app.playback_state.set('Spektrogram analizi sürüyor')
+            return
+        lower,upper = self.data['start'],self.data['end']
+        if self.selection:
+            start,end = max(lower,self.selection[0]),min(upper,self.selection[1])
+        else:
+            start = max(lower,min(self.position,upper)-5)
+            end = upper
+        end = min(end,start+MAX_SECONDS)
+        if end <= start:
+            return
+        parent = self.app.root.grab_current() or self.app.root
+        open_spectrogram(parent,self.path,start,end,self.audio_index,list(self.signature),
+                         self.spectrogram_lock)
+
     def seek_event(self, event):
         if self.data and (self.active or self.paused):
             event.widget.focus_set()
@@ -580,6 +604,7 @@ class PlaybackVisual:
         can_loop = bool(data and self.selection and self.selection[1]-self.selection[0] >= .5)
         view.loop_button.configure(text='Döngüyü kapat' if self.loop_range else 'A-B döngü',
                                    state='normal' if self.loop_range or can_loop else 'disabled')
+        view.spectrum_button.configure(state='normal' if data else 'disabled')
         view.mark_button.configure(state='normal' if data and self.marks_path else 'disabled')
         view.marks_button.configure(text=f'İşaretler ({len(self.marks)})', state='normal' if self.marks else 'disabled')
         view.clip_button.configure(state='normal' if data and self.selection else 'disabled')
