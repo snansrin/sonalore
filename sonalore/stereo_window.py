@@ -6,9 +6,10 @@ import tkinter as tk
 from tkinter import ttk,messagebox
 from .stereo_audio import stereo_pcm, channel_levels, validate_gains, validate_mix, RATE
 from .report import stamp
+from .stereo_preview import stereo_preview_worker
 
 
-def open_stereo(parent,path,start,end,ordinal,signature,lock,export):
+def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lock=None,before_preview=None):
     if not lock.acquire(blocking=False):
         return
     events=queue.Queue(maxsize=1)
@@ -59,7 +60,7 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export):
                   'Grafik işlenmemiş kaynak kanallarını gösterir.',wraplength=580).pack(anchor='w',pady=4)
         controls=ttk.Frame(frame)
         controls.pack(fill='x')
-        state={'data':None,'timer':None}
+        state={'data':None,'timer':None,'preview_timer':None,'cancel':None,'after_levels':None}
 
         def draw(event=None):
             if state['data'] is None:
@@ -82,13 +83,96 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export):
             canvas.create_text(left,height-10,text=stamp(start),fill='#cbd5e1',anchor='w')
             canvas.create_text(right,height-10,text=stamp(actual_end),fill='#cbd5e1',anchor='e')
 
+        def settings():
+            left,right=validate_gains(*(float(e.get().replace(',','.')) for e in gains))
+            mix=validate_mix(dict(balance=balance.get(),solo=solo.get(),
+                                  mute_left=mutes[0].get(),mute_right=mutes[1].get()))
+            return left,right,mix
+
+        preview_events=queue.Queue()
+        compare=ttk.Label(frame,text='A/B: ilk 10 saniye dinlenir; ölçüm tüm pencereye aittir.',
+                          wraplength=580)
+        compare.pack(anchor='w',pady=3)
+        preview_bar=ttk.Frame(frame)
+        preview_bar.pack(fill='x')
+        before=ttk.Button(preview_bar,text='A · Kaynak',state='disabled')
+        after=ttk.Button(preview_bar,text='B · Mikser',state='disabled')
+        stop=ttk.Button(preview_bar,text='Durdur',state='disabled')
+        for control in (before,after,stop):
+            control.pack(side='left',padx=(0,4))
+        preview_status=ttk.Label(frame,text='',wraplength=580)
+        preview_status.pack(anchor='w')
+
+        def poll_preview():
+            state['preview_timer']=None
+            while True:
+                try:
+                    kind,value=preview_events.get_nowait()
+                except queue.Empty:
+                    break
+                if kind=='levels':
+                    original=state['data'][0]
+                    compare.configure(text='RMS (kaynak → önizleme) · '
+                        f'L {original[0]["rms_dbfs"]:.1f} → {value[0]["rms_dbfs"]:.1f} · '
+                        f'R {original[1]["rms_dbfs"]:.1f} → {value[1]["rms_dbfs"]:.1f} dBFS')
+                elif kind=='done':
+                    state['cancel']=None
+                    before.configure(state='normal')
+                    after.configure(state='normal')
+                    stop.configure(state='disabled')
+                    button.configure(state='normal')
+                    if not preview_status.cget('text').startswith('Önizleme hatası:'):
+                        preview_status.configure(text='Önizleme sona erdi.')
+                    return
+                else:
+                    preview_status.configure(text=('Önizleme hatası: ' if kind=='error' else '')+value)
+            state['preview_timer']=window.after(80,poll_preview)
+
+        def preview(processed):
+            if state['data'] is None or state['cancel'] is not None or preview_lock is None:
+                return
+            try:
+                options=settings() if processed else None
+            except ValueError as error:
+                messagebox.showwarning('Stereo kanallar',str(error),parent=window)
+                return
+            if not preview_lock.acquire(blocking=False):
+                preview_status.configure(text='Başka bir ses önizlemesi sürüyor.')
+                return
+            try:
+                volume=before_preview() if before_preview else 80
+                if volume is None:
+                    preview_lock.release()
+                    return
+                state['cancel']=threading.Event()
+                context=(path,start,min(end,state['data'][1]),ordinal,signature,volume)
+                threading.Thread(target=stereo_preview_worker,
+                    args=(context,options,state['cancel'],preview_events,preview_lock),daemon=True).start()
+            except BaseException:
+                state['cancel']=None
+                preview_lock.release()
+                raise
+            before.configure(state='disabled')
+            after.configure(state='disabled')
+            stop.configure(state='normal')
+            button.configure(state='disabled')
+            preview_status.configure(text='Stereo örneği hazırlanıyor…')
+            state['preview_timer']=window.after(80,poll_preview)
+
+        def stop_preview():
+            if state['cancel'] is not None:
+                state['cancel'].set()
+                preview_status.configure(text='Önizleme durduruluyor…')
+
+        before.configure(command=lambda:preview(False))
+        after.configure(command=lambda:preview(True))
+        stop.configure(command=stop_preview)
+
         def save():
             if state['data'] is None:
                 return
             try:
-                left,right=validate_gains(*(float(e.get().replace(',','.')) for e in gains))
-                mix=validate_mix(dict(balance=balance.get(),solo=solo.get(),
-                                      mute_left=mutes[0].get(),mute_right=mutes[1].get()))
+                left,right,mix=settings()
                 if all((mix['mute_left'] or mix['solo']=='right' or mix['balance']==100,
                         mix['mute_right'] or mix['solo']=='left' or mix['balance']==-100)):
                     if not messagebox.askyesno('Stereo kanallar','Her iki kanal sessiz olacak. Aktarılsın mı?',parent=window):
@@ -116,12 +200,19 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export):
             status.configure(text=f'İz {ordinal+1} · {stamp(start)} – {stamp(actual_end)} · '
                              f'RMS L {rows[0]["rms_dbfs"]:.1f} / R {rows[1]["rms_dbfs"]:.1f} dBFS')
             button.configure(state='normal')
+            if preview_lock is not None:
+                before.configure(state='normal')
+                after.configure(state='normal')
             draw()
 
         def close(event):
-            if event.widget is window and state['timer'] is not None:
-                window.after_cancel(state['timer'])
-                state['timer']=None
+            if event.widget is window:
+                if state['cancel'] is not None:
+                    state['cancel'].set()
+                for key in ('timer','preview_timer'):
+                    if state[key] is not None:
+                        window.after_cancel(state[key])
+                        state[key]=None
 
         canvas.bind('<Configure>',draw)
         window.bind('<Destroy>',close,add='+')

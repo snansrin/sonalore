@@ -864,7 +864,15 @@ class PlaybackVisual:
             return
         parent=self.app.root.grab_current() or self.app.root
         open_stereo(parent,self.path,start,end,self.audio_index,list(self.signature),
-                    self.stereo_lock,self.export_stereo_window)
+                    self.stereo_lock,self.export_stereo_window,
+                    preview_lock=self.effect_preview_lock,before_preview=self.before_stereo_preview)
+
+    def before_stereo_preview(self):
+        if self.app.job or self.app.recording_session is not None:
+            return None
+        if self.active:
+            self.toggle_pause()
+        return float(self.app.play_volume.get())
 
     def export_stereo_window(self,parent,source,start,end,ordinal,signature,left,right,mix=None):
         if self.app.job or self.app.recording_session is not None:
