@@ -50,3 +50,24 @@ class HardwareTests(unittest.TestCase):
                 info=inspect_local()
                 self.assertFalse(info['cuda'])
                 self.assertEqual(choose(**info)['device'],'cpu')
+
+
+    def test_available_memory_constrains_only_automatic_cpu_selection(self):
+        cached=['medium','small','base','tiny']
+        self.assertEqual(choose(cached,quality='precision',ram_available=2300)['model'],'base')
+        self.assertEqual(choose(cached,quality='precision',ram_available=6000)['model'],'medium')
+        self.assertEqual(choose(cached,quality='precision',ram_available=None)['model'],'medium')
+        self.assertEqual(choose(['small'],True,4000,ram_available=1000)['device'],'cuda')
+        self.assertEqual(choose([],ram_available=2000)['model'],'tiny')
+        with self.assertRaises(ValueError):
+            choose(['large-v3'],offline=True,ram_available=2500)
+        with self.assertRaises(ValueError):
+            choose([],ram_available=1000)
+
+    def test_probe_preserves_optional_available_memory(self):
+        response=SimpleNamespace(stdout=json.dumps(dict(cached=['small'],cuda=False,vram=0,ram_available=4096)))
+        with patch('sonalore.hardware.subprocess.run',return_value=response):
+            self.assertEqual(probe()['ram_available'],4096)
+        response.stdout=json.dumps(dict(cached=['small'],cuda=False,vram=0,ram_available=-1))
+        with patch('sonalore.hardware.subprocess.run',return_value=response):
+            self.assertNotIn('ram_available',probe())

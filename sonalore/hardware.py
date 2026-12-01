@@ -10,7 +10,30 @@ MODELS = ('tiny','base','small','medium','large-v3-turbo','large-v3')
 VRAM_MB = {'tiny':1600,'base':2000,'small':3000,'medium':5000,'large-v3-turbo':7000,'large-v3':10000}
 
 
-def choose(cached, cuda=False, vram=0, quality='standard', offline=False):
+CPU_RAM_MB = {'tiny':700,'base':1000,'small':2000,'medium':4000,'large-v3-turbo':5500,'large-v3':7500}
+RAM_RESERVE_MB = 1024
+
+
+def available_ram_mb():
+    """Available system RAM, not total installed memory. None means unknown."""
+    try:
+        if os.name=='nt':
+            import ctypes
+            class Memory(ctypes.Structure):
+                _fields_=[('length',ctypes.c_uint32),('load',ctypes.c_uint32)]+[(name,ctypes.c_uint64) for name in ('total','available','page_total','page_available','virtual_total','virtual_available','extended')]
+            status=Memory(); status.length=ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return status.available//(1024**2)
+        elif sys.platform.startswith('linux'):
+            for line in Path('/proc/meminfo').read_text().splitlines():
+                if line.startswith('MemAvailable:'):
+                    return int(line.split()[1])//1024
+    except (OSError,AttributeError,ValueError,IndexError):
+        pass
+    return None
+
+
+def choose(cached, cuda=False, vram=0, quality='standard', offline=False, ram_available=None):
     cached = set(cached) & set(MODELS)
     order = ('large-v3','large-v3-turbo','medium','small','base','tiny') if quality=='precision' else (
         ('small','base','tiny','large-v3-turbo','medium','large-v3') if quality=='fast' else
@@ -22,12 +45,18 @@ def choose(cached, cuda=False, vram=0, quality='standard', offline=False):
     cpu_order = ('base','tiny','small','medium','large-v3-turbo','large-v3') if quality=='fast' else (
         ('medium','small','base','tiny','large-v3','large-v3-turbo') if quality=='precision' else
         ('small','base','tiny','medium','large-v3-turbo','large-v3'))
+    budget=None if ram_available is None else max(0,ram_available-RAM_RESERVE_MB)
     for model in cpu_order:
-        if model in cached:
+        if model in cached and (budget is None or CPU_RAM_MB[model]<=budget):
             return dict(model=model,device='cpu',compute='int8',cached=True)
+    if offline and cached and budget is not None:
+        raise ValueError('Boş RAM, yerel CPU modelleri için ayrılan tahmini güvenlik sınırının altında. Diğer uygulamaları kapatıp yeniden deneyin.')
     if offline:
         raise ValueError('Otomatik seçim için indirilmiş bir Whisper modeli bulunamadı. İlk model indirmesine izin verin veya yerel modeli seçin.')
-    return dict(model='small',device='cpu',compute='int8',cached=False)
+    for model in ('small','base','tiny'):
+        if budget is None or CPU_RAM_MB[model]<=budget:
+            return dict(model=model,device='cpu',compute='int8',cached=False)
+    raise ValueError('Boş RAM otomatik CPU model seçimi için yetersiz. Diğer uygulamaları kapatıp yeniden deneyin.')
 
 
 def inspect_local():
@@ -57,7 +86,7 @@ def inspect_local():
                 cuda=True
         except Exception:
             cuda=False
-    return dict(cached=cached,cuda=cuda,vram=vram)
+    return dict(cached=cached,cuda=cuda,vram=vram,ram_available=available_ram_mb())
 
 
 def probe():
@@ -69,8 +98,12 @@ def probe():
         data=json.loads(result.stdout.strip().splitlines()[-1])
         if not isinstance(data,dict) or not isinstance(data.get('cached'),list):
             raise ValueError('invalid hardware result')
-        return dict(cached=[m for m in data['cached'] if isinstance(m,str) and m in MODELS],
+        result=dict(cached=[m for m in data['cached'] if isinstance(m,str) and m in MODELS],
                     cuda=data.get('cuda') is True,vram=max(0,int(data.get('vram',0))))
+        ram=data.get('ram_available')
+        if type(ram) is int and ram>=0:
+            result['ram_available']=ram
+        return result
     except (OSError,ValueError,TypeError,IndexError,subprocess.SubprocessError):
         return dict(cached=[],cuda=False,vram=0)
 
