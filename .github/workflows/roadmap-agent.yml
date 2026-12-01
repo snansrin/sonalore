@@ -1,0 +1,154 @@
+name: Roadmap agent (opt-in)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+# Set repository variable CODEX_ROADMAP_ENABLED=true only after reviewing
+# this workflow and configuring a dedicated, budget-limited OPENAI_API_KEY.
+# The agent never receives a repository write token.
+permissions: {}
+concurrency:
+  group: roadmap-agent-main
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    if: github.ref == 'refs/heads/main' && vars.CODEX_ROADMAP_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      has_patch: ${{ steps.patch.outputs.has_patch }}
+    steps:
+      - name: Avoid overlapping development
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          count="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --state open --limit 1 --json number --jq 'length')"
+          if [ "$count" = 0 ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; else echo "Existing main-target PR; skipping."; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Generate one focused roadmap change
+        if: steps.gate.outputs.ready == 'true'
+        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          safety-strategy: drop-sudo
+          permission-profile: ":workspace"
+          prompt: |
+            Read AGENTS.md and GELISTIRME.md. Inspect current main before selecting work.
+            Implement at most one small unfinished, in-scope roadmap item or repair an existing test failure.
+            Preserve behavior, use synthetic tests and update the plan accurately.
+            Respect the local-first privacy contract. Never send real recordings, transcripts or user data to external services. Prioritize unfinished recording/playback waveform and related regression tests only if the latest main still needs them.
+            Only change text Python, Markdown or JSON files under sonalore/, tests/, docs/, or GELISTIRME.md.
+            Do not change dependencies, CI, security rules, agent instructions or release settings.
+            Never commit, push, deploy, access secrets or edit git metadata.
+            Do not mark unverified tests as passing or a milestone complete. If no eligible work remains, make no changes.
+      - name: Collect candidate patch
+        id: patch
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          git add -N -- .
+          git diff --binary HEAD > "$RUNNER_TEMP/roadmap.patch"
+          if [ ! -s "$RUNNER_TEMP/roadmap.patch" ]; then echo "No changes."; exit 0; fi
+          test "$(wc -c < "$RUNNER_TEMP/roadmap.patch")" -le 250000
+          echo "has_patch=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.patch.outputs.has_patch == 'true'
+        with:
+          name: roadmap-patch
+          path: ${{ runner.temp }}/roadmap.patch
+          retention-days: 1
+          if-no-files-found: error
+
+  verify:
+    needs: generate
+    if: needs.generate.outputs.has_patch == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: roadmap-patch
+          path: ${{ runner.temp }}/candidate
+      - name: Apply and validate scope
+        run: |
+          set -euo pipefail
+          git apply --check "$RUNNER_TEMP/candidate/roadmap.patch"
+          git apply "$RUNNER_TEMP/candidate/roadmap.patch"
+          git add -A
+          python - <<'PY'
+          import pathlib, subprocess
+          raw = subprocess.check_output(["git", "diff", "--cached", "--name-only", "-z", "--no-renames"])
+          names = [p.decode("utf-8") for p in raw.split(b"\0") if p]
+          assert 0 < len(names) <= 20, "Unexpected patch size"
+          for name in names:
+              path = pathlib.PurePosixPath(name)
+              assert not any(p.startswith(".") for p in path.parts), name
+              assert name == "GELISTIRME.md" or (path.parts[0] in {"sonalore", "tests", "docs"} and path.suffix in {".py", ".md", ".json"}), name
+          raw = subprocess.check_output(["git", "diff", "--cached", "--raw", "--no-renames"]).decode()
+          for line in raw.splitlines():
+              modes = line.split()[:2]
+              assert all(m.lstrip(":") in {"000000", "100644"} for m in modes), "Unexpected file mode"
+          PY
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg xvfb python3-tk
+          python -m pip install -e . 'numpy==2.2.6'
+      - name: Full Linux unit test suite
+        run: xvfb-run -a python -m unittest discover -s tests -v
+
+  propose:
+    needs: [generate, verify]
+    if: needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: roadmap-patch
+          path: ${{ runner.temp }}/candidate
+      - name: Publish tested patch for review only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          test "$latest" = "$GITHUB_SHA" || { echo "Main advanced; skipping stale patch."; exit 0; }
+          count="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --state open --limit 1 --json number --jq 'length')"
+          test "$count" = 0 || { echo "Another PR is open; skipping."; exit 0; }
+          git apply --check "$RUNNER_TEMP/candidate/roadmap.patch"
+          git apply "$RUNNER_TEMP/candidate/roadmap.patch"
+          git add -A
+          git config user.name "Roadmap agent"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -c core.hooksPath=/dev/null commit -m "Implement one verified roadmap increment"
+          branch="automation/roadmap-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh auth setup-git
+          git -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/$branch"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "Roadmap: next tested increment" --body "Generated from trusted main. Linux unit tests passed in a separate job. Review the changes, existing CI, Windows checks where applicable, and roadmap evidence before merging. No automatic merge or release."
