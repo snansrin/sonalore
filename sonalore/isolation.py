@@ -25,6 +25,7 @@ RATE=16000
 MAX_SECONDS=12
 PACKAGE='speechbrain==1.0.3'
 TORCH='2.8.0'
+METHODS=('raw','consistent_power')
 
 
 def environment(home):
@@ -96,6 +97,51 @@ def model_output(model,pcm):
             for i in range(2)]
 
 
+def consistency_candidates(mixture,estimates):
+    """Reference-free postprocessing, shared by the benchmark and optional Studio mode."""
+    import numpy as np
+    mix=np.asarray(mixture,dtype=np.float64)
+    pair=np.array(estimates,dtype=np.float64)
+    total=pair.sum(axis=0)
+    energy=float(total@total)
+    scale=float(total@mix)/energy if energy>1e-12 else 1.
+    # Preserve raw baseline; align only the global common scale for candidates.
+    aligned=pair*scale
+    residual=mix-aligned.sum(axis=0)
+    equal=aligned+residual/2
+    weight=aligned**2+1e-12
+    weight/=weight.sum(axis=0)
+    weighted=aligned+weight*residual
+    return {'raw':pair,'consistent_equal':equal,'consistent_power':weighted}
+
+
+
+def postprocess_pair(pcm,pair,method):
+    """Apply an explicitly selected experimental method without changing duration.
+
+    One common peak gain avoids independent channel normalization. Preserve raw
+    byte output for the original method. Do not fabricate a split from silent
+    estimates when the input contains sound.
+    """
+    pair=validate_pair(pair,len(pcm))
+    if method=='raw':
+        return pair
+    if method not in METHODS:
+        raise ValueError('Geçersiz izolasyon yöntemi.')
+    import numpy as np
+    if not pcm or len(pcm)%2:
+        raise ValueError('Geçersiz PCM kaynak.')
+    mix=np.frombuffer(pcm,dtype='<i2').astype(np.float64)/32768
+    estimates=[np.frombuffer(x,dtype='<i2').astype(np.float64)/32768 for x in pair]
+    if np.max(np.abs(mix))>1e-4 and any(np.max(np.abs(x))<1e-8 for x in estimates):
+        raise ValueError('Model boş kanal üretti; ham sonuçla kaynağı karşılaştırın.')
+    candidate=consistency_candidates(mix,estimates)[method]
+    peak=float(np.max(np.abs(candidate)))
+    gain=min(1.,.99/peak) if peak else 1.
+    result=[np.clip(np.rint(x*gain*32768),-32768,32767).astype('<i2').tobytes() for x in candidate]
+    return validate_pair(result,len(pcm))
+
+
 def prepare_model(home):
     from huggingface_hub import snapshot_download
     path=model_dir(home); path.mkdir(parents=True,exist_ok=True)
@@ -131,7 +177,8 @@ def validate_pair(pair,size):
     return pair
 
 
-def separate(source,start,end,output,home,runner=None,*,audio_index=0):
+def separate(source,start,end,output,home,runner=None,*,audio_index=0,method='raw'):
+    if method not in METHODS: raise ValueError('Geçersiz izolasyon yöntemi.')
     start,end=interval(start,end)
     if output.exists(): raise ValueError('İzolasyon çıktı klasörü zaten mevcut.')
     stage('Kısa kaynak bölümü hazırlanıyor')
@@ -140,7 +187,7 @@ def separate(source,start,end,output,home,runner=None,*,audio_index=0):
     if runner is None:
         model=load_model(home)
         runner=lambda data:model_output(model,data)
-    pair=validate_pair(runner(pcm),len(pcm))
+    pair=postprocess_pair(pcm,runner(pcm),method)
     stage('Deneysel ayrı sesler kaydediliyor')
     output.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.isolation-',dir=output.parent) as tmp:
@@ -149,7 +196,7 @@ def separate(source,start,end,output,home,runner=None,*,audio_index=0):
             with wave.open(str(work/f'kanal-{i}.wav'),'wb') as wav:
                 wav.setparams((1,2,RATE,0,'NONE','not compressed')); wav.writeframes(data)
         save(work/'source.json',dict(model=MODEL,revision=REVISION,source=str(source),
-             start=start,end=start+len(pcm)/(2*RATE),requested_end=end,audio_index=audio_index,anonymous=True,experimental=True))
+             start=start,end=start+len(pcm)/(2*RATE),requested_end=end,audio_index=audio_index,anonymous=True,experimental=True,method=method))
         work.rename(output)
     return output
 
@@ -160,7 +207,7 @@ def main():
     for name in ('prepare','prepare-model'):
         p=sub.add_parser(name); p.add_argument('home',type=Path)
     p=sub.add_parser('run'); p.add_argument('home',type=Path); p.add_argument('source',type=Path)
-    p.add_argument('start',type=float); p.add_argument('end',type=float); p.add_argument('output',type=Path); p.add_argument('--audio-index',type=int,default=0)
+    p.add_argument('start',type=float); p.add_argument('end',type=float); p.add_argument('output',type=Path); p.add_argument('--audio-index',type=int,default=0); p.add_argument('--method',choices=METHODS,default='raw')
     args=parser.parse_args()
     try:
         if args.action=='prepare': prepare(args.home)
@@ -169,7 +216,7 @@ def main():
             os.environ['HF_HUB_OFFLINE']='1'
             os.environ['HF_HUB_DISABLE_TELEMETRY']='1'
             if not ready(args.home): raise ValueError('Önce deneysel izolasyon modelini hazırlayın.')
-            separate(args.source,args.start,args.end,args.output,args.home,audio_index=args.audio_index)
+            separate(args.source,args.start,args.end,args.output,args.home,audio_index=args.audio_index,method=args.method)
         return 0
     except KeyboardInterrupt: return 130
     except Exception as exc:

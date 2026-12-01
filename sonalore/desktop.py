@@ -1426,6 +1426,10 @@ class Studio:
             ttk.Label(panel,text='Otomatik örtüşme aralığı bulunamadı. İstersen elle bir zaman aralığı seç.',wraplength=430).pack(anchor='w',pady=(0,8))
         for label,var in [('Başlangıç (saniye)',start),('Bitiş (saniye)',end)]:
             ttk.Label(panel,text=label).pack(anchor='w'); ttk.Entry(panel,textvariable=var).pack(fill='x',pady=(0,7))
+        ttk.Label(panel,text='İzolasyon yöntemi').pack(anchor='w')
+        methods=('Ham model çıktısı','Güç ağırlıklı düzeltme (deneysel)')
+        method_box=ttk.Combobox(panel,values=methods,state='readonly'); method_box.pack(fill='x',pady=(0,5)); method_box.current(0)
+        ttk.Label(panel,text='Güç ağırlıklı yöntem: küçük Türkçe diyalog testinde ortalama +3,53 dB fark; her kayıtta daha iyi olmayabilir.',wraplength=430).pack(anchor='w',pady=(0,5))
         def begin():
             try: first,last=isolation_interval(start.get().replace(',','.'),end.get().replace(',','.'))
             except ValueError as exc: messagebox.showinfo('Ses izolasyonu',str(exc),parent=window); return
@@ -1434,8 +1438,10 @@ class Studio:
             except OSError as exc: messagebox.showerror('Ses izolasyonu',str(exc),parent=window); return
             import uuid
             self.isolation_result=folder/('bolum-'+uuid.uuid4().hex[:12])
+            method='consistent_power' if method_box.current()==1 else 'raw'
+            self.isolation_reference=(source.resolve(),data.get('source_signature'),ordinal,first,last)
             window.destroy()
-            self.spawn([str(isolation_python(self.home)),'-u','-m','sonalore.isolation','run',str(self.home),str(source.resolve()),str(first),str(last),str(self.isolation_result),'--audio-index',str(ordinal)],cwd=root,kind='isolation')
+            self.spawn([str(isolation_python(self.home)),'-u','-m','sonalore.isolation','run',str(self.home),str(source.resolve()),str(first),str(last),str(self.isolation_result),'--audio-index',str(ordinal),'--method',method],cwd=root,kind='isolation')
         ttk.Button(panel,text='İki ayrı ses oluştur',command=begin).pack(anchor='e',pady=(8,0))
         window.grab_set()
 
@@ -1446,6 +1452,19 @@ class Studio:
         frame=ttk.Frame(window,padding=18); frame.pack(fill='both',expand=True)
         ttk.Label(frame,text='Deneysel iki ayrı ses',font=(self.family,17,'bold')).pack(anchor='w')
         ttk.Label(frame,text='Kanalların konuşmacı kimliği doğrulanmadı; orijinal kayıt değişmedi.',wraplength=430).pack(anchor='w',pady=8)
+        try: meta=load(folder/'source.json')
+        except (OSError,ValueError): meta={}
+        ttk.Label(frame,text='Yöntem: '+('Güç ağırlıklı düzeltme' if meta.get('method')=='consistent_power' else 'Ham model çıktısı')).pack(anchor='w')
+        reference=getattr(self,'isolation_reference',None)
+        if reference:
+            def listen_original():
+                source,signature,ordinal,first,last=reference
+                try:
+                    verify_playback_source(source,signature)
+                    self.play(source,first,max(.1,last-first),audio_index=ordinal)
+                except (OSError,ValueError) as exc:
+                    messagebox.showinfo('Orijinal ses',str(exc),parent=window)
+            ttk.Button(frame,text='Orijinal bölümü dinle',command=listen_original).pack(fill='x',pady=4)
         for i in (1,2):
             ttk.Button(frame,text=f'Kanal {i} dinle',command=lambda n=i:self.play(folder/f'kanal-{n}.wav')).pack(fill='x',pady=4)
         ttk.Button(frame,text='Sesi durdur',command=self.stop_player).pack(fill='x',pady=4)

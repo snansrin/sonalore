@@ -27,7 +27,11 @@ def main(home):
     a,b=validate_pair(model_output(model,pcm),len(pcm))
     assert a!=b, 'Channels must be distinct'
     assert any(a) and any(b), 'Both channels must contain samples'
-    print('Pinned real model generated two distinct, nonzero, sample-aligned channels.')
+    from sonalore.isolation import postprocess_pair
+    improved=postprocess_pair(pcm,[a,b],'consistent_power')
+    validate_pair(improved,len(pcm))
+    assert improved[0]!=improved[1], 'Experimental channels must remain distinct'
+    print('Pinned real model generated two distinct, nonzero, sample-aligned channels; optional power correction checked.')
     print('Smoke only: no reference sources available for separation-quality measurement.')
 
 
