@@ -210,3 +210,29 @@ class NewWindowTests(unittest.TestCase):
             self.assertFalse(visual.views)
         finally:
             root.destroy()
+
+
+    def test_stereo_mixer_channel_cards_and_collapsed_spatial_controls(self):
+        from sonalore.stereo_window import open_stereo
+        from array import array
+        root=create_root()
+        try:
+            with patch('sonalore.stereo_window.stereo_pcm',return_value=array('h',[1000,-500]*800)):
+                open_stereo(root,Path('synthetic.wav'),0,.05,0,[1,2,3],threading.Lock(),lambda *args:None)
+                win=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel))
+                wait(root,lambda:button(win,'Stereo FLAC aktar').instate(['!disabled']))
+                scales=[w for w in widgets(win) if isinstance(w,ttk.Scale)]
+                self.assertEqual(len(scales),3)
+                advanced=button(win,'Gelişmiş stereo genişlik / Mid–Side')
+                spins=[w for w in widgets(win) if isinstance(w,ttk.Spinbox)]
+                self.assertEqual(len(spins),3)
+                self.assertFalse(any(w.winfo_ismapped() for w in spins))
+                advanced.invoke(); root.update()
+                self.assertTrue(all(w.winfo_ismapped() for w in spins))
+                scales[0].set(5)
+                button(win,'Mikseri sıfırla').invoke()
+                self.assertAlmostEqual(scales[0].get(),0)
+                self.assertAlmostEqual(scales[1].get(),0)
+                win.destroy()
+        finally:
+            root.destroy()
