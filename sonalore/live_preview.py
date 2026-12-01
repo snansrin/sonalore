@@ -146,6 +146,7 @@ class LivePreview:
         with self.level_lock:
             self.stats=stats
             self.meter_complete=False
+            self.spectrum_history=deque(maxlen=HISTORY_FRAMES)
         try:
             while True:
                 data=self.stream.read(METER_BYTES)

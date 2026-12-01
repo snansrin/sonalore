@@ -243,6 +243,7 @@ class RecorderPanel:
             return
         if self.app.job or self.app.recording_session is not None or self.choice.current()<0:
             return
+        device=self.devices[self.choice.current()][1]
         self.app.stop_player()
         self.test_cancel=threading.Event()
         self.test_levels=[]
@@ -254,7 +255,7 @@ class RecorderPanel:
         self.test_button.configure(text='Testi durdur')
         self.status.set('Mikrofon testi · kayıt yapılmıyor')
         threading.Thread(target=mic_test_worker,
-            args=(self.devices[self.choice.current()][1],self.test_cancel,self.test_events),
+            args=(device,self.test_cancel,self.test_events),
             daemon=True).start()
         self.test_timer=self.window.after(100,self.poll_test)
 
