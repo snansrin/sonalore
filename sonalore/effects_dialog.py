@@ -7,6 +7,7 @@ from .report import stamp
 from tkinter import ttk, simpledialog, messagebox
 from .clip_effects import validate_effects, EQ_FREQUENCIES, EQ_PROFILES, DYNAMICS_PROFILES
 from .eq_response import draw_eq
+from .dynamics_visual import draw_dynamics,profile_description
 
 
 class EffectsDialog(simpledialog.Dialog):
@@ -64,8 +65,18 @@ class EffectsDialog(simpledialog.Dialog):
         self.dynamics.pack(anchor='w')
         self.limiter = tk.BooleanVar(master=self,value=self.initial['limiter'])
         ttk.Checkbutton(dynamics,text='Limiter (−1,5 dBFS tepe sınırı)',variable=self.limiter).pack(anchor='w')
-        ttk.Label(dynamics,text='Ses düzeyi farklarını azaltır; konuşmacı kimliğine göre ayrı işlem yapmaz.',
-                  wraplength=420).pack(anchor='w')
+        self.dynamics_visible=tk.BooleanVar(master=self,value=False)
+        ttk.Checkbutton(dynamics,text='Kompresör eğrisi ve parametreler',variable=self.dynamics_visible,
+                        command=self.toggle_dynamics).pack(anchor='w')
+        self.dynamics_panel=ttk.Frame(dynamics)
+        self.dynamics_graph=tk.Canvas(self.dynamics_panel,width=360,height=125,highlightthickness=0)
+        self.dynamics_graph.pack(fill='x')
+        self.dynamics_details=ttk.Label(self.dynamics_panel,wraplength=360)
+        self.dynamics_details.pack(anchor='w')
+        ttk.Label(self.dynamics_panel,text='Teorik sert diz eğrisi; gerçek RMS kompresörün zaman tepkisi, yumuşak diz ve son kazanç dahil değil. Sarı çizgi limiter hedefidir.',wraplength=360).pack(anchor='w')
+        self.dynamics.bind('<<ComboboxSelected>>',self.refresh_dynamics)
+        self.limiter.trace_add('write',self.refresh_dynamics)
+        self.dynamics_graph.bind('<Configure>',self.refresh_dynamics)
         if self.context is not None:
             start,end = preview_interval(self.context[1],self.context[2])
             ttk.Label(master,text=f'Örnek: {stamp(start)} – {stamp(end)} · en fazla 10 sn').grid(row=9,columnspan=2,sticky='w',pady=(7,0))
@@ -79,8 +90,23 @@ class EffectsDialog(simpledialog.Dialog):
                 button.pack(side='left',padx=2)
             self.preview_status = ttk.Label(master,text='Önizleme hazır',wraplength=420)
             self.preview_status.grid(row=12,columnspan=2,sticky='w')
+            self.preview_metrics=ttk.Label(master,text='Ölçüm: henüz önizleme yapılmadı.',wraplength=420)
+            self.preview_metrics.grid(row=13,columnspan=2,sticky='w')
             self.bind('<Destroy>',self.destroy_preview,add='+')
         return self.values['gain']
+
+    def toggle_dynamics(self):
+        if self.dynamics_visible.get():
+            self.dynamics_panel.pack(fill='x',pady=3)
+            self.refresh_dynamics()
+        else:
+            self.dynamics_panel.pack_forget()
+
+    def refresh_dynamics(self,*args):
+        if self.dynamics_visible.get():
+            profile=self.dynamics.get()
+            self.dynamics_details.configure(text=profile_description(profile,self.limiter.get()))
+            draw_dynamics(self.dynamics_graph,profile,self.limiter.get())
 
     def toggle_eq_graph(self):
         if self.graph_visible.get():
@@ -129,6 +155,7 @@ class EffectsDialog(simpledialog.Dialog):
             self.after_button.configure(state='disabled')
             self.stop_button.configure(state='normal')
             self.preview_status.configure(text='Örnek hazırlanıyor…')
+            self.preview_metrics.configure(text='Yeni örnek ölçülüyor…')
             threading.Thread(target=preview_worker,
                              args=(self.context,self.options if processed else None,
                                    self.preview_cancel,self.events,self.lock),daemon=True).start()
@@ -153,7 +180,16 @@ class EffectsDialog(simpledialog.Dialog):
                 self.after_button.configure(state='normal')
                 self.stop_button.configure(state='disabled')
                 return
-            self.preview_status.configure(text=('Önizleme hatası: ' if kind=='error' else '')+value)
+            if kind=='metrics':
+                processed,before,after=value
+                text=f"Kaynak · RMS {before['rms_dbfs']:.1f} · Tepe {before['peak_dbfs']:.1f} dBFS"
+                if processed:
+                    text+=f"\nSon efektli örnek · RMS {after['rms_dbfs']:.1f} · Tepe {after['peak_dbfs']:.1f} dBFS"
+                self.preview_metrics.configure(text=text)
+            else:
+                self.preview_status.configure(text=('Önizleme hatası: ' if kind=='error' else '')+value)
+                if kind=='error' and self.preview_metrics.cget('text')=='Yeni örnek ölçülüyor…':
+                    self.preview_metrics.configure(text='Ölçüm tamamlanamadı.')
         self.timer = self.after(80,self.poll_preview)
 
     def stop_preview(self):

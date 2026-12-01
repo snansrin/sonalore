@@ -8,6 +8,7 @@ from pathlib import Path
 from .media_clock import interval_pcm
 from .review import verify_playback_source, playback_command
 from .waveform_clip import export_waveform_clip
+from .dynamics_visual import pcm_metrics
 
 
 def preview_interval(start,end):
@@ -45,6 +46,13 @@ def preview_worker(context,effects,cancel,events,lock):
                       [stat.st_size,stat.st_mtime_ns,stat.st_ino],effects=effects)
             if cancel.is_set():
                 return
+            before=pcm_metrics(pcm)
+            after=before if effects is None else pcm_metrics(interval_pcm(target,0,len(pcm)/32000,audio_index=0,timeout=30))
+            if after['samples']!=before['samples']:
+                raise ValueError('Önizleme ölçüm süreleri eşleşmiyor.')
+            if cancel.is_set():
+                return
+            events.put(('metrics',(effects is not None,before,after)))
             events.put(('status','Efektli örnek çalıyor' if effects is not None else 'Efektsiz örnek çalıyor'))
             with subprocess.Popen(playback_command(target,volume=volume),stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL,
