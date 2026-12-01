@@ -6,6 +6,7 @@ from tkinter import ttk
 from .waveform import waveform
 from .report import stamp
 from .review import verify_playback_source
+from .playback_visual import draw_bars
 
 
 class WaveformPanel:
@@ -19,7 +20,7 @@ class WaveformPanel:
         ttk.Label(bar,textvariable=self.label).pack(side='left')
         self.button=ttk.Button(bar,text='Dalga formunu göster',command=self.request)
         self.button.pack(side='right')
-        self.canvas=tk.Canvas(self.frame,height=52,bg='#17212b' if app.dark else '#f4f6f9',
+        self.canvas=tk.Canvas(self.frame,height=76,bg='#17212b' if app.dark else '#f4f6f9',
                               highlightthickness=0)
         self.canvas.pack(fill='x',pady=(4,0))
         self.canvas.bind('<Configure>',lambda _:self.draw())
@@ -68,15 +69,7 @@ class WaveformPanel:
         self.draw()
 
     def draw(self):
-        c=self.canvas; c.delete('all')
-        width=max(1,c.winfo_width()); height=max(1,c.winfo_height()); mid=height/2
-        c.create_line(0,mid,width,mid,fill='#8493a7')
-        if not self.data: return
-        peaks=self.data['peaks']; step=width/len(peaks)
-        for i,peak in enumerate(peaks):
-            x=(i+.5)*step; size=max(.5,peak*(mid-3))
-            c.create_line(x,mid-size,x,mid+size,fill='#70a9ff' if self.app.dark else '#2158b4',
-                          width=max(1,int(step*.65)))
+        draw_bars(self.canvas, self.data['peaks'] if self.data else (), self.app.dark, 1)
 
     def seek(self,event):
         if not self.data: return

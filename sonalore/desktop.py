@@ -40,6 +40,7 @@ from .motion_buttons import MotionButtons
 from .isolation import environment as isolation_python,ready as isolation_ready,interval as isolation_interval
 from .memory_window import open_memory
 from .record_window import open_recorder, open_capture_recovery
+from .playback_visual import PlaybackVisual
 from .workspace import read_vocabulary_profiles, read_workspace, save_vocabulary_profile, valid_paths, write_workspace, SETTING_NAMES
 from .review import citation_sources, playback_command, evidence_search, task_id, task_states, set_task, tasks_csv, verify_playback_source, playback_start, recording_playback_source, filter_citation_ids
 
@@ -150,6 +151,7 @@ class Studio:
         self.running_path = None
         self.completed_count = 0
         self.player = None
+        self.playback_visual = PlaybackVisual(self)
         self.play_speed = tk.StringVar(master=root,value='1.0')
         self.play_volume = tk.IntVar(master=root,value=80)
         self.playback_state = tk.StringVar(master=root,value='Ses hazır')
@@ -540,6 +542,7 @@ class Studio:
                  font=(self.family,9),width=1,anchor='w').pack(side='left',fill='x',expand=True)
         tk.Label(audio_info,textvariable=self.playback_state,bg=PAPER,fg=INK,font=(self.family,9),
                  width=1,anchor='e').pack(side='right',fill='x',expand=True)
+        self.playback_visual.attach(self.playback_panel)
         self.report_card.bind('<Configure>',self.layout_recording_player,add='+')
         self.selected = None; self.refresh()
         self.restore_workspace()
@@ -1360,6 +1363,7 @@ class Studio:
         ttk.Label(settings,text='Ses').pack(side='left')
         ttk.Scale(settings,from_=0,to=100,variable=self.play_volume,length=75).pack(side='left',padx=4)
         ttk.Label(frame,textvariable=self.playback_state,wraplength=360).pack(anchor='w',pady=4)
+        self.playback_visual.attach(frame)
         ttk.Button(frame,text='Kaynak bölümleri',command=self.show_citations).pack(anchor='w')
         def close():
             self.stop_player()
@@ -1748,6 +1752,7 @@ class Studio:
             except OSError:
                 pass
         self.player = None
+        if hasattr(self,'playback_visual'): self.playback_visual.stop()
         if hasattr(self,'playback_state'): self.playback_state.set('Ses durduruldu')
         if hasattr(self,'playback_stop'): self.playback_stop.configure(state='disabled')
 
@@ -1757,6 +1762,7 @@ class Studio:
             self.player = subprocess.Popen(playback_command(path,start,duration,speed=self.play_speed.get(),volume=self.play_volume.get(),audio_index=audio_index), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             self.playback_state.set(f'Oynatılıyor · {stamp(start)[:8]} başlangıç · {self.play_speed.get()}×')
             self.playback_stop.configure(state='normal')
+            self.playback_visual.begin(path, start, duration, audio_index, self.play_speed.get())
         except (OSError, ValueError, tk.TclError) as exc:
             self.playback_state.set('Ses başlatılamadı')
             messagebox.showerror('Ses oynatıcı', str(exc), parent=self.root.grab_current() or self.root)
@@ -2118,6 +2124,7 @@ class Studio:
                 self.player=None
                 self.playback_stop.configure(state='disabled')
                 self.playback_state.set('Oynatma bitti' if code==0 else 'Oynatma tamamlanamadı')
+        self.playback_visual.poll(self.player is not None)
         for _ in range(200):
             try: kind, value = self.events.get_nowait()
             except queue.Empty: break

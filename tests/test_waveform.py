@@ -4,7 +4,7 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
-from sonalore.waveform import waveform
+from sonalore.waveform import waveform, playback_waveform
 
 
 class WaveformTests(unittest.TestCase):
@@ -25,5 +25,12 @@ class WaveformTests(unittest.TestCase):
             selected=waveform(path,1,2)
             self.assertAlmostEqual(selected['end'],2,places=2)
             self.assertGreater(min(selected['peaks']),.4)
+            overview=playback_waveform(path,0)
+            self.assertEqual(len(overview['peaks']),240)
+            self.assertLess(max(overview['peaks'][:100]),.01)
+            self.assertGreater(max(overview['peaks'][140:]),.4)
+            self.assertAlmostEqual(overview['end'],2,places=2)
+            clipped=playback_waveform(path,1,.5)
+            self.assertAlmostEqual(clipped['end'],1.5,places=2)
             self.assertEqual(path.read_bytes(),original)
             with self.assertRaises(ValueError): waveform(path,2,1)
