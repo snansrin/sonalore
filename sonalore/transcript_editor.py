@@ -5,7 +5,7 @@ from pathlib import Path
 from tkinter import ttk, filedialog, messagebox, simpledialog
 from .core import key, load, save
 from .report import stamp
-from .corrections import validate_text
+from .corrections import validate_text, speaker_label, speaker_corrected
 from .review import bookmark_for, bookmarks, set_bookmark, verify_playback_source
 from .waveform_panel import WaveformPanel
 from .media_clock import track_index
@@ -19,6 +19,7 @@ class TranscriptEditor:
         self.rows = {r['id']:r for r in data['rows']}
         self.uncertain = uncertain_words(data)
         self.pending = {}
+        self.speaker_pending = {}
         self.draft_dirty = False
         self.autosave_id = None
         self.draft_path = self.directory/'transcript-edits.pending.json'
@@ -26,13 +27,20 @@ class TranscriptEditor:
         self.stale_draft = False
         try:
             saved = load(self.draft_path)
-            if isinstance(saved, dict) and saved.get('version') == 1:
+            if isinstance(saved, dict) and saved.get('version') in (1,2):
                 self.stale_draft = saved.get('base_revision') != self.base_revision
                 if self.stale_draft:
                     self.draft_path = self.draft_path.with_name(
                         f'transcript-edits-{self.base_revision[:12]}.pending.json')
                     saved = load(self.draft_path)
-                saved = saved.get('changes') if isinstance(saved, dict) and saved.get('base_revision') == self.base_revision else None
+                if isinstance(saved,dict) and saved.get('base_revision')==self.base_revision:
+                    if saved.get('version')==2:
+                        candidate=saved.get('speaker_changes',{})
+                        speaker_corrected(data,candidate)  # Validate before exposing a saved draft.
+                        self.speaker_pending=dict(candidate)
+                    saved=saved.get('changes')
+                else:
+                    saved=None
             if isinstance(saved, dict):
                 self.pending = {i:validate_text(v) for i,v in saved.items() if i in self.rows and v != self.rows[i]['text']}
         except (OSError, ValueError): pass
@@ -66,6 +74,15 @@ class TranscriptEditor:
         self.table.bind('<Double-1>',lambda _: self.listen())
         self.detail = tk.StringVar(master=w, value='Bir konuşma bölümü seçin.')
         ttk.Label(frame,textvariable=self.detail).pack(anchor='w')
+        speaker_bar=ttk.Frame(frame); speaker_bar.pack(fill='x',pady=(3,0))
+        ttk.Label(speaker_bar,text='Bölümün konuşmacısı').pack(side='left')
+        self.speaker_choice=tk.StringVar(master=w)
+        self.speaker_box=ttk.Combobox(speaker_bar,textvariable=self.speaker_choice,state='readonly',width=29)
+        self.speaker_box.pack(side='left',padx=5)
+        self.speaker_box.bind('<<ComboboxSelected>>',self.change_speaker)
+        self.new_speaker_button=ttk.Button(speaker_bar,text='Yeni etiket',command=self.new_speaker)
+        self.new_speaker_button.pack(side='left')
+        ttk.Label(speaker_bar,text='Dinleyerek doğrula · yalnız bu bölüm').pack(side='left',padx=7)
         palette = DARK if app.dark else {}
         self.text = tk.Text(frame,height=4,wrap='word',font=(app.family,12),undo=True,padx=12,pady=8,
                             bg=palette.get(WHITE,WHITE),fg=palette.get(INK,INK),
@@ -104,7 +121,7 @@ class TranscriptEditor:
         self.unmark_button = ttk.Button(marks, text='İşareti kaldır', command=self.remove_bookmark)
         self.unmark_button.pack(side='left', padx=4)
         ttk.Label(marks, textvariable=self.bookmark_text, wraplength=440).pack(side='left', padx=8)
-        self.state = tk.StringVar(master=w, value=f'{len(self.pending)} değişiklik · henüz rapora yazılmadı')
+        self.state = tk.StringVar(master=w, value=f'{self.change_count()} değişiklik · henüz rapora yazılmadı')
         bottom=ttk.Frame(frame); bottom.pack(fill='x',pady=(12,0))
         ttk.Label(bottom,textvariable=self.state).pack(side='left')
         ttk.Button(bottom,text='Düzeltmeleri uygula ve raporu yenile',command=self.apply,
@@ -115,15 +132,68 @@ class TranscriptEditor:
         w.bind('<Destroy>', self.cancel_autosave, add='+')
         w.grab_set()
 
+    def draft(self):
+        return dict(version=2 if self.speaker_pending else 1,base_revision=self.base_revision,
+                    changes=self.pending,**({'speaker_changes':self.speaker_pending} if self.speaker_pending else {}))
+
+    def change_count(self):
+        return len(set(self.pending)|set(self.speaker_pending))
+
+    def current_label(self,ident):
+        return self.speaker_pending.get(ident,speaker_label(self.rows[ident]))
+
+    def display_label(self,label):
+        return self.data.get('speaker_names',{}).get(label) or label
+
+    def update_speaker_controls(self):
+        labels={speaker_label(r) for r in self.rows.values()}|set(self.speaker_pending.values())|{'UNKNOWN'}
+        if self.current:
+            original=self.rows[self.current].get('speaker_original')
+            if original: labels.add(speaker_label(original))
+        self.speaker_options={f'{self.display_label(k)} [{k}]':k for k in sorted(labels)}
+        self.speaker_box.configure(values=tuple(self.speaker_options),state='readonly' if self.current else 'disabled')
+        self.new_speaker_button.configure(state='normal' if self.current else 'disabled')
+        self.speaker_choice.set(next((name for name,k in self.speaker_options.items() if self.current and k==self.current_label(self.current)),''))
+
+    def set_speaker(self,label):
+        if not self.current or not self.capture():
+            self.update_speaker_controls(); return
+        ident=self.current
+        if label==speaker_label(self.rows[ident]): self.speaker_pending.pop(ident,None)
+        else: self.speaker_pending[ident]=label
+        self.draft_dirty=True
+        self.table.set(ident,'speaker',self.display_label(label))
+        self.table.set(ident,'confidence',self.label(self.rows[ident]))
+        self.detail.set(f'{stamp(self.rows[ident]["start"])[:8]} — {self.display_label(label)} · {ident}')
+        self.persist_draft()
+        self.update_speaker_controls()
+
+    def change_speaker(self,event=None):
+        label=self.speaker_options.get(self.speaker_choice.get())
+        if label is not None: self.set_speaker(label)
+
+    def new_speaker(self):
+        if not self.current: return
+        if not messagebox.askyesno('Yeni konuşmacı','Bu bölüme yeni bir yerel konuşmacı etiketi verilsin mi? Diğer bölümler otomatik değişmez.',parent=self.window): return
+        labels=set(self.speaker_options.values())
+        label=next((f'SPEAKER_MANUAL_{i:02d}' for i in range(1,101) if f'SPEAKER_MANUAL_{i:02d}' not in labels),None)
+        if label is None:
+            messagebox.showinfo('Konuşmacı','Yeni etiket sınırına ulaşıldı.',parent=self.window); return
+        self.set_speaker(label)
+
     def value(self, ident):
         return self.pending.get(ident,self.rows[ident]['text'])
 
     def label(self,r):
         confidence = r.get('confidence')
-        if r['id'] in self.pending:
+        if r['id'] in self.pending or r['id'] in self.speaker_pending:
             text = 'Taslak'
+        elif r.get('speaker_original'):
+            text = 'Konuşmacı doğrulandı'
         elif r.get('edited'):
             text = 'Düzeltilmiş'
+        elif r.get('speaker_status') in ('boundary','overlap','unassigned'):
+            text = 'Konuşmacı kontrolü'
         elif r['id'] in self.uncertain:
             text = 'Kelime kontrolü'
         elif isinstance(confidence, (int, float)):
@@ -154,15 +224,14 @@ class TranscriptEditor:
         if not self.draft_dirty:
             return True
         try:
-            save(self.draft_path, dict(version=1, base_revision=self.base_revision,
-                                       changes=self.pending))
+            save(self.draft_path,self.draft())
         except OSError as exc:
             self.state.set('Taslak kaydedilemedi · rapor değişmedi')
             if not quiet:
                 messagebox.showerror('Taslağı kaydet',str(exc),parent=self.window)
             return False
         self.draft_dirty = False
-        self.state.set(f'{len(self.pending)} değişiklik · yerel taslak kaydedildi')
+        self.state.set(f'{self.change_count()} değişiklik · yerel taslak kaydedildi')
         return True
 
     def capture(self, quiet=False):
@@ -199,10 +268,12 @@ class TranscriptEditor:
         self.table.delete(*self.table.get_children())
         for ident,r in self.rows.items():
             confidence=r.get('confidence')
-            if self.low.get() and (r.get('edited') or (ident not in self.uncertain and (not isinstance(confidence,(int,float)) or confidence >= .65))): continue
+            speaker_uncertain=r.get('speaker_status') in ('boundary','overlap','unassigned') and ident not in self.speaker_pending
+            text_uncertain=not r.get('edited') and (ident in self.uncertain or (isinstance(confidence,(int,float)) and confidence<.65))
+            if self.low.get() and not (speaker_uncertain or text_uncertain): continue
             if self.marked.get() and bookmark_for(self.bookmarks, r) is None:
                 continue
-            self.table.insert('','end',iid=ident,values=(stamp(r['start'])[:8],r['speaker'],self.label(r),self.value(ident)))
+            self.table.insert('','end',iid=ident,values=(stamp(r['start'])[:8],self.display_label(self.current_label(ident)),self.label(r),self.value(ident)))
         self.text.delete('1.0','end'); self.detail.set('Bir konuşma bölümü seçin.')
         visible = self.table.get_children()
         if visible:
@@ -214,6 +285,7 @@ class TranscriptEditor:
             self.waveform.select(None)
             self.update_suggestion(None)
             self.update_bookmark_controls()
+            self.update_speaker_controls()
 
     def select(self,_=None):
         selected=self.table.selection()
@@ -222,9 +294,10 @@ class TranscriptEditor:
             if self.current is not None: self.table.selection_set(self.current)
             return
         self.current=selected[0]; r=self.rows[self.current]
-        self.detail.set(f'{stamp(r["start"])[:8]} — {r["speaker"]} · {self.current}')
+        self.detail.set(f'{stamp(r["start"])[:8]} — {self.display_label(self.current_label(self.current))} · {self.current}')
         self.text.delete('1.0','end'); self.text.insert('1.0',self.value(self.current)); self.text.edit_reset()
         self.waveform.select(r)
+        self.update_speaker_controls()
         self.update_suggestion(r)
         self.update_bookmark_controls()
 
@@ -318,7 +391,7 @@ class TranscriptEditor:
 
     def close(self):
         if not self.capture(): return
-        if self.pending:
+        if self.pending or self.speaker_pending:
             keep = messagebox.askyesnocancel('Yerel taslak',
                 'Düzeltmeleri daha sonra sürdürmek için taslağı saklayalım mı?\n\n'
                 'Evet: sakla · Hayır: taslağı sil · İptal: düzenlemeye dön.',
@@ -336,7 +409,7 @@ class TranscriptEditor:
 
     def apply(self):
         if self.app.job or not self.capture(): return
-        if not self.pending:
+        if not self.pending and not self.speaker_pending:
             messagebox.showinfo('Metni düzelt','Henüz değişiklik yok.',parent=self.window); return
         data=self.data; directory=self.directory; app=self.app
         model=data.get('llm') or app.llm.get().strip()
@@ -346,7 +419,7 @@ class TranscriptEditor:
             messagebox.showinfo('Yerel model','Önce önceki raporun Ollama modelini gelişmiş ayarlara yaz.',parent=self.window); return
         path=self.draft_path
         try:
-            save(path, dict(version=1, base_revision=self.base_revision, changes=self.pending))
+            save(path,self.draft())
         except OSError as exc:
             messagebox.showerror('Metni düzelt',str(exc),parent=self.window); return
         args=[sys.executable,'-u','-m','sonalore','edit-transcript',str(directory),str(path),'--cache',str(app.home/'cache'),'--out',str(app.home/'reports'),'--report-language',data.get('report_language','Turkish')]
