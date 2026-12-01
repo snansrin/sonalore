@@ -17,6 +17,7 @@ from .speaker_levels import speaker_levels
 from .speaker_balance import gain_plan, validate_plan
 from .transcript_marks import source_marks,match_marks,marked_extract
 from .marked_assistant import selected_evidence
+from .accepted_tasks import accept_tasks
 from .marked_assistant_window import open_marked_assistant
 
 
@@ -201,8 +202,12 @@ class TranscriptEditor:
             return
         if not messagebox.askyesno('Yerel AI',f'{len(rows)} işaretli konuşma satırı yerel Ollama modeline gönderilsin mi? Rapor değişmeyecek.',parent=self.window):
             return
+        directory=self.directory
+        revision=key(self.data['rows'])
+        def accept(actions):
+            return accept_tasks(directory,revision,actions)
         open_marked_assistant(self.window,rows,model,self.data.get('report_language','Turkish'),
-                              {row['id']:self.rows[row['id']]['start'] for row in rows})
+                              {row['id']:self.rows[row['id']]['start'] for row in rows},accept=accept)
 
     def show_mark_extract(self):
         if not self.capture():

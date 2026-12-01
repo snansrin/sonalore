@@ -148,6 +148,11 @@ def set_task(directory, note, state):
 
 def tasks_csv(directory):
     sections = load(directory/'notes.json')['sections']
+    from .accepted_tasks import task_sections
+    try:
+        sections = task_sections(directory,load(directory/'transcript.json')['rows'],sections)
+    except (OSError,ValueError,KeyError,TypeError):
+        pass
     states = task_states(directory)
     output = io.StringIO(newline='')
     writer = csv.writer(output)

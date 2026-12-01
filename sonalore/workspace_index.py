@@ -7,6 +7,7 @@ from .memory_ledger import ledger_entries
 from .memory import terms
 from .report import stamp
 from .review import task_id, task_states
+from .accepted_tasks import task_sections
 
 VIEWS = ('home', 'records', 'memory', 'graph', 'tasks', 'people', 'projects')
 
@@ -35,6 +36,7 @@ def snapshot(home, view='home', query='', limit=120, cancel=None, task_status=No
                 try: notes = load(directory/'notes.json')
                 except (OSError,ValueError): notes = {}
                 sections = notes.get('sections',{}) if isinstance(notes,dict) else {}
+                sections = task_sections(directory,rows,sections)
                 ledger = ledger_entries(rows,sections)
                 try: states = task_states(directory)
                 except (OSError,ValueError): states = {}

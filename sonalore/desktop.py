@@ -1872,7 +1872,10 @@ class Studio:
     def tasks(self):
         if not self.selected: return
         directory=self.selected
-        try: notes=load(directory/'notes.json')['sections']
+        from .accepted_tasks import task_sections
+        try:
+            rows=load(directory/'transcript.json')['rows']
+            notes=task_sections(directory,rows,load(directory/'notes.json')['sections'])
         except (OSError,ValueError,KeyError): return
         window=tk.Toplevel(self.root); window.title('Projeler ve görevler'); window.geometry('850x520'); window.transient(self.root)
         ttk.Label(window,text='Projeler ve görevler',font=(self.family,16,'bold')).pack(anchor='w',padx=18,pady=12)
