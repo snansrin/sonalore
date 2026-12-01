@@ -118,3 +118,38 @@ class WaveformClipTests(unittest.TestCase):
         for bad in ([0]*4,[0,0,7,0,0],[0,0,float('nan'),0,0],[0,0,True,0,0]):
             with self.assertRaises(ValueError):
                 validate_effects({'eq':bad})
+
+    def test_dynamics_and_limiter_preserve_duration_and_bound_peak(self):
+        from sonalore.media_clock import interval_pcm
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder)/'dynamic.wav'
+            compressed = Path(folder)/'compressed.flac'
+            limited = Path(folder)/'limited.flac'
+            with wave.open(str(source),'wb') as f:
+                f.setparams((1,2,16000,0,'NONE','not compressed'))
+                f.writeframes(struct.pack('<32000h',*(round((2000 if i<16000 else 24000)*
+                                    math.sin(2*math.pi*1000*i/16000)) for i in range(32000))))
+            original = source.read_bytes()
+            st = source.stat()
+            sig = [st.st_size,st.st_mtime_ns,st.st_ino]
+            export_waveform_clip(source,compressed,0,2,0,sig,effects={'dynamics':'Konuşma dengeleme'})
+            export_waveform_clip(source,limited,0,2,0,sig,effects={'gain':12,'limiter':True})
+            self.assertEqual(flac_sample_count(compressed),32000)
+            self.assertEqual(flac_sample_count(limited),32000)
+            values = struct.unpack('<32000h',interval_pcm(compressed,0,2))
+            quiet = max(abs(n) for n in values[8000:12000])
+            loud = max(abs(n) for n in values[24000:28000])
+            self.assertGreater(quiet,0)
+            self.assertLess(loud/quiet,8)
+            limited_values = struct.unpack('<32000h',interval_pcm(limited,0,2))
+            self.assertLessEqual(max(abs(n) for n in limited_values),27600)
+            self.assertGreater(max(abs(n) for n in limited_values),25000)
+            self.assertEqual(source.read_bytes(),original)
+
+    def test_dynamics_validation(self):
+        from sonalore.clip_effects import DYNAMICS_PROFILES, validate_effects
+        for profile in DYNAMICS_PROFILES:
+            self.assertEqual(validate_effects({'dynamics':profile})['dynamics'],profile)
+        for bad in ({'dynamics':'arbitrary filter'},{'dynamics':[]},{'limiter':1}):
+            with self.assertRaises(ValueError):
+                validate_effects(bad)

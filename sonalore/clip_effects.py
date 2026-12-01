@@ -16,9 +16,17 @@ EQ_PROFILES = {
 }
 
 
+DYNAMICS_PROFILES = {
+    'Kapalı': None,
+    'Hafif': (-18,2,5,150,2),
+    'Konuşma dengeleme': (-24,3,8,220,5),
+    'Güçlü': (-30,4,5,180,7),
+}
+
+
 def validate_effects(value=None):
     defaults = dict(gain=0, peak=False, fade_in=0, fade_out=0, cleanup=False,
-                    eq=[0]*len(EQ_FREQUENCIES))
+                    eq=[0]*len(EQ_FREQUENCIES), dynamics='Kapalı', limiter=False)
     if value is None:
         return defaults
     if not isinstance(value,dict) or set(value)-set(defaults):
@@ -28,7 +36,7 @@ def validate_effects(value=None):
         n = defaults[name]
         if type(n) not in (int,float) or not math.isfinite(n) or not low<=n<=high:
             raise ValueError('Ses efekti sınır dışında: '+name)
-    for name in ('peak','cleanup'):
+    for name in ('peak','cleanup','limiter'):
         if type(defaults[name]) is not bool:
             raise ValueError('Geçersiz ses efekti: '+name)
     eq = defaults['eq']
@@ -36,6 +44,8 @@ def validate_effects(value=None):
             or any(type(n) not in (float,int) or not math.isfinite(n) or not -6<=n<=6 for n in eq)):
         raise ValueError('Ekolayzer için beş adet −6…+6 dB değeri gerekli.')
     defaults['eq'] = list(eq)
+    if not isinstance(defaults['dynamics'],str) or defaults['dynamics'] not in DYNAMICS_PROFILES:
+        raise ValueError('Geçersiz kompresör profili.')
     return defaults
 
 
@@ -46,6 +56,15 @@ def eq_filters(eq):
         for frequency,gain in zip(EQ_FREQUENCIES,eq) if gain]
 
 
+def dynamics_filters(profile):
+    values = DYNAMICS_PROFILES[profile]
+    if values is None:
+        return []
+    threshold,ratio,attack,release,makeup = values
+    return [f'acompressor=threshold={10**(threshold/20):.8f}:ratio={ratio}:'
+            f'attack={attack}:release={release}:makeup={10**(makeup/20):.8f}:detection=rms']
+
+
 def apply_effects(source,target,options):
     options = validate_effects(options)
     gain = options['gain']
@@ -53,7 +72,9 @@ def apply_effects(source,target,options):
     if samples <= 0:
         raise ValueError('Ses örneği bulunamadı.')
     eq = options['eq']
-    if not (gain or options['peak'] or options['fade_in'] or options['fade_out'] or any(eq)):
+    dynamics = dynamics_filters(options['dynamics'])
+    limiter = options['limiter']
+    if not (gain or options['peak'] or options['fade_in'] or options['fade_out'] or any(eq) or dynamics or limiter):
         return source
     stage('Ses seviyesi ve geçişler hazırlanıyor')
     args = ['ffmpeg','-nostdin','-protocol_whitelist','file,pipe,crypto','-i',str(source)]
@@ -61,8 +82,8 @@ def apply_effects(source,target,options):
               timeout=120,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     try:
         # Measure the post-EQ floating-point peak, then leave 1.1 dB headroom.
-        filters = eq_filters(eq)
-        if gain or options['peak'] or any(eq):
+        filters = eq_filters(eq)+dynamics
+        if gain or options['peak'] or any(eq) or dynamics:
             result = subprocess.run(args+['-af',','.join(filters+['astats=metadata=0:reset=0']),
                                            '-f','null','-'],**kw)
             found = re.findall(rb'Peak level dB:\s*(-?inf|-?\d+(?:\.\d+)?)',result.stderr)
@@ -72,7 +93,7 @@ def apply_effects(source,target,options):
             if peak != -math.inf:
                 if options['peak']:
                     gain = min(12,-1.1-peak)
-                else:
+                elif not limiter:
                     gain = min(gain,-1.1-peak)
         filters.append(f'volume={gain:.4f}dB')
         for name,mode in [('fade_in','in'),('fade_out','out')]:
@@ -80,6 +101,9 @@ def apply_effects(source,target,options):
             if count:
                 start = 0 if mode=='in' else samples-count
                 filters.append(f'afade=t={mode}:ss={start}:ns={count}')
+        if limiter:
+            # Disable auto makeup; compensate lookahead delay and flush the tail.
+            filters.append('alimiter=limit=0.841395:attack=5:release=80:level=0:latency=1')
         check_cancel()
         subprocess.run(args+['-v','error','-af',','.join(filters),'-c:a','flac',str(target)],**kw)
     except subprocess.SubprocessError as error:

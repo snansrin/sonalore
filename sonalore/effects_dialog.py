@@ -5,7 +5,7 @@ import threading
 from .effect_preview import preview_worker, preview_interval
 from .report import stamp
 from tkinter import ttk, simpledialog, messagebox
-from .clip_effects import validate_effects, EQ_FREQUENCIES, EQ_PROFILES
+from .clip_effects import validate_effects, EQ_FREQUENCIES, EQ_PROFILES, DYNAMICS_PROFILES
 
 
 class EffectsDialog(simpledialog.Dialog):
@@ -44,19 +44,29 @@ class EffectsDialog(simpledialog.Dialog):
             entry.set('0')
             entry.grid(row=2,column=column,padx=2,pady=2)
             self.eq_entries.append(entry)
+        dynamics = ttk.LabelFrame(master,text='Dinamik ses kontrolü',padding=5)
+        dynamics.grid(row=8,columnspan=2,sticky='ew',pady=(6,0))
+        self.dynamics = ttk.Combobox(dynamics,values=tuple(DYNAMICS_PROFILES),
+                                     state='readonly',width=22)
+        self.dynamics.set('Kapalı')
+        self.dynamics.pack(anchor='w')
+        self.limiter = tk.BooleanVar(master=self,value=False)
+        ttk.Checkbutton(dynamics,text='Limiter (−1,5 dBFS tepe sınırı)',variable=self.limiter).pack(anchor='w')
+        ttk.Label(dynamics,text='Ses düzeyi farklarını azaltır; konuşmacı kimliğine göre ayrı işlem yapmaz.',
+                  wraplength=420).pack(anchor='w')
         if self.context is not None:
             start,end = preview_interval(self.context[1],self.context[2])
-            ttk.Label(master,text=f'Örnek: {stamp(start)} – {stamp(end)} · en fazla 10 sn').grid(row=8,columnspan=2,sticky='w',pady=(7,0))
-            ttk.Label(master,text='Örnek normalizasyonu ve fade, tam klipten farklı olabilir.',wraplength=420).grid(row=9,columnspan=2,sticky='w')
+            ttk.Label(master,text=f'Örnek: {stamp(start)} – {stamp(end)} · en fazla 10 sn').grid(row=9,columnspan=2,sticky='w',pady=(7,0))
+            ttk.Label(master,text='Örnek normalizasyonu ve fade, tam klipten farklı olabilir.',wraplength=420).grid(row=10,columnspan=2,sticky='w')
             controls = ttk.Frame(master)
-            controls.grid(row=10,columnspan=2,sticky='w',pady=4)
+            controls.grid(row=11,columnspan=2,sticky='w',pady=4)
             self.before_button = ttk.Button(controls,text='Efektsiz dinle',command=lambda:self.preview(False))
             self.after_button = ttk.Button(controls,text='Efektli dinle',command=lambda:self.preview(True))
             self.stop_button = ttk.Button(controls,text='Durdur',command=self.stop_preview,state='disabled')
             for button in (self.before_button,self.after_button,self.stop_button):
                 button.pack(side='left',padx=2)
             self.preview_status = ttk.Label(master,text='Önizleme hazır',wraplength=420)
-            self.preview_status.grid(row=11,columnspan=2,sticky='w')
+            self.preview_status.grid(row=12,columnspan=2,sticky='w')
             self.bind('<Destroy>',self.destroy_preview,add='+')
         return self.values['gain']
 
@@ -68,7 +78,8 @@ class EffectsDialog(simpledialog.Dialog):
         try:
             values = {key:float(entry.get().replace(',','.')) for key,entry in self.values.items()}
             eq = [float(entry.get().replace(',','.')) for entry in self.eq_entries]
-            self.options = validate_effects(dict(values,peak=self.peak.get(),cleanup=self.cleanup.get(),eq=eq))
+            self.options = validate_effects(dict(values,peak=self.peak.get(),cleanup=self.cleanup.get(),eq=eq,
+                                                 dynamics=self.dynamics.get(),limiter=self.limiter.get()))
             return True
         except ValueError as error:
             messagebox.showwarning('Ses efektleri',str(error),parent=self)
