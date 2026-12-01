@@ -80,6 +80,8 @@ class PlaybackVisual:
         self.zoom_seconds = None
         self.selection = None
         self.drag = None
+        self.loop_range = None
+        self.loop_count = 0
         self.marks = []
         self.marks_path = None
         self.active = False
@@ -108,6 +110,8 @@ class PlaybackVisual:
         view.overview_button.pack(side='left', padx=(4, 0))
         view.clip_button = ttk.Button(controls, text='Seçimi dinle', command=self.play_selection)
         view.clip_button.pack(side='left', padx=(4, 0))
+        view.loop_button = ttk.Button(controls, text='A-B döngü', command=self.toggle_loop)
+        view.loop_button.pack(side='left', padx=(4,0))
         clip_controls = ttk.Frame(frame)
         clip_controls.pack(fill='x', pady=(2,0))
         view.export_button = ttk.Button(clip_controls, text='Seçimi FLAC aktar',
@@ -142,7 +146,7 @@ class PlaybackVisual:
         # Release sibling widget references and the editor callback on the UI thread.
         for name in ('caption', 'pause_button', 'back_button', 'forward_button',
                      'zoom_button', 'overview_button', 'clip_button', 'export_button',
-                     'clear_button', 'mark_button', 'marks_button', 'on_position'):
+                     'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -150,6 +154,7 @@ class PlaybackVisual:
         self.generation += 1
         self.start = self.position = self.origin = float(start)
         self.zoom_seconds = None
+        self.loop_range, self.loop_count = None, 0
         self.selection = self.drag = None
         self.duration = None if duration is None else float(duration)
         self.speed = float(speed)
@@ -196,6 +201,7 @@ class PlaybackVisual:
     def stop(self):
         self.generation += 1
         self.pending = self.data = None
+        self.loop_range, self.loop_count = None, 0
         self.selection = self.drag = None
         self.state = 'idle'
         self.active = self.paused = False
@@ -224,7 +230,7 @@ class PlaybackVisual:
         if self.active != active:
             dirty = True
         self.active = active
-        if active and self.advance_preview():
+        if active and not self.loop_range and self.advance_preview():
             dirty = True
         if dirty:
             self.redraw()
@@ -259,6 +265,7 @@ class PlaybackVisual:
             return
         if not self.source_valid():
             return
+        self.loop_range, self.loop_count = None, 0
         end = self.data.get('source_end')
         if self.limit is not None:
             end = self.limit if end is None else min(end, self.limit)
@@ -281,6 +288,7 @@ class PlaybackVisual:
 
     def select_start(self, event):
         if self.data:
+            self.loop_range, self.loop_count = None, 0
             event.widget.focus_set()
             self.drag = (self.generation, event.x/max(1, event.widget.winfo_width()))
             self.selection = None
@@ -311,8 +319,46 @@ class PlaybackVisual:
             self.redraw()
 
     def clear_selection(self):
+        self.loop_range, self.loop_count = None, 0
         self.selection = self.drag = None
         self.redraw()
+
+    def toggle_loop(self):
+        if self.loop_range:
+            self.loop_range, self.loop_count = None, 0
+            self.redraw()
+            return
+        if not self.selection or not self.data or not self.source_valid():
+            return
+        start, end = self.selection
+        if end-start < .5:
+            return
+        source, ordinal = self.path, self.audio_index
+        self.play_selection()
+        if self.active and self.path == source and self.audio_index == ordinal:
+            self.loop_range, self.loop_count = (start,end), 1
+            self.redraw()
+
+    def playback_finished(self, code):
+        """Repeat only after natural, successful completion of the bounded player."""
+        if not self.loop_range:
+            return False
+        if code != 0 or self.paused or not self.active:
+            self.loop_range, self.loop_count = None, 0
+            return False
+        # Avoid rapidly restarting an audio device/process that exits prematurely.
+        elapsed = (time.monotonic()-self.started)*self.speed
+        if self.duration is None or elapsed < max(.1, self.duration-.5):
+            self.loop_range, self.loop_count = None, 0
+            return False
+        start, end = self.loop_range
+        self.limit = end
+        self.restart(start)
+        if not self.active or not self.loop_range:
+            return False
+        self.loop_count += 1
+        self.redraw()
+        return True
 
     def export_selection(self, parent=None):
         if parent is None:
@@ -387,6 +433,9 @@ class PlaybackVisual:
         lower, upper = self.data['start'], self.data['end']
         if self.limit is not None:
             upper = min(upper, self.limit)
+        if self.loop_range:
+            lower = max(lower, self.loop_range[0])
+            upper = min(upper, self.loop_range[1])
         target = max(lower, min(target, max(lower, upper-.1)))
         if not self.source_valid():
             return
@@ -457,7 +506,7 @@ class PlaybackVisual:
             x1, x2 = ((x-data['start'])/span*width for x in (start,end))
             view.create_rectangle(x1, 2, x2, max(2,view.winfo_height()-2),
                                   outline='#d6a53f' if self.app.dark else '#98610a', width=2)
-            label += f' · Seçim {stamp(start)[:8]} – {stamp(end)[:8]}'
+            label += f' · Seçim {stamp(start)} – {stamp(end)}'
         elif data:
             label += ' · Shift+sürükle: bölüm seç'
         if data and self.marks:
@@ -469,7 +518,12 @@ class PlaybackVisual:
                     x = (position-data['start'])/span*width
                     view.create_line(x, 0, x, view.winfo_height(), fill='#d69b37', width=1)
                     view.create_polygon(x-4, 0, x+4, 0, x, 7, fill='#d69b37', outline='')
+        if self.loop_range:
+            label += f' · A-B tekrar {self.loop_count}'
         view.caption.configure(text=label)
+        can_loop = bool(data and self.selection and self.selection[1]-self.selection[0] >= .5)
+        view.loop_button.configure(text='Döngüyü kapat' if self.loop_range else 'A-B döngü',
+                                   state='normal' if self.loop_range or can_loop else 'disabled')
         view.mark_button.configure(state='normal' if data and self.marks_path else 'disabled')
         view.marks_button.configure(text=f'İşaretler ({len(self.marks)})', state='normal' if self.marks else 'disabled')
         view.clip_button.configure(state='normal' if data and self.selection else 'disabled')

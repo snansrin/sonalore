@@ -145,3 +145,34 @@ class PlaybackVisualTests(unittest.TestCase):
         self.assertEqual(selected_interval(data, -1, 2), (10, 30))
         self.assertIsNone(selected_interval(data, .5, .5))
         self.assertIsNone(selected_interval(None, 0, 1))
+
+    def test_loop_restarts_only_on_natural_exit_and_preserves_track(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'loop.wav'
+            path.write_bytes(b'fixture')
+            app = SimpleNamespace(dark=False, restart_playback=Mock(return_value=True),
+                                  play_speed=Mock(), stop_player=Mock())
+            app.play_speed.get.return_value = '1.0'
+            v = PlaybackVisual(app)
+            with patch.object(v, 'launch'), patch('sonalore.playback_visual.time.monotonic', return_value=100):
+                v.begin(path, 5, 3, 2, 1)
+            v.loop_range, v.loop_count = (5,8), 1
+            with patch('sonalore.playback_visual.time.monotonic', return_value=103):
+                self.assertTrue(v.playback_finished(0))
+            app.restart_playback.assert_called_once_with(path.resolve(),5,3,2)
+            self.assertEqual(v.loop_count,2)
+            self.assertEqual(v.position,5)
+            self.assertFalse(v.playback_finished(1))
+            self.assertIsNone(v.loop_range)
+            self.assertEqual(app.restart_playback.call_count,1)
+            v.stop()
+            self.assertFalse(v.playback_finished(0))
+
+    def test_loop_does_not_spin_on_premature_exit(self):
+        v = PlaybackVisual(SimpleNamespace(dark=False))
+        v.loop_range, v.loop_count = (0,5), 1
+        v.active, v.duration, v.started = True, 5, 100
+        with patch('sonalore.playback_visual.time.monotonic', return_value=100.1):
+            self.assertFalse(v.playback_finished(0))
+        self.assertIsNone(v.loop_range)

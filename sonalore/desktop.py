@@ -2136,8 +2136,9 @@ class Studio:
             code=self.player.poll()
             if code is not None:
                 self.player=None
-                self.playback_stop.configure(state='disabled')
-                self.playback_state.set('Oynatma bitti' if code==0 else 'Oynatma tamamlanamadı')
+                if not self.playback_visual.playback_finished(code):
+                    self.playback_stop.configure(state='disabled')
+                    self.playback_state.set('Oynatma bitti' if code==0 else 'Oynatma tamamlanamadı')
         self.playback_visual.poll(self.player is not None)
         for _ in range(200):
             try: kind, value = self.events.get_nowait()
