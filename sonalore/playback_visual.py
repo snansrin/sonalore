@@ -214,14 +214,20 @@ class PlaybackVisual:
         view.ruler = tk.Canvas(frame, height=23, highlightthickness=0)
         view.ruler.pack(fill='x')
         view.ruler.bind('<Button-1>', self.ruler_seek)
-        view.levels = tk.Canvas(frame,height=50,highlightthickness=0)
+        heading = ttk.Frame(frame)
+        heading.pack(fill='x')
+        view.caption = ttk.Label(heading, text='Ses dalgası · dinleme başladığında görünür')
+        view.caption.pack(side='left',fill='x',expand=True)
+        view.advanced_button = ttk.Button(heading,text='Araçlar ▸',
+                                         command=lambda:self.toggle_tools(view))
+        view.advanced_button.pack(side='right')
+        view.advanced = ttk.Frame(frame)
+        view.levels = tk.Canvas(view.advanced,height=50,highlightthickness=0)
         view.levels.pack(fill='x')
         view.levels.bind('<Configure>',self.configure_levels)
-        view.vad = tk.Canvas(frame,height=30,highlightthickness=0)
+        view.vad = tk.Canvas(view.advanced,height=30,highlightthickness=0)
         view.vad.pack(fill='x')
         view.vad.bind('<Configure>',self.configure_vad)
-        view.caption = ttk.Label(frame, text='Ses dalgası · dinleme başladığında görünür')
-        view.caption.pack(anchor='w')
         view.on_position = weakref.WeakMethod(on_position) if on_position is not None else None
         controls = ttk.Frame(frame)
         controls.pack(fill='x', pady=(2, 0))
@@ -235,24 +241,26 @@ class PlaybackVisual:
         view.zoom_button.pack(side='left', padx=(4, 0))
         view.overview_button = ttk.Button(controls, text='Genel', command=lambda: self.zoom(None))
         view.overview_button.pack(side='left', padx=(4, 0))
-        view.clip_button = ttk.Button(controls, text='Seçimi dinle', command=self.play_selection)
-        view.clip_button.pack(side='left', padx=(4, 0))
-        view.loop_button = ttk.Button(controls, text='A-B döngü', command=self.toggle_loop)
-        view.loop_button.pack(side='left', padx=(4,0))
-        clip_controls = ttk.Frame(frame)
+        clip_controls = ttk.Frame(view.advanced)
         clip_controls.pack(fill='x', pady=(2,0))
-        view.export_button = ttk.Button(clip_controls, text='Seçimi FLAC aktar',
+        view.clip_button = ttk.Button(clip_controls, text='Seçimi dinle', command=self.play_selection)
+        view.clip_button.pack(side='left', padx=(4, 0))
+        view.loop_button = ttk.Button(clip_controls, text='A-B döngü', command=self.toggle_loop)
+        view.loop_button.pack(side='left', padx=(4,0))
+        export_controls = ttk.Frame(view.advanced)
+        export_controls.pack(fill='x', pady=(2,0))
+        view.export_button = ttk.Button(export_controls, text='Seçimi FLAC aktar',
                                         command=self.export_selection)
         view.export_button.pack(side='left')
-        view.clear_button = ttk.Button(clip_controls, text='Seçimi temizle', command=self.clear_selection)
+        view.clear_button = ttk.Button(export_controls, text='Seçimi temizle', command=self.clear_selection)
         view.clear_button.pack(side='left', padx=(4,0))
-        view.mark_button = ttk.Button(clip_controls, text='İşaret +', command=self.add_mark)
+        view.mark_button = ttk.Button(export_controls, text='İşaret +', command=self.add_mark)
         view.mark_button.pack(side='left', padx=(4,0))
-        view.marks_button = ttk.Button(clip_controls, text='İşaretler', command=self.open_marks)
+        view.marks_button = ttk.Button(export_controls, text='İşaretler', command=self.open_marks)
         view.marks_button.pack(side='left', padx=(4,0))
-        view.spectrum_button = ttk.Button(clip_controls, text='Spektrogram', command=self.show_spectrogram)
+        view.spectrum_button = ttk.Button(export_controls, text='Spektrogram', command=self.show_spectrogram)
         view.spectrum_button.pack(side='left', padx=(4,0))
-        edit_controls = ttk.Frame(frame)
+        edit_controls = ttk.Frame(view.advanced)
         edit_controls.pack(fill='x',pady=(2,0))
         view.add_part_button = ttk.Button(edit_controls,text='Bölüm ekle',command=self.add_part)
         view.add_part_button.pack(side='left')
@@ -266,9 +274,9 @@ class PlaybackVisual:
         view.load_project_button.pack(side='left',padx=(4,0))
         view.trim_button = ttk.Button(edit_controls,text='Sessizlik kırp',command=self.trim_silence)
         view.trim_button.pack(side='left',padx=(4,0))
-        view.vad_button = ttk.Button(clip_controls,text='VAD tara',command=self.scan_vad)
+        view.vad_button = ttk.Button(export_controls,text='VAD tara',command=self.scan_vad)
         view.vad_button.pack(side='left',padx=(4,0))
-        speech_controls = ttk.Frame(frame)
+        speech_controls = ttk.Frame(view.advanced)
         speech_controls.pack(fill='x',pady=(2,0))
         view.prev_speech = ttk.Button(speech_controls,text='‹ Konuşma',command=lambda:self.jump_speech(-1))
         view.next_speech = ttk.Button(speech_controls,text='Konuşma ›',command=lambda:self.jump_speech(1))
@@ -299,6 +307,15 @@ class PlaybackVisual:
         view.ruler.bind('<Configure>', self.configure_ruler)
         self.draw(view)
         return frame
+
+    def toggle_tools(self,view):
+        if view.advanced.winfo_manager():
+            view.advanced.pack_forget()
+            view.advanced_button.configure(text='Araçlar ▸')
+        else:
+            view.advanced.pack(fill='x',pady=(2,0))
+            view.advanced_button.configure(text='Araçlar ▾')
+            self.draw(view)
 
     def configure_view(self, event):
         self.draw(event.widget)
@@ -406,7 +423,7 @@ class PlaybackVisual:
                      '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler',
                      'add_part_button','parts_button','reset_parts_button',
                      'save_project_button','load_project_button','levels','trim_button','vad','vad_button',
-                     'prev_speech','next_speech','keep_speech'):
+                     'prev_speech','next_speech','keep_speech','advanced','advanced_button'):
             if hasattr(view, name):
                 delattr(view, name)
 
