@@ -7,6 +7,31 @@ from .performance import performance_history
 from .performance_compare_window import open_comparison
 from .ollama_benchmark_window import open_benchmark
 from .asr_benchmark_window import open_asr_benchmark
+from .hardware import choose,probe
+
+
+def hardware_summary(data):
+    """Report the existing automatic selector without changing any settings."""
+    ram=data.get('ram_available')
+    ram_text='bilinmiyor' if ram is None else f'{ram} MiB'
+    gpu_text=f"{data['vram']} MiB boş VRAM" if data['cuda'] else 'CUDA doğrulanmadı'
+    cached=', '.join(data['cached']) or 'yok'
+    lines=[f'Boş RAM: {ram_text} · {gpu_text}',f'Yerel Whisper modelleri: {cached}']
+    for quality,label in (('fast','Hız'),('standard','Standart'),('precision','Hassas')):
+        try:
+            result=choose(**data,quality=quality,offline=True)
+            lines.append(f"{label}: {result['model']} / {result['device'].upper()} / {result['compute']}")
+        except ValueError:
+            lines.append(f'{label}: uygun hazır model bulunamadı.')
+    lines.append('Anlık tahmindir; gerçek hız ve doğruluk için Whisper benchmark kullanın.')
+    return '\n'.join(lines)
+
+
+def hardware_worker(events):
+    try:
+        events.put(hardware_summary(probe()))
+    except (OSError,ValueError,TypeError,KeyError) as error:
+        events.put('Donanım bilgisi okunamadı: '+str(error))
 
 
 def worker(home,cancel,events):
@@ -72,9 +97,37 @@ def open_performance(parent,home,*,model='',busy=lambda:False):
         status.configure(text=f'{len(rows)} ölçümlü rapor · tarananlar içinde {missing} ölçümsüz/okunamayan rapor.')
         if rows:
             table.selection_set('0'); select()
+    hardware_row=ttk.Frame(frame); hardware_row.pack(fill='x',pady=(0,5))
+    hardware_status=ttk.Label(hardware_row,text='Yerel Whisper için donanım önerilerini görüntüleyin.',wraplength=680,justify='left')
+    hardware_status.pack(side='right',fill='x',expand=True,padx=8)
+    hardware_events=queue.Queue()
+    hardware_timer=None
+    def hardware_poll():
+        nonlocal hardware_timer
+        hardware_timer=None
+        try:
+            value=hardware_events.get_nowait()
+        except queue.Empty:
+            hardware_timer=win.after(100,hardware_poll)
+            return
+        hardware_status.configure(text=value)
+        hardware_button.configure(state='normal')
+    def inspect_hardware():
+        nonlocal hardware_timer
+        if busy():
+            hardware_status.configure(text='Analiz bitince donanımı yeniden kontrol edin.')
+            return
+        hardware_button.configure(state='disabled')
+        hardware_status.configure(text='Yerel modeller ve boş bellek kontrol ediliyor…')
+        threading.Thread(target=hardware_worker,args=(hardware_events,),daemon=True).start()
+        hardware_timer=win.after(100,hardware_poll)
+    hardware_button=ttk.Button(hardware_row,text='Donanımı kontrol et',command=inspect_hardware)
+    hardware_button.pack(side='left',anchor='n')
     def close(event):
         if event.widget is win:
             cancel.set()
+            if hardware_timer is not None:
+                win.after_cancel(hardware_timer)
             if timer is not None:
                 win.after_cancel(timer)
     bar=ttk.Frame(frame); bar.pack(fill='x')
