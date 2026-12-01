@@ -18,6 +18,7 @@ from .spectrogram import MAX_SECONDS
 from .report import stamp
 from .review import verify_playback_source
 from .waveform import playback_waveform
+from .waveform_clip import validate_intervals
 
 
 def selected_interval(data, first, last):
@@ -185,6 +186,7 @@ class PlaybackVisual:
         self.zoom_seconds = None
         self.selection = None
         self.drag = None
+        self.parts = []
         self.loop_range = None
         self.loop_count = 0
         self.spectrogram_lock = threading.Lock()
@@ -234,6 +236,14 @@ class PlaybackVisual:
         view.marks_button.pack(side='left', padx=(4,0))
         view.spectrum_button = ttk.Button(clip_controls, text='Spektrogram', command=self.show_spectrogram)
         view.spectrum_button.pack(side='left', padx=(4,0))
+        edit_controls = ttk.Frame(frame)
+        edit_controls.pack(fill='x',pady=(2,0))
+        view.add_part_button = ttk.Button(edit_controls,text='Bölüm ekle',command=self.add_part)
+        view.add_part_button.pack(side='left')
+        view.parts_button = ttk.Button(edit_controls,text='Birleştir (0)',command=self.export_parts)
+        view.parts_button.pack(side='left',padx=(4,0))
+        view.reset_parts_button = ttk.Button(edit_controls,text='Listeyi temizle',command=self.reset_parts)
+        view.reset_parts_button.pack(side='left',padx=(4,0))
         view.bind('<Button-1>', self.seek_event)
         view.bind('<Shift-Button-1>', self.select_start)
         view.bind('<Shift-B1-Motion>', self.select_motion)
@@ -300,12 +310,14 @@ class PlaybackVisual:
         for name in ('caption', 'pause_button', 'back_button', 'forward_button',
                      'zoom_button', 'overview_button', 'clip_button', 'export_button',
                      'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position',
-                     '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler'):
+                     '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler',
+                     'add_part_button','parts_button','reset_parts_button'):
             if hasattr(view, name):
                 delattr(view, name)
 
     def begin(self, path, start, duration, audio_index, speed):
         self.generation += 1
+        self.parts = []
         self.start = self.position = self.origin = float(start)
         self.zoom_seconds = None
         self.loop_range, self.loop_count = None, 0
@@ -355,6 +367,7 @@ class PlaybackVisual:
     def stop(self):
         self.generation += 1
         self.pending = self.data = None
+        self.parts = []
         self.loop_range, self.loop_count = None, 0
         self.selection = self.drag = None
         self.state = 'idle'
@@ -513,6 +526,39 @@ class PlaybackVisual:
         self.loop_count += 1
         self.redraw()
         return True
+
+    def add_part(self):
+        if not self.selection or not self.data or not self.source_valid():
+            return
+        try:
+            self.parts = validate_intervals([*self.parts,self.selection])
+        except ValueError as error:
+            self.app.playback_state.set(str(error))
+        else:
+            self.app.playback_state.set(f'{len(self.parts)} ses bölümü listede')
+        self.redraw()
+
+    def reset_parts(self):
+        self.parts = []
+        self.redraw()
+
+    def export_parts(self):
+        if not self.parts or self.app.job or self.app.recording_session is not None or not self.source_valid():
+            return
+        parent = self.app.root.grab_current() or self.app.root
+        source, ordinal, signature = self.path,self.audio_index,list(self.signature)
+        parts = list(self.parts)
+        preview = '\\n'.join(f'{i+1}. {stamp(a)} – {stamp(b)}' for i,(a,b) in enumerate(parts))
+        if not messagebox.askokcancel('Bölümleri birleştir',
+                'Bölümler aşağıdaki sırayla tek FLAC dosyasına aktarılır:\\n'+preview,parent=parent):
+            return
+        destination = filedialog.asksaveasfilename(parent=parent,title='Birleşik ses klibini kaydet',
+                      defaultextension='.flac',filetypes=[('FLAC ses','*.flac')],initialfile='birlesik-klip.flac')
+        if not destination or self.app.job or self.app.recording_session is not None:
+            return
+        self.app.spawn([sys.executable,'-u','-m','sonalore','export-waveform-sequence',
+                        str(source),destination,json.dumps(parts),str(ordinal),json.dumps(signature)],
+                       cwd=self.app.home,kind='clip')
 
     def export_selection(self, parent=None):
         if parent is None:
@@ -691,6 +737,9 @@ class PlaybackVisual:
         view.clip_button.configure(state='normal' if data and self.selection else 'disabled')
         view.export_button.configure(state='normal' if data and self.selection else 'disabled')
         view.clear_button.configure(state='normal' if self.selection else 'disabled')
+        view.add_part_button.configure(state='normal' if data and self.selection else 'disabled')
+        view.parts_button.configure(text=f'Birleştir ({len(self.parts)})',state='normal' if self.parts else 'disabled')
+        view.reset_parts_button.configure(state='normal' if self.parts else 'disabled')
         enabled = self.active or self.paused
         view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
                                     state='normal' if enabled else 'disabled')

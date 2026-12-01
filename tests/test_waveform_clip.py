@@ -34,3 +34,31 @@ class WaveformClipTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 export_waveform_clip(source, missing, 0, .5, 0, signature)
             self.assertFalse(missing.exists())
+
+    def test_sequence_preserves_order_and_sample_count(self):
+        from sonalore.waveform_clip import export_waveform_sequence
+        from sonalore.media_clock import interval_pcm
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder)/'source.wav'
+            destination = Path(folder)/'sequence.flac'
+            with wave.open(str(source),'wb') as f:
+                f.setparams((1,2,16000,0,'NONE','not compressed'))
+                f.writeframes(struct.pack('<32000h',*([1000]*16000+[-1000]*16000)))
+            before = source.read_bytes()
+            st = source.stat()
+            sig = [st.st_size,st.st_mtime_ns,st.st_ino]
+            export_waveform_sequence(source,destination,[(1.1,1.6),(.1,.6)],0,sig)
+            self.assertEqual(flac_sample_count(destination),16000)
+            pcm = interval_pcm(destination,0,1)
+            self.assertLess(struct.unpack_from('<h',pcm,200)[0],0)
+            self.assertGreater(struct.unpack_from('<h',pcm,18000)[0],0)
+            self.assertEqual(source.read_bytes(),before)
+            with self.assertRaises(ValueError):
+                export_waveform_sequence(source,destination,[(0,.5)],0,sig)
+
+    def test_sequence_bounds(self):
+        from sonalore.waveform_clip import validate_intervals
+        self.assertEqual(validate_intervals([(2,3),(0,1)]),[(2.,3.),(0.,1.)])
+        for bad in ([],[(0,1)]*21,[(0,1000),(0,1000)],[(1,0)],[(0,float('nan'))]):
+            with self.assertRaises(ValueError):
+                validate_intervals(bad)

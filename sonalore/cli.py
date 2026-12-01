@@ -83,6 +83,12 @@ def parser():
     waveclip.add_argument('end', type=float)
     waveclip.add_argument('audio_index', type=int)
     waveclip.add_argument('signature', type=json.loads)
+    sequence = sub.add_parser('export-waveform-sequence', help='Seçilen ses bölümlerini sırayla FLAC olarak birleştir')
+    sequence.add_argument('source',type=Path)
+    sequence.add_argument('destination',type=Path)
+    sequence.add_argument('intervals',type=json.loads)
+    sequence.add_argument('audio_index',type=int)
+    sequence.add_argument('signature',type=json.loads)
     ask = sub.add_parser('ask-recording', help='Yerel kanıtlarla kayıt hakkında soru sor')
     ask.add_argument('transcript', type=Path); ask.add_argument('question', type=Path); ask.add_argument('answer', type=Path)
     variant = sub.add_parser('template-ai', help='Yerel AI ile farklı rapor şablonu oluştur')
@@ -415,6 +421,11 @@ def main(argv=None):
                 data=load(path)
                 return data.get('speaker_turns') if isinstance(data,dict) else data
             print(json.dumps(score_turns(read_turns(a.reference),read_turns(a.hypothesis)),ensure_ascii=False,indent=2))
+            return 0
+        if a.command == 'export-waveform-sequence':
+            from .waveform_clip import export_waveform_sequence
+            export_waveform_sequence(a.source,a.destination,a.intervals,a.audio_index,a.signature)
+            print('OK: Birleşik FLAC klibi oluşturuldu.')
             return 0
         if a.command == 'export-waveform-clip':
             from .waveform_clip import export_waveform_clip
