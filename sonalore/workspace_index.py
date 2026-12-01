@@ -9,6 +9,8 @@ from .report import stamp
 from .review import task_id, task_states
 from .accepted_tasks import task_sections
 from .task_planning import load_plans,timing,schedule_key
+from .decision_history import load_history
+from .transcript_marks import source_marks,match_marks
 
 VIEWS = ('home', 'records', 'memory', 'graph', 'tasks', 'people', 'projects')
 
@@ -22,9 +24,13 @@ def snapshot(home, view='home', query='', limit=120, cancel=None, task_status=No
     q = terms(query[:400])
     counts = Counter()
     matches = 0
+    agenda=[]
+    marked=[]
+    recent_decisions=[]
+    dashboard_warnings=0
 
     def results():
-        nonlocal matches
+        nonlocal matches,dashboard_warnings
         for directory in report_index(home):
             if cancel is not None and cancel.is_set():
                 raise InterruptedError('Arama iptal edildi.')
@@ -70,6 +76,33 @@ def snapshot(home, view='home', query='', limit=120, cancel=None, task_status=No
             if view == 'home':
                 first=next(iter(rowmap.values()),None)
                 if first: candidates.append(hit(first,'Kayıt',first.get('text','')))
+                for entry in ledger:
+                    if entry['category']=='actions':
+                        note=next((n for n in sections.get('actions',[]) if isinstance(n,dict) and n.get('text')==entry['text'] and set(n.get('refs',[]))==set(entry['refs'])),None)
+                        if note is None: continue
+                        ident=task_id(note)
+                        state=states.get(ident,'Açık') if isinstance(states,dict) else 'Açık'
+                        plan=plans.get(ident,{'priority':'Normal','deadline':None})
+                        due=timing(plan,state)
+                        counts['tasks_completed' if state=='Tamamlandı' else 'tasks_pending']+=1
+                        if due=='Gecikmiş': counts['tasks_overdue']+=1
+                        if due=='Bugün': counts['tasks_today']+=1
+                        if state!='Tamamlandı':
+                            item=hit(rowmap[entry['ident']],entry['kind'],entry['text'],status=state,timing=due,**plan)
+                            if item: agenda.append(item)
+                            if len(agenda)>20: agenda[:]=nsmallest(10,agenda,key=schedule_key)
+                    elif entry['category']=='decisions' and len(recent_decisions)<10:
+                        item=hit(rowmap[entry['ident']],entry['kind'],entry['text'])
+                        if item: recent_decisions.append(item)
+                try:
+                    marks=source_marks(home,data)
+                    counts['marks']+=len(marks)
+                    for ident,items in match_marks(rowmap,marks).items():
+                        if len(marked)>=10: break
+                        item=hit(rowmap[ident],'İşaretli konuşma',rowmap[ident].get('text',''),evidence=' · '.join(m['note'] for m in items)[:2400])
+                        if item: marked.append(item)
+                except (OSError,ValueError,KeyError,TypeError,AttributeError):
+                    dashboard_warnings+=1
             elif view == 'people':
                 for label,row in people.items():
                     name=names.get(label) or label
@@ -108,4 +141,11 @@ def snapshot(home, view='home', query='', limit=120, cancel=None, task_status=No
 
     hits = (nsmallest(limit,results(),key=lambda h:(-h['score'],*schedule_key(h)))
             if view=='tasks' else nlargest(limit,results(),key=lambda h:h['score']))
-    return dict(counts=dict(counts),hits=hits,total=matches)
+    result=dict(counts=dict(counts),hits=hits,total=matches)
+    if view=='home':
+        try: counts['decision_reviews']=len(load_history(home))
+        except (OSError,ValueError,TypeError):
+            dashboard_warnings+=1
+        result.update(counts=dict(counts),dashboard=dict(agenda=nsmallest(10,agenda,key=schedule_key),
+                      decisions=recent_decisions,marked=marked,warnings=dashboard_warnings))
+    return result

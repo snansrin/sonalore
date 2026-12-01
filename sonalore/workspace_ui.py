@@ -72,6 +72,20 @@ class Workspace:
             self.metric_values[key]=value
             ttk.Label(tile,textvariable=value,style=f'WorkspaceMetricValue.{key}.TLabel',font=(app.family,22,'bold')).pack(anchor='w')
             ttk.Label(tile,text=label,style=f'WorkspaceMetricCaption.{key}.TLabel',font=(app.family,10)).pack(anchor='w')
+        self.home_strip=ttk.Frame(self.panel,padding=(0,2))
+        self.home_summary=tk.StringVar(master=self.root,value='')
+        ttk.Label(self.home_strip,textvariable=self.home_summary,wraplength=750).pack(anchor='w')
+        shortcuts=ttk.Frame(self.home_strip); shortcuts.pack(fill='x',pady=4)
+        ttk.Button(shortcuts,text='Geciken görevler',command=lambda:self.open_task_filter('Gecikmiş')).pack(side='left',padx=(0,4))
+        ttk.Button(shortcuts,text='Bugünkü görevler',command=lambda:self.open_task_filter('Bugün')).pack(side='left',padx=4)
+        ttk.Button(shortcuts,text='Karar geçmişi',command=self.show_decision_history).pack(side='left',padx=4)
+        ttk.Button(shortcuts,text='Anlamsal hafıza',command=self.open_semantic).pack(side='left',padx=4)
+        self.home_mode=tk.StringVar(master=self.root,value='Son kayıtlar')
+        self.home_data={}
+        self.home_rows=[]
+        self.home_choice=ttk.Combobox(self.home_strip,textvariable=self.home_mode,state='readonly',values=('Son kayıtlar','Görev gündemi','Karar adayları','İşaretli konuşmalar'),width=24)
+        self.home_choice.pack(anchor='w')
+        self.home_choice.bind('<<ComboboxSelected>>',lambda _:self.display_home())
         searchbar=ttk.Frame(self.panel); searchbar.pack(fill='x',pady=(0,10))
         ttk.Label(searchbar,text='Arşivde ara',style='WorkspaceMuted.TLabel').pack(side='top',anchor='w',pady=(0,4))
         search_controls=ttk.Frame(searchbar); search_controls.pack(fill='x')
@@ -206,9 +220,11 @@ class Workspace:
         else:
             self.semantic_button.pack_forget()
         if view=='home':
-            self.metric_strip.pack(fill='x',pady=(0,12),before=self.result_heading)
+            self.metric_strip.pack(fill='x',pady=(0,8),before=self.result_heading)
+            self.home_strip.pack(fill='x',before=self.result_heading)
         else:
             self.metric_strip.pack_forget()
+            self.home_strip.pack_forget()
         if view=='tasks':
             self.task_filter_control.pack(side='left',padx=(5,0))
             self.board_button.pack(side='left',padx=4)
@@ -233,6 +249,10 @@ class Workspace:
         cancel=self.cancel=threading.Event()
         self.results=[]; self.table.delete(*self.table.get_children()); self.select()
         self.board_button.configure(state='disabled')
+        if self.view=='home':
+            self.home_data={}; self.home_rows=[]
+            self.home_summary.set('Arşiv hesaplanıyor…')
+            self.home_choice.configure(state='disabled')
         for value in self.metric_values.values(): value.set('—')
         self.status.set('Yerel arşiv okunuyor…')
         view,query=self.view,self.query.get()
@@ -261,6 +281,13 @@ class Workspace:
         self.result_total=result['total']
         self.board_button.configure(state='normal' if self.view=='tasks' and self.results else 'disabled')
         for key,value in self.metric_values.items(): value.set(str(counts.get(key,0)))
+        if self.view=='home':
+            self.home_rows=list(self.results)
+            self.home_data=result.get('dashboard',{})
+            self.home_summary.set(f"Bekleyen: {counts.get('tasks_pending',0)} · Geciken: {counts.get('tasks_overdue',0)} · Bugün: {counts.get('tasks_today',0)} · Tamamlanan: {counts.get('tasks_completed',0)} · Zaman işaretleri: {counts.get('marks',0)} · Karar incelemeleri: {counts.get('decision_reviews','—')}"+(' · Bazı kaynaklar okunamadı' if self.home_data.get('warnings') else ''))
+            self.home_choice.configure(state='readonly')
+            self.display_home()
+            return
         for i,r in enumerate(self.results):
             kind=r['kind']
             if self.view=='tasks':
@@ -273,6 +300,26 @@ class Workspace:
         else:
             self.status.set('Bu görünümde eşleşen kaynak yok. Arama sözcüklerini değiştirin.')
         self.graph.configure(state='normal' if self.results else 'disabled')
+
+    def open_task_filter(self,state):
+        self.switch('tasks')
+        if self.view=='tasks':
+            self.task_filter.set(state)
+            self.run()
+
+    def display_home(self):
+        if self.view!='home':
+            return
+        mode=self.home_mode.get()
+        mapping={'Görev gündemi':'agenda','Karar adayları':'decisions','İşaretli konuşmalar':'marked'}
+        self.results=list(self.home_data.get(mapping[mode],[])) if mode in mapping else list(self.home_rows)
+        self.table.delete(*self.table.get_children())
+        for i,row in enumerate(self.results):
+            kind=row.get('timing',row['kind'])
+            self.table.insert('','end',iid=str(i),values=(row['title'],row['time'],kind,row['text'][:240]))
+        self.result_heading.configure(text=mode)
+        self.status.set(f'{len(self.results)} sonuç · '+('Son kayıt araması' if mode=='Son kayıtlar' else 'Arşiv geneli · en fazla 10 sonuç'))
+        self.select()
 
     def current(self):
         selection=self.table.selection()
