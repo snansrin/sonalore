@@ -22,7 +22,9 @@ PROMPT=('Tamamen kurgusal bir kütüphane projesi düşün. '
         'Başka bir kaynağa veya kişisel bilgiye ihtiyaç yok.')
 
 
-def benchmark(model,request=api):
+def benchmark(model,request=api,*,release_after=False):
+    if type(release_after) is not bool:
+        raise ValueError('Bellek boşaltma tercihi geçersiz.')
     if not isinstance(model,str) or len(model)>120 or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._/:\-]*',model):
         raise ValueError('Yerel model adı geçersiz.')
     local_model_name(model)
@@ -32,11 +34,14 @@ def benchmark(model,request=api):
     check_model_info(call('/api/show',{'model':model},15))
     hardware=hardware_snapshot()
     runs=[]
-    for _ in range(2):
+    for turn in range(2):
         check_cancel()
         start=time.perf_counter()
-        result=call('/api/generate',dict(model=model,prompt=PROMPT,stream=False,
-                    options=dict(temperature=0,seed=42,num_ctx=CONTEXT,num_predict=PREDICT)),120)
+        payload=dict(model=model,prompt=PROMPT,stream=False,
+                     options=dict(temperature=0,seed=42,num_ctx=CONTEXT,num_predict=PREDICT))
+        if release_after and turn==1:
+            payload['keep_alive']=0
+        result=call('/api/generate',payload,120)
         elapsed=time.perf_counter()-start
         if not isinstance(result,dict) or result.get('done') is not True or result.get('error'):
             raise ValueError('Model benchmark yanıtı tamamlanmadı.')
@@ -54,7 +59,7 @@ def token_rate(run):
     return run['tokens']*1e9/run['generation_ns']
 
 
-def benchmark_worker(model,cancel,events,home=None):
+def benchmark_worker(model,cancel,events,home=None,*,release_after=False):
     try:
         if cancel.is_set():
             return
@@ -63,7 +68,10 @@ def benchmark_worker(model,cancel,events,home=None):
             output=root/'result.json'
             stop=root/'cancel'
             env=dict(os.environ,SONALORE_CANCEL_FILE=str(stop),SONALORE_PROGRESS='0')
-            with subprocess.Popen([sys.executable,'-m','sonalore.ollama_benchmark',model,str(output)],
+            command=[sys.executable,'-m','sonalore.ollama_benchmark',model,str(output)]
+            if release_after:
+                command.append('--release-after')
+            with subprocess.Popen(command,
                                   stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env,
                                   creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as process:
                 deadline=time.monotonic()+280
@@ -101,4 +109,4 @@ def benchmark_worker(model,cancel,events,home=None):
 
 
 if __name__=='__main__':
-    save(Path(sys.argv[2]),benchmark(sys.argv[1]))
+    save(Path(sys.argv[2]),benchmark(sys.argv[1],release_after=sys.argv[3:]==['--release-after']))
