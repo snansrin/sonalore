@@ -414,6 +414,7 @@ class Studio:
         self.more_menu.add_command(label='Rapor sürümleri', command=self.show_report_history)
         self.more_menu.add_command(label='Depolama ve modeller', command=self.show_storage)
         self.more_menu.add_command(label='Yedekle / geri yükle', command=self.show_backup)
+        self.more_menu.add_command(label='Özet doğruluğunu denetle', command=self.show_summary_audit)
         self.more_menu.add_command(label='Yarım kalan kayıtları kurtar', command=lambda:open_capture_recovery(self))
         self.more_menu.add_command(label='Kaynağı yeniden bağla',command=self.relink_source)
         self.more_menu.add_command(label='İki sesi ayır (deneysel)',command=self.open_isolation)
@@ -723,6 +724,10 @@ class Studio:
             self.settings_window.withdraw()
             self.advanced_button.focus_set()
         self.advanced_button.configure(text='Ayarları kapat' if self.advanced_visible else 'Analiz ayarları')
+
+    def show_summary_audit(self):
+        from .summary_audit_window import open_audit
+        return open_audit(self)
 
     def show_backup(self):
         from .backup_window import open_backup
