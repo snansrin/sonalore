@@ -8,6 +8,7 @@ from tkinter import font, messagebox, ttk
 
 from .help_guide import LANGUAGES
 from .live_preview import METER_HZ, METER_SECONDS
+from .signal_meter import BAND_LABELS, dbfs, signal_status
 from .recorder import Recording, microphones, capture_pending, mark_capture_queued
 from .report import stamp
 from .ui_theme import ACCENT, DARK, INK, LINE, MUTED, PAPER, WHITE
@@ -31,6 +32,7 @@ class RecorderPanel:
         self.timer = self.session = self.saved = None
         self.preview_deadline = None
         self.levels = []
+        self.spectrum = ()
         self.playback_view = None
         self.seconds = 0
         self.devices = []
@@ -66,6 +68,8 @@ class RecorderPanel:
         self.status_label.pack(side='left', fill='x', expand=True)
         self.level_label = tk.Label(info, textvariable=self.level, font=(app.family, 9))
         self.level_label.pack(side='right')
+        self.signal_canvas = tk.Canvas(self.surface, height=48, highlightthickness=0)
+        self.signal_canvas.bind('<Configure>', self.draw_signal)
         controls = tk.Frame(self.surface)
         controls.pack(fill='x')
         self.choice = ttk.Combobox(controls, state='disabled', width=15)
@@ -118,6 +122,8 @@ class RecorderPanel:
         self.status_label.configure(bg=surface, fg=recording_color if active else muted)
         self.level_label.configure(bg=surface, fg=muted)
         self.active_mic.configure(bg=surface, fg=ink)
+        if self.signal_canvas.winfo_ismapped():
+            self.draw_signal()
         canvas = self.canvas
         canvas.configure(bg=colors.get(PAPER,PAPER))
         canvas.delete('all')
@@ -145,6 +151,25 @@ class RecorderPanel:
                 canvas.create_line(x, plot_height, x, plot_height+3, fill=border)
                 canvas.create_text(x, height-6, text=stamp(second)[:8], fill=muted, font=(self.app.family, 8))
         canvas.create_line(width-1, 0, width-1, plot_height, fill=accent)
+
+    def draw_signal(self, event=None):
+        canvas = self.signal_canvas
+        dark = getattr(self.app, 'dark', False)
+        bg, ink, accent = ('#17212b','#c9d5e5','#91b5fa') if dark else ('#f4f6f9','#425572','#2158b4')
+        canvas.configure(bg=bg)
+        canvas.delete('all')
+        width, height = max(1,canvas.winfo_width()), max(1,canvas.winfo_height())
+        if not self.spectrum:
+            canvas.create_text(width/2,height/2,text='Frekans spektrumu hazırlanıyor…',fill=ink,
+                               font=(self.app.family,8))
+            return
+        step=width/len(BAND_LABELS)
+        bottom=max(1,height-15)
+        for i,(label,level) in enumerate(zip(BAND_LABELS,self.spectrum)):
+            x=(i+.5)*step
+            top=bottom-max(1,(bottom-3)*max(0,min(1,(level+90)/90)))
+            canvas.create_rectangle(x-step*.29,top,x+step*.29,bottom,fill=accent,outline='')
+            canvas.create_text(x,height-7,text=label,fill=ink,font=(self.app.family,8))
 
     def poll_devices(self):
         self.timer = None
@@ -185,6 +210,9 @@ class RecorderPanel:
             self.playback_view.destroy()
             self.playback_view = None
         self.levels.clear()
+        self.spectrum = ()
+        self.signal_canvas.pack(fill='x', pady=(0,4), before=self.choice.master)
+        self.draw_signal()
         self.seconds = 0
         self.elapsed.set('00:00:00')
         self.level.set('')
@@ -243,8 +271,12 @@ class RecorderPanel:
                 self.draw()
                 if levels:
                     peak, rms = levels[-1]
-                    self.level.set('Seviye çok yüksek' if peak >= .98 else
-                                   f'{20*math.log10(max(rms, 1e-6)):.0f} dBFS')
+                    self.level.set(f'RMS {dbfs(rms):.0f} · Tepe {dbfs(peak):.0f} dBFS · {signal_status(peak,rms)}')
+            if hasattr(recording.preview, 'spectrum_snapshot'):
+                spectrum=recording.preview.spectrum_snapshot()
+                if spectrum != self.spectrum:
+                    self.spectrum=spectrum
+                    self.draw_signal()
             if self.live.get():
                 self.update_preview(recording.preview)
         if recording.poll() is None:
@@ -271,6 +303,7 @@ class RecorderPanel:
         if recording.process.stdin:
             recording.process.stdin.close()
         self.session = self.app.recording_session = None
+        self.signal_canvas.pack_forget()
         self.stop.pack_forget()
         self.active_mic.pack_forget()
         self.choice.configure(state='readonly')
