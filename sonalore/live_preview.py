@@ -14,7 +14,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from .signal_meter import pcm_spectrum
+from .signal_meter import pcm_spectrum, RecordingStats
 
 RATE=16000
 SECONDS=8
@@ -94,6 +94,8 @@ class LivePreview:
         self.level_lock=threading.Lock()
         self.sample_count=0
         self.spectrum=()
+        self.stats=RecordingStats()
+        self.meter_complete=False
         try:
             if not enabled: raise StopIteration
             self.process=subprocess.Popen([sys.executable,'-u','-m','sonalore.live_preview',language],
@@ -127,13 +129,24 @@ class LivePreview:
         with self.level_lock:
             return self.spectrum
 
+    def quality_snapshot(self):
+        with self.level_lock:
+            return self.stats.summary(self.meter_complete)
+
     def drain(self):
         index=0; chunk=bytearray()
         meter_frame=0
+        stats=RecordingStats()
+        with self.level_lock:
+            self.stats=stats
+            self.meter_complete=False
         try:
             while True:
                 data=self.stream.read(METER_BYTES)
-                if not data: break
+                if not data:
+                    with self.level_lock:
+                        self.meter_complete=True
+                    break
                 level=pcm_levels(data)
                 # Bounded optional visual analysis at 5 Hz, no buffering of raw audio.
                 spectrum=pcm_spectrum(data) if meter_frame%4==0 else None
@@ -141,6 +154,7 @@ class LivePreview:
                 with self.level_lock:
                     self.levels.append(level)
                     self.sample_count+=len(data)//2
+                    stats.add(*level,len(data)//2)
                     if spectrum is not None:
                         self.spectrum=spectrum
                 if self.closed.is_set() or self.process is None or self.process.poll() is not None:

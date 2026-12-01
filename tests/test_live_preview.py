@@ -113,3 +113,18 @@ class LivePreviewTests(unittest.TestCase):
         self.assertEqual(seconds,METER_SECONDS+1)
         self.assertEqual(levels,[(0.,0.)]*(METER_SECONDS*METER_HZ))
         reader.close()
+
+    def test_quality_summary_covers_all_pcm_not_only_rolling_window(self):
+        import struct
+        from sonalore.live_preview import LivePreview, METER_BYTES
+        frames=140
+        silence=bytes(METER_BYTES)
+        loud=struct.pack('<h',16384)*(METER_BYTES//2)
+        reader=LivePreview(io.BytesIO(silence*20+loud*(frames-20)),'tr',enabled=False)
+        self.assertTrue(reader.input_finished.wait(5))
+        summary=reader.quality_snapshot()
+        self.assertEqual(summary['measured_seconds'],7.)
+        self.assertAlmostEqual(summary['low_signal_percent'],100/7,delta=.01)
+        self.assertTrue(summary['meter_complete'])
+        self.assertEqual(len(reader.snapshot()),120)
+        reader.close()

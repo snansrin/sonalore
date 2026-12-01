@@ -19,3 +19,19 @@ class SignalMeterTests(unittest.TestCase):
         self.assertEqual(dbfs(0),-90)
         self.assertEqual(signal_status(.99,.2),'Tepe sınıra yakın')
         self.assertEqual(signal_status(0,0),'Çok düşük sinyal')
+
+    def test_recording_stats_are_sample_weighted_and_bounded(self):
+        from sonalore.signal_meter import RecordingStats
+        stats=RecordingStats()
+        self.assertIsNone(stats.summary())
+        stats.add(0,0,800)
+        stats.add(.5,.5,800)
+        stats.add(1.,.5,400)
+        summary=stats.summary(True)
+        self.assertEqual(summary['measured_seconds'],.125)
+        self.assertEqual(summary['low_signal_percent'],40.)
+        self.assertEqual(summary['near_limit_percent'],20.)
+        self.assertEqual(summary['peak_dbfs'],0.)
+        self.assertAlmostEqual(summary['rms_dbfs'],10*math.log10(.15),delta=.01)
+        self.assertTrue(summary['meter_complete'])
+        self.assertFalse(stats.summary()['meter_complete'])

@@ -54,3 +54,36 @@ def signal_status(peak, rms):
     if rms < .01:
         return 'Düşük sinyal'
     return 'Sinyal mevcut'
+
+
+class RecordingStats:
+    """Constant-memory, sample-weighted statistics of the 16 kHz mono meter."""
+    def __init__(self):
+        self.samples = 0
+        self.energy = 0.
+        self.peak = 0.
+        self.quiet_samples = 0
+        self.near_limit_samples = 0
+
+    def add(self, peak, rms, count):
+        if count <= 0:
+            return
+        self.samples += count
+        self.energy += rms*rms*count
+        self.peak = max(self.peak, peak)
+        # Count time spent in low-RMS / near-full-scale peak windows,
+        # not speech activity or the number of individually clipped samples.
+        if rms < .001:
+            self.quiet_samples += count
+        if peak >= .98:
+            self.near_limit_samples += count
+
+    def summary(self, complete=False):
+        if not self.samples:
+            return None
+        return dict(version=1, rate=RATE, measured_seconds=self.samples/RATE,
+                    meter_complete=bool(complete), rms_dbfs=round(dbfs(math.sqrt(self.energy/self.samples)),2),
+                    peak_dbfs=round(dbfs(self.peak),2),
+                    low_signal_percent=round(100*self.quiet_samples/self.samples,2),
+                    near_limit_percent=round(100*self.near_limit_samples/self.samples,2),
+                    low_signal_rms_threshold=.001, near_limit_peak_threshold=.98)

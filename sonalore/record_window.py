@@ -11,6 +11,7 @@ from .live_preview import METER_HZ, METER_SECONDS
 from .signal_meter import BAND_LABELS, dbfs, signal_status
 from .recorder import Recording, microphones, capture_pending, mark_capture_queued
 from .report import stamp
+from .core import save
 from .ui_theme import ACCENT, DARK, INK, LINE, MUTED, PAPER, WHITE
 
 
@@ -31,6 +32,8 @@ class RecorderPanel:
         self.events = queue.Queue()
         self.timer = self.session = self.saved = None
         self.preview_deadline = None
+        self.meter_deadline = None
+        self.quality = None
         self.levels = []
         self.spectrum = ()
         self.playback_view = None
@@ -70,6 +73,7 @@ class RecorderPanel:
         self.level_label.pack(side='right')
         self.signal_canvas = tk.Canvas(self.surface, height=48, highlightthickness=0)
         self.signal_canvas.bind('<Configure>', self.draw_signal)
+        self.quality_button = ttk.Button(self.surface, text='Kayıt sinyal raporu', command=self.show_quality)
         controls = tk.Frame(self.surface)
         controls.pack(fill='x')
         self.choice = ttk.Combobox(controls, state='disabled', width=15)
@@ -204,6 +208,9 @@ class RecorderPanel:
             return
         self.app.recording_session = self.session
         self.preview_deadline = None
+        self.meter_deadline = None
+        self.quality = None
+        self.quality_button.pack_forget()
         self.app.stop_player()
         self.saved = None
         if self.playback_view is not None:
@@ -285,6 +292,14 @@ class RecorderPanel:
             self.timer = self.window.after(80, self.tick)
             return
         preview = recording.preview
+        if preview is not None and hasattr(preview, 'input_finished') and not preview.input_finished.is_set():
+            now = monotonic()
+            if self.meter_deadline is None:
+                self.meter_deadline = now + 1
+            if now < self.meter_deadline:
+                self.status.set('Sinyal ölçümleri tamamlanıyor…')
+                self.timer = self.window.after(80, self.tick)
+                return
         if self.live.get() and preview is not None and preview.process is not None:
             if not preview.finished.is_set():
                 now = monotonic()
@@ -323,6 +338,7 @@ class RecorderPanel:
             else:
                 self.status.set('Ses kaydedildi · kuyruk onayı alınamadı; kurtarma listesinde korunuyor')
             self.level.set('Son 6 saniye')
+            self.save_quality(recording)
             self.play.pack(side='right', padx=(5, 0))
             if self.embedded:
                 self.close_button.configure(text='Analize dön')
@@ -332,6 +348,37 @@ class RecorderPanel:
             messagebox.showwarning('Kayıt tamamlanamadı', f'Kayıt klasörü: {recording.path.parent}\nGünlük: {recording.log.name}',
                                    parent=self.window)
         self.draw()
+
+    def save_quality(self, recording):
+        preview = recording.preview
+        if preview is None or not hasattr(preview, 'quality_snapshot'):
+            return
+        self.quality = preview.quality_snapshot()
+        if not self.quality:
+            return
+        self.quality_saved = False
+        try:
+            save(recording.path.parent/'signal-quality.json', self.quality)
+            self.quality_saved = True
+        except OSError:
+            pass  # The original audio and queue remain usable.
+        self.quality_button.pack(anchor='w', pady=(3,0))
+
+    def show_quality(self):
+        q = self.quality
+        if not q:
+            return
+        detail = (
+            f"Ölçülen süre: {stamp(q['measured_seconds'])[:8]}\n"
+            f"Ortalama RMS: {q['rms_dbfs']:.2f} dBFS\n"
+            f"En yüksek tepe: {q['peak_dbfs']:.2f} dBFS\n"
+            f"Çok düşük sinyal pencereleri: %{q['low_signal_percent']:.2f}\n"
+            f"Tepe sınıra yakın pencereler: %{q['near_limit_percent']:.2f}\n\n"
+            "16 kHz mono önizleme ölçümü; konuşma tespiti veya kesin kırpılma ölçümü değildir.\n"
+            + ('PCM akışı sona ulaştı.' if q['meter_complete'] else 'Ölçüm kısmi olabilir.')
+            + ('\nYerel rapor: signal-quality.json' if self.quality_saved else '\nRapor dosyası kaydedilemedi.')
+        )
+        messagebox.showinfo('Kayıt sinyal raporu', detail, parent=self.window)
 
     def listen(self):
         if self.saved is not None:
