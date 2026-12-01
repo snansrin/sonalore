@@ -1,6 +1,7 @@
 """A user-triggered synthetic benchmark; results stay separate from report history."""
 import queue
 import threading
+from .benchmark_gate import start_benchmark,benchmark_busy
 import tkinter as tk
 from tkinter import ttk,messagebox
 from .ollama_benchmark import benchmark_worker,token_rate,CONTEXT,PREDICT
@@ -119,22 +120,34 @@ def open_benchmark(parent,model,busy,*,home=None):
     def run():
         nonlocal cancel,timer,active
         model=name.get().strip()
-        if active or not model or count>=MAX_RUNS or busy():
+        if active or not model or count>=MAX_RUNS:
+            return
+        if busy() or benchmark_busy():
+            status.configure(text='Başka bir analiz veya benchmark devam ediyor; bitince yeniden deneyin.')
             return
         release=release_after.get()
         warning=' Son tur bitince bu model için bellek boşaltma istenecektir; diğer uygulamalar etkilenebilir.' if release else ''
         if not messagebox.askyesno('Yerel benchmark','Bu test CPU/GPU ve RAM kullanacaktır. Tamamlanan ölçümler ve temel donanım bilgileri yerel geçmişe kaydedilir. Başka model işlemi olmadığından emin olun.'+warning+' Başlatılsın mı?',parent=win):
             return
         if busy():
+            status.configure(text='Analiz devam ediyor; bitince yeniden deneyin.')
             return
-        cancel=threading.Event()
+        pending=threading.Event()
+        try:
+            thread=start_benchmark(benchmark_worker,args=(model,pending,events,home),kwargs={'release_after':release})
+        except RuntimeError:
+            status.configure(text='Benchmark iş parçacığı başlatılamadı.')
+            return
+        if thread is None:
+            status.configure(text='Başka bir benchmark henüz tamamlanmadı.')
+            return
+        cancel=pending
         active=True
         start.configure(state='disabled'); name.configure(state='disabled'); stop.configure(state='normal')
         refresh.configure(state='disabled')
         status.configure(text='Yerel model doğrulanıyor ve iki ölçüm turu çalışıyor…')
         release_check.configure(state='disabled')
         running_status.configure(text='Bellek bilgisi eski olabilir; benchmark sonrasında yeniden sorgulayın.')
-        threading.Thread(target=benchmark_worker,args=(model,cancel,events,home),kwargs={'release_after':release},daemon=True).start()
         timer=win.after(100,poll)
 
     def close(event):
