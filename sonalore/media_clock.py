@@ -83,17 +83,37 @@ def source_filter(rate):
     return f'aresample={rate}:async=1:first_pts=0'
 
 
-def interval_pcm(path,start,end,*,audio_index=0,rate=16000,timeout=30):
+def interval_command(path,start,end,*,audio_index=0,rate=16000):
     """Use the same normalized source clock as ASR, including pre-audio silence."""
     start,end=float(start),float(end)
     if not (math.isfinite(start) and math.isfinite(end) and 0<=start<end):
         raise ValueError('Kaynak zaman aralığı geçersiz.')
     path=Path(path).resolve(strict=True)
     if not path.is_file(): raise ValueError('Kaynak ses dosyası bulunamadı.')
-    args=['ffmpeg','-nostdin','-v','error','-protocol_whitelist','file,pipe,crypto',
+    return ['ffmpeg','-nostdin','-v','error','-protocol_whitelist','file,pipe,crypto',
           '-i',str(path),'-map','0:'+audio_selector(audio_index),'-vn',
           '-af',source_filter(rate)+f',atrim=start={start}:end={end},asetpts=PTS-STARTPTS',
           '-t',str(end-start),'-ac','1','-ar',str(rate),'-f','s16le','-c:a','pcm_s16le','pipe:1']
+ 
+
+def interval_pcm(path,start,end,*,audio_index=0,rate=16000,timeout=30):
+    args=interval_command(path,start,end,audio_index=audio_index,rate=rate)
     result=subprocess.run(args,capture_output=True,check=True,timeout=timeout,
                           creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     return result.stdout
+
+
+def interval_pcm_to(path,start,end,output,*,audio_index=0,rate=16000,timeout=30):
+    """Decode into an empty seekable binary stream without collecting PCM in RAM."""
+    args=interval_command(path,start,end,audio_index=audio_index,rate=rate)
+    subprocess.run(args,stdout=output,stderr=subprocess.DEVNULL,check=True,timeout=timeout,
+                   creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    output.seek(0,2)
+    size=output.tell()
+    output.seek(0)
+    if size%2:
+        raise ValueError('Eksik PCM örneği.')
+    # A small tolerance permits resampler rounding, but not unexpected unbounded output.
+    if size//2>math.ceil((float(end)-float(start))*rate)+2:
+        raise ValueError('PCM çıktısı beklenen süreyi aşıyor.')
+    return size//2

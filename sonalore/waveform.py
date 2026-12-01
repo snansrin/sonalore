@@ -1,9 +1,10 @@
 """Bounded local waveform preview of a real source-audio interval."""
 import math
 import sys
+import tempfile
 from array import array
 from pathlib import Path
-from .media_clock import interval_pcm, probe_media
+from .media_clock import interval_pcm, interval_pcm_to, probe_media
 
 RATE = 8000
 MAX_SECONDS = 30
@@ -39,6 +40,35 @@ def amplitude_bins(data, width):
     return peaks,rms
 
 
+PCM_CHUNK=8192
+
+
+def stream_amplitude_bins(stream,count,width):
+    """Exact existing bin boundaries with a fixed maximum PCM read size."""
+    if not 1<=width<=count:
+        raise ValueError('Geçersiz ses örneği sayısı.')
+    peaks,rms=[],[]
+    for i in range(width):
+        size=(i+1)*count//width-i*count//width
+        remaining=size
+        peak=energy=0
+        while remaining:
+            take=min(PCM_CHUNK,remaining)
+            raw=stream.read(take*2)
+            if len(raw)!=take*2:
+                raise ValueError('Eksik PCM örneği.')
+            values=array('h',raw)
+            if sys.byteorder!='little':
+                values.byteswap()
+            for sample in values:
+                peak=max(peak,abs(sample))
+                energy+=sample*sample
+            remaining-=take
+        peaks.append(peak/32768)
+        rms.append(math.sqrt(energy/size)/32768)
+    return peaks,rms
+
+
 def playback_waveform(path, start, duration=None, *, audio_index=0):
     """Real local peaks for at most the first 30 minutes of this playback."""
     start = float(start)
@@ -56,13 +86,11 @@ def playback_waveform(path, start, duration=None, *, audio_index=0):
         end = min(end, start + duration)
     if end <= start:
         raise ValueError('Bu aralıkta ses yok.')
-    data = array('h', interval_pcm(path, start, end, audio_index=audio_index,
-                                  rate=OVERVIEW_RATE, timeout=30))
-    if sys.byteorder != 'little':
-        data.byteswap()
-    if not data:
-        raise ValueError('Bu aralıkta ses örneği bulunamadı.')
-    width = min(OVERVIEW_BINS, len(data))
-    peaks,rms = amplitude_bins(data,width)
-    return dict(start=start, end=min(end, start+len(data)/OVERVIEW_RATE), peaks=peaks, rms=rms,
+    with tempfile.TemporaryFile(mode='w+b') as pcm:
+        count=interval_pcm_to(path,start,end,pcm,audio_index=audio_index,
+                              rate=OVERVIEW_RATE,timeout=30)
+        if not count:
+            raise ValueError('Bu aralıkta ses örneği bulunamadı.')
+        peaks,rms=stream_amplitude_bins(pcm,count,min(OVERVIEW_BINS,count))
+    return dict(start=start, end=min(end, start+count/OVERVIEW_RATE), peaks=peaks, rms=rms,
                 source_end=total if total is not None and total > 0 else None)

@@ -34,3 +34,22 @@ class WaveformTests(unittest.TestCase):
             self.assertAlmostEqual(clipped['end'],1.5,places=2)
             self.assertEqual(path.read_bytes(),original)
             with self.assertRaises(ValueError): waveform(path,2,1)
+
+
+    def test_stream_bins_match_exact_array_measurements(self):
+        import io
+        from array import array
+        from sonalore.waveform import amplitude_bins,stream_amplitude_bins,PCM_CHUNK
+        samples=[-32768,0,32767,-100,400]*10001+[7,8]
+        data=struct.pack('<'+str(len(samples))+'h',*samples)
+        class Bounded(io.BytesIO):
+            def read(self,size=-1):
+                if not 0<size<=PCM_CHUNK*2:
+                    raise AssertionError('Unbounded PCM read')
+                return super().read(size)
+        self.assertEqual(stream_amplitude_bins(Bounded(data),len(samples),3),
+                         amplitude_bins(array('h',samples),3))
+        with self.assertRaises(ValueError):
+            stream_amplitude_bins(Bounded(data[:-1]),len(samples),3)
+        with self.assertRaises(ValueError):
+            stream_amplitude_bins(Bounded(b''),0,1)
