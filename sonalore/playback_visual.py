@@ -9,7 +9,9 @@ import time
 import weakref
 from pathlib import Path
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, simpledialog
+from .waveform_marks import marker_file, read_markers, set_marker
+from .marker_dialog import MarkerDialog
 
 from .report import stamp
 from .review import verify_playback_source
@@ -78,6 +80,8 @@ class PlaybackVisual:
         self.zoom_seconds = None
         self.selection = None
         self.drag = None
+        self.marks = []
+        self.marks_path = None
         self.active = False
         self.speed = 1.0
         self.started = 0.0
@@ -111,6 +115,10 @@ class PlaybackVisual:
         view.export_button.pack(side='left')
         view.clear_button = ttk.Button(clip_controls, text='Seçimi temizle', command=self.clear_selection)
         view.clear_button.pack(side='left', padx=(4,0))
+        view.mark_button = ttk.Button(clip_controls, text='İşaret +', command=self.add_mark)
+        view.mark_button.pack(side='left', padx=(4,0))
+        view.marks_button = ttk.Button(clip_controls, text='İşaretler', command=self.open_marks)
+        view.marks_button.pack(side='left', padx=(4,0))
         view.bind('<Button-1>', self.seek_event)
         view.bind('<Shift-Button-1>', self.select_start)
         view.bind('<Shift-B1-Motion>', self.select_motion)
@@ -134,7 +142,7 @@ class PlaybackVisual:
         # Release sibling widget references and the editor callback on the UI thread.
         for name in ('caption', 'pause_button', 'back_button', 'forward_button',
                      'zoom_button', 'overview_button', 'clip_button', 'export_button',
-                     'clear_button', 'on_position'):
+                     'clear_button', 'mark_button', 'marks_button', 'on_position'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -149,6 +157,13 @@ class PlaybackVisual:
         stat = self.path.stat()
         self.signature = [stat.st_size, stat.st_mtime_ns, stat.st_ino]
         self.audio_index = audio_index
+        self.marks, self.marks_path = [], None
+        if hasattr(self.app, 'home'):
+            try:
+                self.marks_path = marker_file(self.app.home, self.path, self.signature, audio_index)
+                self.marks = read_markers(self.marks_path)
+            except (OSError, ValueError):
+                self.marks_path = None
         self.limit = None if duration is None else float(start)+float(duration)
         self.paused = False
         self.source_name = self.path.name
@@ -185,6 +200,7 @@ class PlaybackVisual:
         self.state = 'idle'
         self.active = self.paused = False
         self.path = self.signature = None
+        self.marks, self.marks_path = [], None
         self.redraw()
 
     def poll(self, active):
@@ -320,6 +336,40 @@ class PlaybackVisual:
                         str(source), destination, str(start), str(end), str(ordinal), json.dumps(signature)],
                        cwd=self.app.home, kind='clip')
 
+    def add_mark(self):
+        if not self.data or self.marks_path is None or not self.source_valid():
+            return
+        parent = self.app.root.grab_current() or self.app.root
+        identity = self.marks_path
+        position = max(self.data['start'], min(self.position, self.data['end']-.001))
+        note = simpledialog.askstring('Zaman işareti', f'{stamp(position)} · Not:',
+                                      parent=parent, initialvalue='İşaret')
+        if note is None or self.marks_path != identity or not self.source_valid():
+            return
+        try:
+            self.marks = set_marker(identity, position, note)
+        except (OSError, ValueError) as exc:
+            messagebox.showwarning('Zaman işareti', str(exc), parent=parent)
+        self.redraw()
+
+    def open_marks(self):
+        if not self.marks or self.marks_path is None or not self.source_valid():
+            return
+        parent = self.app.root.grab_current() or self.app.root
+        identity = self.marks_path
+        result = MarkerDialog(parent, list(self.marks)).result
+        if not result or self.marks_path != identity or not self.source_valid():
+            return
+        action, ms = result
+        if action == 'remove':
+            try:
+                self.marks = set_marker(identity, ms/1000, None)
+            except (OSError, ValueError) as exc:
+                messagebox.showwarning('Zaman işareti', str(exc), parent=parent)
+            self.redraw()
+        else:
+            self.app.play(self.path, ms/1000, audio_index=self.audio_index)
+
     def seek_event(self, event):
         if self.data and (self.active or self.paused):
             event.widget.focus_set()
@@ -410,7 +460,18 @@ class PlaybackVisual:
             label += f' · Seçim {stamp(start)[:8]} – {stamp(end)[:8]}'
         elif data:
             label += ' · Shift+sürükle: bölüm seç'
+        if data and self.marks:
+            span = data['end']-data['start']
+            width = max(1, view.winfo_width())
+            for mark in self.marks:
+                position = mark['ms']/1000
+                if data['start'] <= position < data['end']:
+                    x = (position-data['start'])/span*width
+                    view.create_line(x, 0, x, view.winfo_height(), fill='#d69b37', width=1)
+                    view.create_polygon(x-4, 0, x+4, 0, x, 7, fill='#d69b37', outline='')
         view.caption.configure(text=label)
+        view.mark_button.configure(state='normal' if data and self.marks_path else 'disabled')
+        view.marks_button.configure(text=f'İşaretler ({len(self.marks)})', state='normal' if self.marks else 'disabled')
         view.clip_button.configure(state='normal' if data and self.selection else 'disabled')
         view.export_button.configure(state='normal' if data and self.selection else 'disabled')
         view.clear_button.configure(state='normal' if self.selection else 'disabled')
