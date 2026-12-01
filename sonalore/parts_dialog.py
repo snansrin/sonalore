@@ -4,7 +4,7 @@ import queue
 import threading
 from .part_waveforms import load_part_peaks, visible_peaks, reorder_part
 from tkinter import ttk, simpledialog, messagebox
-from .part_history import PartHistory, split_part, replace_part, sequence_layout
+from .part_history import PartHistory, split_part, replace_part, sequence_layout, trim_edge
 
 from .report import stamp
 
@@ -29,13 +29,25 @@ class PartsDialog(simpledialog.Dialog):
         self.peak_cancel=threading.Event()
         self.peak_timer=None
         self.drag=None
+        self.trim_drag=None
+        self.timeline_zoom=1
         super().__init__(parent,'Ses bölümlerini düzenle')
 
     def body(self,master):
         ttk.Label(master,text='Çıktı sırası yukarıdan aşağıya · orijinal kayıt değişmez.').pack(anchor='w')
-        ttk.Label(master,text='Çıktı zaman çizelgesi · tıkla, sürükle ve sırala').pack(anchor='w')
+        toolbar=ttk.Frame(master)
+        toolbar.pack(fill='x')
+        ttk.Label(toolbar,text='Kenar: kırp · orta: sırala').pack(side='left')
+        self.zoom_label=ttk.Label(toolbar,text='1×')
+        self.zoom_label.pack(side='right',padx=4)
+        ttk.Button(toolbar,text='+',width=3,command=lambda:self.zoom_timeline(2)).pack(side='right')
+        ttk.Button(toolbar,text='−',width=3,command=lambda:self.zoom_timeline(.5)).pack(side='right')
+        ttk.Button(toolbar,text='Sığdır',command=lambda:self.zoom_timeline(0)).pack(side='right')
         self.timeline=tk.Canvas(master,height=90,width=580,bg='#17212b',highlightthickness=0)
         self.timeline.pack(fill='x',pady=(3,0))
+        scroll=ttk.Scrollbar(master,orient='horizontal',command=self.timeline.xview)
+        scroll.pack(fill='x')
+        self.timeline.configure(xscrollcommand=scroll.set)
         self.timeline.bind('<Configure>',lambda event:self.draw_timeline())
         self.timeline.bind('<Button-1>',self.select_timeline)
         self.timeline.bind('<B1-Motion>',self.drag_timeline)
@@ -93,6 +105,7 @@ class PartsDialog(simpledialog.Dialog):
         return int(selected[0]) if selected else -1
 
     def refresh(self,index):
+        self.drag=self.trim_drag=None
         self.table.delete(*self.table.get_children())
         for i,(a,b) in enumerate(self.parts):
             self.table.insert('','end',iid=str(i),values=(i+1,stamp(a),stamp(b),stamp(b-a)))
@@ -119,9 +132,11 @@ class PartsDialog(simpledialog.Dialog):
         canvas.delete('all')
         rows=sequence_layout(self.parts)
         if not rows:
+            canvas.configure(scrollregion=(0,0,max(1,canvas.winfo_width()),90))
             canvas.create_text(8,25,text='Bölüm yok',fill='#cbd5e1',anchor='w')
             return
-        width=max(1,canvas.winfo_width()-16)
+        width=self.timeline_width()
+        canvas.configure(scrollregion=(0,0,width+16,90))
         total=rows[-1][1]
         selected=self.index()
         for i,(a,b,_,_) in enumerate(rows):
@@ -136,46 +151,101 @@ class PartsDialog(simpledialog.Dialog):
                 x=x1+fraction*(x2-x1)
                 h=peak*21
                 canvas.create_line(x,43-h,x,43+h,fill=color)
+            if i==selected and x2-x1>=20:
+                for x in (x1+2,x2-2):
+                    canvas.create_line(x,26,x,62,fill='#e2e8f0',width=3)
             if not points and x2-x1>65:
                 canvas.create_text((x1+x2)/2,43,text='Dalga yok',fill='#cbd5e1',font=('TkDefaultFont',8))
         canvas.create_text(8,79,text='0',fill='#cbd5e1',anchor='w')
         canvas.create_text(width+8,79,text=stamp(total),fill='#cbd5e1',anchor='e')
 
+    def timeline_width(self):
+        return max(1,self.timeline.winfo_width()-16)*self.timeline_zoom
+
+    def zoom_timeline(self,factor):
+        self.drag=self.trim_drag=None
+        old=self.timeline_zoom
+        center=self.timeline.canvasx(self.timeline.winfo_width()/2)
+        fraction=max(0,min(1,(center-8)/self.timeline_width()))
+        self.timeline_zoom=max(1,min(16,old*factor)) if factor else 1
+        self.zoom_label.configure(text=f'{self.timeline_zoom:g}×')
+        self.draw_timeline()
+        if self.timeline_zoom==1:
+            self.timeline.xview_moveto(0)
+        else:
+            self.timeline.xview_moveto(max(0,fraction-self.timeline.winfo_width()/(2*(self.timeline_width()+16))))
+
     def timeline_index(self,x):
         rows=sequence_layout(self.parts)
         if not rows:
             return
-        fraction=max(0,min(1,(x-8)/max(1,self.timeline.winfo_width()-16)))
+        fraction=max(0,min(1,(x-8)/self.timeline_width()))
         position=fraction*rows[-1][1]
         return next((i for i,(a,b,_,_) in enumerate(rows) if a<=position<b),len(rows)-1)
 
     def select_timeline(self,event):
-        index=self.timeline_index(event.x)
+        x=self.timeline.canvasx(event.x)
+        index=self.timeline_index(x)
         if index is None:
             return
-        self.drag=(index,event.x)
+        rows=sequence_layout(self.parts)
+        selected=self.index()
+        scale=self.timeline_width()/rows[-1][1]
+        if selected>=0:
+            a,b,_,_=rows[selected]
+            lo,hi=8+a*scale,8+b*scale
+            if 26<=event.y<=62 and hi-lo>=20:
+                edge='left' if abs(x-lo)<=6 else 'right' if abs(x-hi)<=6 else None
+                if edge:
+                    self.trim_drag=(selected,edge,x,scale,self.parts[selected])
+                    self.drag=None
+                    return
+        self.drag=(index,x)
         self.table.selection_set(str(index))
         self.table.see(str(index))
         self.update_buttons()
 
     def drag_timeline(self,event):
-        if self.drag is None or abs(event.x-self.drag[1])<5:
+        x=self.timeline.canvasx(event.x)
+        if self.trim_drag is not None:
+            i,edge,origin,scale,part=self.trim_drag
+            updated=trim_edge(part,edge,(x-origin)/scale)
+            rows=sequence_layout(self.parts)
+            lo,hi=rows[i][:2]
+            boundary=lo+(updated[0]-part[0]) if edge=='left' else hi+(updated[1]-part[1])
+            px=8+boundary*scale
+            self.timeline.delete('drop-target')
+            self.timeline.create_line(px,4,px,69,fill='#f5c56b',width=3,tags='drop-target')
+            self.timeline.create_text(px,75,text=f'{updated[1]-updated[0]:.2f} s',
+                                      fill='#f5c56b',tags='drop-target')
+            return
+        if self.drag is None or abs(x-self.drag[1])<5:
             return
         self.timeline.delete('drop-target')
-        target=self.timeline_index(event.x)
+        target=self.timeline_index(x)
         if target is not None:
             rows=sequence_layout(self.parts)
-            x=8+rows[target][0]/rows[-1][1]*max(1,self.timeline.winfo_width()-16)
+            boundary=rows[target][1] if target>self.drag[0] else rows[target][0]
+            x=8+boundary/rows[-1][1]*self.timeline_width()
             self.timeline.create_line(x,4,x,69,fill='#f5c56b',width=3,tags='drop-target')
 
     def drop_timeline(self,event):
+        x=self.timeline.canvasx(event.x)
+        if self.trim_drag is not None:
+            i,edge,origin,scale,part=self.trim_drag
+            self.trim_drag=None
+            self.timeline.delete('drop-target')
+            if i<len(self.parts) and self.parts[i]==part:
+                updated=trim_edge(part,edge,(x-origin)/scale)
+                self.change(replace_part(self.parts,i,*updated),i)
+            return
         if self.drag is None:
             return
         source,start_x=self.drag
         self.drag=None
         self.timeline.delete('drop-target')
-        target=self.timeline_index(event.x)
-        if target is not None and abs(event.x-start_x)>=5:
+        target=self.timeline_index(x)
+        if target is not None and abs(x-start_x)>=5:
             self.change(reorder_part(self.parts,source,target),target)
 
     def poll_peaks(self):

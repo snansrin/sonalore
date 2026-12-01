@@ -48,6 +48,19 @@ def replace_part(parts,index,start,end):
     return validate_intervals([*parts[:index],(start,end),*parts[index+1:]])
 
 
+def trim_edge(part,edge,delta):
+    """Inward-only trim in source seconds; retain at least 100 ms."""
+    import math
+    a,b=part
+    if edge not in ('left','right') or not math.isfinite(delta):
+        raise ValueError('Geçersiz kırpma hareketi.')
+    if b-a<=.1:
+        return part
+    if edge=='left':
+        return max(a,min(b-.1,a+delta)),b
+    return a,min(b,max(a+.1,b+delta))
+
+
 def sequence_layout(parts):
     """Map source sections to contiguous output time (before crossfade)."""
     offset=0.
