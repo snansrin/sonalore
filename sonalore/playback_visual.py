@@ -1,5 +1,6 @@
 """Shared playback visual: one bounded local worker and native Tk views."""
 import math
+import re
 import json
 import sys
 import queue
@@ -29,6 +30,27 @@ from .waveform_clip import validate_intervals
 from .waveform_project import project_identity, project_path, save_project, load_project
 from .waveform_draft import save_draft, load_draft
 from .project_manager import ProjectManager
+
+
+ZOOM_OPTIONS=(5,15,30,60,120)
+
+
+def parse_source_time(value):
+    """Accept source seconds or HH:MM:SS[.mmm], never relative to the zoom window."""
+    value=value.strip()
+    if re.fullmatch(r'\d{1,7}(?:[.,]\d{1,3})?',value):
+        return float(value.replace(',','.'))
+    match=re.fullmatch(r'(\d{1,4}):([0-5]\d):([0-5]\d(?:[.,]\d{1,3})?)',value)
+    if match:
+        hours,minutes,seconds=match.groups()
+        return int(hours)*3600+int(minutes)*60+float(seconds.replace(',','.'))
+    raise ValueError('Saniye veya saat:dakika:saniye biçiminde kaynak zamanı girin (ör. 00:01:25.500).')
+
+
+def pointer_time(data,x,width):
+    if not data or width<=0:
+        return None
+    return data['start']+max(0,min(1,x/width))*(data['end']-data['start'])
 
 
 def selected_interval(data, first, last):
@@ -222,11 +244,13 @@ class PlaybackVisual:
         view.ruler.bind('<Button-1>', self.ruler_seek)
         heading = ttk.Frame(frame)
         heading.pack(fill='x')
-        view.caption = ttk.Label(heading, text='Ses dalgası · dinleme başladığında görünür')
+        view.caption = ttk.Label(heading, text='Ses dalgası · dinleme başladığında görünür',width=1,anchor='w')
         view.caption.pack(side='left',fill='x',expand=True)
         view.advanced_button = ttk.Button(heading,text='Araçlar ▸',
                                          command=lambda:self.toggle_tools(view))
         view.advanced_button.pack(side='right')
+        view.clock=ttk.Label(heading,text='—',font=('TkFixedFont',10,'bold'))
+        view.clock.pack(side='right',padx=5)
         view.advanced = ttk.Frame(frame)
         view.levels = tk.Canvas(view.advanced,height=50,highlightthickness=0)
         view.levels.pack(fill='x')
@@ -237,16 +261,21 @@ class PlaybackVisual:
         view.on_position = weakref.WeakMethod(on_position) if on_position is not None else None
         controls = ttk.Frame(frame)
         controls.pack(fill='x', pady=(2, 0))
-        view.pause_button = ttk.Button(controls, text='Duraklat', command=self.toggle_pause)
+        view.pause_button = ttk.Button(controls, text='Duraklat', style='WorkspacePrimary.TButton',command=self.toggle_pause)
         view.pause_button.pack(side='left')
         view.back_button = ttk.Button(controls, text='−10 sn', command=lambda: self.skip(-10))
         view.back_button.pack(side='left', padx=(4, 0))
         view.forward_button = ttk.Button(controls, text='+10 sn', command=lambda: self.skip(10))
         view.forward_button.pack(side='left', padx=(4, 0))
-        view.zoom_button = ttk.Button(controls, text='30 sn', command=lambda: self.zoom(30))
-        view.zoom_button.pack(side='left', padx=(4, 0))
-        view.overview_button = ttk.Button(controls, text='Genel', command=lambda: self.zoom(None))
-        view.overview_button.pack(side='left', padx=(4, 0))
+        view.zoom_button = ttk.Menubutton(controls,text='Yakınlaştır')
+        zoom_menu=tk.Menu(view.zoom_button,tearoff=False)
+        zoom_menu.add_command(label='Genel görünüm',command=lambda:self.zoom(None))
+        for seconds in ZOOM_OPTIONS:
+            zoom_menu.add_command(label=f'{seconds} sn',command=lambda length=seconds:self.zoom(length))
+        view.zoom_button.configure(menu=zoom_menu)
+        view.zoom_button.pack(side='left',padx=(4,0))
+        view.goto_button=ttk.Button(controls,text='Zamana git',command=self.goto_time)
+        view.goto_button.pack(side='left',padx=(4,0))
         clip_controls = ttk.Frame(view.advanced)
         clip_controls.pack(fill='x', pady=(2,0))
         view.clip_button = ttk.Button(clip_controls, text='Seçimi dinle', command=self.play_selection)
@@ -296,6 +325,8 @@ class PlaybackVisual:
         for button in (view.prev_speech,view.next_speech,view.keep_speech):
             button.pack(side='left',padx=(0,4))
         view.bind('<Button-1>', self.seek_event)
+        view.bind('<Motion>',self.hover_time)
+        view.bind('<Leave>',self.clear_hover)
         view.bind('<Shift-Button-1>', self.select_start)
         view.bind('<Shift-B1-Motion>', self.select_motion)
         view.bind('<Shift-ButtonRelease-1>', self.select_end)
@@ -403,6 +434,43 @@ class PlaybackVisual:
             self.seek(self.data['start']+fraction*(self.data['end']-self.data['start']))
         return 'break'
 
+    def hover_time(self,event):
+        view=event.widget
+        target=pointer_time(self.data,event.x,max(1,view.winfo_width()))
+        view.delete('hover-time')
+        if target is None:
+            return
+        width=max(1,view.winfo_width())
+        x=max(0,min(width-1,event.x))
+        color='#d2e0f2' if self.app.dark else '#365b88'
+        view.create_line(x,0,x,view.winfo_height(),fill=color,dash=(2,3),tags='hover-time')
+        # Keep the label inside the waveform even near either edge.
+        view.create_text(min(max(45,x),max(45,width-45)),5,text=stamp(target),anchor='n',
+                         fill=color,font=('TkDefaultFont',8,'bold'),tags='hover-time')
+
+    def clear_hover(self,event):
+        event.widget.delete('hover-time')
+
+    def goto_time(self):
+        if not self.data or not (self.active or self.paused):
+            return
+        generation=self.generation
+        parent=self.app.root.grab_current() or self.app.root
+        lower,upper=self.data['start'],self.data['end']
+        value=simpledialog.askstring('Kaynak zamanına git',
+            f'Görünür aralık: {stamp(lower)} – {stamp(upper)}\nKaynak saniyesi veya saat:dakika:saniye girin.',
+            initialvalue=stamp(self.position),parent=parent)
+        if value is None or generation!=self.generation or not self.data:
+            return
+        try:
+            target=parse_source_time(value)
+            if not lower<=target<=upper:
+                raise ValueError('Zaman görünür aralığın dışında. Önce genel görünüme geçin.')
+        except ValueError as error:
+            messagebox.showwarning('Kaynak zamanı',str(error),parent=parent)
+            return
+        self.seek(target)
+
     def run_shortcut(self, action, *args):
         action(*args)
         return 'break'
@@ -430,7 +498,7 @@ class PlaybackVisual:
         self.views.discard(view)
         # Release sibling widget references and the editor callback on the UI thread.
         for name in ('caption', 'pause_button', 'back_button', 'forward_button',
-                     'zoom_button', 'overview_button', 'clip_button', 'export_button',
+                     'zoom_button', 'overview_button', 'goto_button', 'clock', 'clip_button', 'export_button',
                      'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position',
                      '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler',
                      'add_part_button','parts_button','reset_parts_button',
@@ -1061,8 +1129,7 @@ class PlaybackVisual:
         draw_levels(view.levels,data,self.position,self.app.dark)
         draw_vad(view.vad,self.current_vad(),data,self.app.dark)
         if data:
-            label = (f'{self.source_name[:36]} · {stamp(self.position)[:8]} yaklaşık · '
-                     f'Dalga {stamp(data["start"])[:8]} – {stamp(data["end"])[:8]}')
+            label = f'{self.source_name[:30]} · {stamp(data["start"])[:8]} – {stamp(data["end"])[:8]}'
             if self.position >= data['end']:
                 label += ' · önizleme sonu'
         else:
@@ -1077,6 +1144,8 @@ class PlaybackVisual:
         if self.loop_range:
             label += f' · A-B tekrar {self.loop_count}'
         view.caption.configure(text=label)
+        view.clock.configure(text=f'~{stamp(self.position)[:8]}' if self.active or self.paused else '—')
+        view.zoom_button.configure(text='Genel ▾' if self.zoom_seconds is None else f'{self.zoom_seconds} sn ▾')
         can_loop = bool(data and self.selection and self.selection[1]-self.selection[0] >= .5)
         view.loop_button.configure(text='Döngüyü kapat' if self.loop_range else 'A-B döngü',
                                    state='normal' if self.loop_range or can_loop else 'disabled')
@@ -1105,7 +1174,7 @@ class PlaybackVisual:
         view.keep_speech.configure(state='normal' if has_speech else 'disabled')
         view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
                                     state='normal' if enabled else 'disabled')
-        for button in (view.back_button, view.forward_button, view.zoom_button, view.overview_button):
+        for button in (view.back_button, view.forward_button, view.zoom_button, view.goto_button):
             button.configure(state='normal' if enabled and data else 'disabled')
         view.configure(cursor='hand2' if enabled and data else '')
         callback = view.on_position() if view.on_position is not None else None

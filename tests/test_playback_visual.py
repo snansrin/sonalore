@@ -217,3 +217,32 @@ class PlaybackVisualTests(unittest.TestCase):
         self.assertEqual(move_part(original,0,-1), (original,0))
         self.assertEqual(move_part(original,2,1), (original,2))
         self.assertEqual(original,[(0,1),(2,3),(4,5)])
+
+
+    def test_precise_source_time_and_pointer_mapping(self):
+        from sonalore.playback_visual import parse_source_time,pointer_time
+        self.assertEqual(parse_source_time('01:02:03.125'),3723.125)
+        self.assertEqual(parse_source_time('85,5'),85.5)
+        for value in ('-1','1:60:00','nan','1e9','00:00:99',''):
+            with self.assertRaises(ValueError):
+                parse_source_time(value)
+        data=dict(start=40,end=70)
+        self.assertEqual(pointer_time(data,50,100),55)
+        self.assertEqual(pointer_time(data,200,100),70)
+        self.assertIsNone(pointer_time(None,50,100))
+
+    def test_short_zoom_preserves_source_and_audio_process(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'test.wav'
+            path.write_bytes(b'fixture')
+            app=SimpleNamespace(dark=False,restart_playback=Mock())
+            v=PlaybackVisual(app)
+            with patch.object(v,'launch'):
+                v.begin(path,10,100,0,1)
+                v.position=109
+                v.data=dict(start=10,end=110,source_end=110,peaks=[.2])
+                v.zoom(5)
+                self.assertEqual(v.pending[2:5],(105,5,0))
+                self.assertEqual(v.zoom_seconds,5)
+            app.restart_playback.assert_not_called()
