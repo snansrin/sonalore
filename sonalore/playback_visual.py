@@ -749,6 +749,15 @@ class PlaybackVisual:
         if not messagebox.askokcancel('Bölümleri birleştir',
                 'Bölümler aşağıdaki sırayla tek FLAC dosyasına aktarılır:\n'+preview,parent=parent):
             return
+        crossfade = 0
+        if len(parts)>1:
+            crossfade = simpledialog.askfloat('Bölüm geçişleri',
+                'Yumuşak geçiş süresi (0–500 ms; 0 = kapalı). '
+                'Geçişler toplam süreyi kısaltır; çok kısa bölümlerde süre otomatik sınırlanır. '
+                'Tek bölüm efekt önizlemesi geçişleri içermez.',
+                initialvalue=0,minvalue=0,maxvalue=500,parent=parent)
+            if crossfade is None:
+                return
         effects = self.effects_options(parent,source,*parts[0],ordinal,signature)
         if effects is None:
             return
@@ -757,7 +766,8 @@ class PlaybackVisual:
         if not destination or self.app.job or self.app.recording_session is not None:
             return
         self.app.spawn([sys.executable,'-u','-m','sonalore','export-waveform-sequence',
-                        str(source),destination,json.dumps(parts),str(ordinal),json.dumps(signature),'--effects',json.dumps(effects)],
+                        str(source),destination,json.dumps(parts),str(ordinal),json.dumps(signature),
+                        '--effects',json.dumps(effects),'--crossfade-ms',str(crossfade)],
                        cwd=self.app.home,kind='clip')
 
     def export_selection(self, parent=None):

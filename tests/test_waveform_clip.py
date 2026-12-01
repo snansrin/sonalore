@@ -153,3 +153,31 @@ class WaveformClipTests(unittest.TestCase):
         for bad in ({'dynamics':'arbitrary filter'},{'dynamics':[]},{'limiter':1}):
             with self.assertRaises(ValueError):
                 validate_effects(bad)
+
+    def test_crossfade_preserves_order_and_reduces_exact_sample_count(self):
+        from sonalore.waveform_clip import export_waveform_sequence
+        from sonalore.media_clock import interval_pcm
+        with tempfile.TemporaryDirectory() as folder:
+            source=Path(folder)/'source.wav'
+            target=Path(folder)/'crossfade.flac'
+            with wave.open(str(source),'wb') as f:
+                f.setparams((1,2,16000,0,'NONE','not compressed'))
+                f.writeframes(struct.pack('<32000h',*([4000]*16000+[-4000]*16000)))
+            original=source.read_bytes()
+            st=source.stat()
+            sig=[st.st_size,st.st_mtime_ns,st.st_ino]
+            export_waveform_sequence(source,target,[(0,1),(1,2)],0,sig,crossfade_ms=100)
+            self.assertEqual(flac_sample_count(target),30400)
+            pcm=struct.unpack('<30400h',interval_pcm(target,0,1.9))
+            self.assertGreater(pcm[8000],3900)
+            self.assertLess(abs(pcm[15200]),30)
+            self.assertLess(pcm[24000],-3900)
+            self.assertEqual(source.read_bytes(),original)
+
+    def test_crossfade_bounds_for_short_sections(self):
+        from sonalore.waveform_clip import crossfade_samples
+        self.assertEqual(crossfade_samples([16000,1600,8000],500),[800,800])
+        self.assertEqual(crossfade_samples([16000,1600],0),[0])
+        for value in (-1,501,float('nan'),True):
+            with self.assertRaises(ValueError):
+                crossfade_samples([1600,1600],value)

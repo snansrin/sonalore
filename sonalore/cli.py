@@ -89,6 +89,7 @@ def parser():
     sequence.add_argument('intervals',type=json.loads)
     sequence.add_argument('audio_index',type=int)
     sequence.add_argument('signature',type=json.loads)
+    sequence.add_argument('--crossfade-ms',type=float,default=0)
     balance = sub.add_parser('export-speaker-balance',help='Ölçülen ses penceresine konuşmacı kazancı uygula')
     balance.add_argument('source',type=Path)
     balance.add_argument('destination',type=Path)
@@ -439,7 +440,8 @@ def main(argv=None):
             return 0
         if a.command == 'export-waveform-sequence':
             from .waveform_clip import export_waveform_sequence
-            export_waveform_sequence(a.source,a.destination,a.intervals,a.audio_index,a.signature,effects=a.effects)
+            export_waveform_sequence(a.source,a.destination,a.intervals,a.audio_index,a.signature,
+                                     effects=a.effects,crossfade_ms=a.crossfade_ms)
             print('OK: Birleşik FLAC klibi oluşturuldu.')
             return 0
         if a.command == 'export-waveform-clip':

@@ -68,7 +68,27 @@ def validate_intervals(intervals):
     return result
 
 
-def export_waveform_sequence(source, destination, intervals, audio_index, signature, *, effects=None):
+def crossfade_samples(counts, milliseconds):
+    """Bound each overlap to half of either adjacent decoded clip."""
+    if type(milliseconds) not in (int,float) or not math.isfinite(milliseconds) or not 0<=milliseconds<=500:
+        raise ValueError('Geçiş süresi 0–500 ms olmalı.')
+    requested=round(milliseconds*16)
+    return [min(requested,a//2,b//2) for a,b in zip(counts,counts[1:])]
+
+
+def crossfade_graph(overlaps):
+    nodes=[]
+    for i,count in enumerate(overlaps):
+        left='0:a:0' if i==0 else f'mix{i-1}'
+        right=f'{i+1}:a:0'
+        operation=f'acrossfade=ns={count}:c1=tri:c2=tri' if count else 'concat=n=2:v=0:a=1'
+        nodes.append(f'[{left}][{right}]{operation}[mix{i}]')
+    return ';'.join(nodes),f'[mix{len(overlaps)-1}]'
+
+
+def export_waveform_sequence(source, destination, intervals, audio_index, signature, *, effects=None,
+                             crossfade_ms=0):
+    crossfade_samples([],crossfade_ms)
     effects = validate_effects(effects)
     intervals = validate_intervals(intervals)
     source = Path(source).resolve(strict=True)
@@ -81,14 +101,16 @@ def export_waveform_sequence(source, destination, intervals, audio_index, signat
     with tempfile.TemporaryDirectory(prefix='.sonalore-sequence-', dir=destination.parent) as folder:
         folder = Path(folder)
         names = []
-        total_samples = 0
+        counts = []
         for i,(a,b) in enumerate(intervals):
             stage(f'Ses bölümü {i+1}/{len(intervals)} hazırlanıyor')
             name = f'part-{i:02}.flac'
             export_waveform_clip(source, folder/name, a,b,audio_index,signature,
                                  effects={'cleanup':effects['cleanup']})
             names.append(name)
-            total_samples += flac_sample_count(folder/name)
+            counts.append(flac_sample_count(folder/name))
+        overlaps = crossfade_samples(counts,crossfade_ms)
+        total_samples = sum(counts)-sum(overlaps)
         # Only generated relative filenames enter the concat manifest.
         (folder/'parts.txt').write_text(''.join(f"file '{name}'\n" for name in names),encoding='ascii')
         target = folder/'joined.flac'
@@ -96,6 +118,13 @@ def export_waveform_sequence(source, destination, intervals, audio_index, signat
         args = ['ffmpeg','-nostdin','-v','error','-protocol_whitelist','file,pipe',
                 '-f','concat','-safe','1','-i','parts.txt','-map','0:a:0',
                 '-c:a','flac','joined.flac']
+        if any(overlaps):
+            graph,output = crossfade_graph(overlaps)
+            args = ['ffmpeg','-nostdin','-v','error','-filter_complex_threads','1']
+            for name in names:
+                args.extend(['-protocol_whitelist','file,pipe','-i',name])
+            args.extend(['-filter_complex',graph,'-map',output,'-c:a','flac','joined.flac'])
+        check_cancel()
         try:
             subprocess.run(args,cwd=folder,check=True,stdout=subprocess.DEVNULL,
                            stderr=subprocess.PIPE,timeout=120,
