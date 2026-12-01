@@ -27,6 +27,7 @@ from .playback_levels import draw_levels
 from .voice_activity import analyze_vad, draw_vad, speech_parts, speech_target
 from .waveform_clip import validate_intervals
 from .waveform_project import project_identity, project_path, save_project, load_project
+from .waveform_draft import save_draft, load_draft
 
 
 def selected_interval(data, first, last):
@@ -708,13 +709,39 @@ class PlaybackVisual:
             self.redraw()
 
     def edit_parts(self):
-        if not self.parts or not self.source_valid():
+        if not self.path or not self.source_valid():
             return
         parent = self.app.root.grab_current() or self.app.root
         identity = self.part_identity()
-        dialog = PartsDialog(parent,self.parts,lambda part:self.preview_part(part,identity),
+        parts=list(self.parts)
+        draft=None
+        try:
+            recovered=load_draft(self.app.home,*identity)
+            if recovered['parts']!=parts or recovered['effects'] is not None:
+                if messagebox.askyesno('Ses projesi kurtarma',
+                        f'Yerel taslak bulundu: {len(recovered["parts"])} bölüm. '
+                        'Klipleri ve efekt ayarlarını geri yükle? '
+                        'Hayır seçerseniz sonraki düzenleme taslağı değiştirebilir.',parent=parent):
+                    draft=recovered
+                    parts=recovered['parts']
+            else:
+                draft=recovered
+        except FileNotFoundError:
+            pass
+        except (OSError,ValueError) as error:
+            messagebox.showwarning('Ses projesi kurtarma',str(error),parent=parent)
+        if not parts:
+            messagebox.showinfo('Ses bölümleri','Önce bir ses aralığı seçip bölüm listesine ekleyin.',parent=parent)
+            return
+        if self.part_identity()!=identity or not self.source_valid():
+            return
+        home=self.app.home
+        def autosave(parts,effects,crossfade):
+            save_draft(home,*identity,parts,effects,crossfade)
+        dialog = PartsDialog(parent,parts,lambda part:self.preview_part(part,identity),
                              source_context=(self.path,list(self.signature),self.audio_index),
-                             preview_lock=self.effect_preview_lock,before_preview=self.before_stereo_preview)
+                             preview_lock=self.effect_preview_lock,before_preview=self.before_stereo_preview,
+                             draft=draft,autosave=autosave)
         if dialog.result is None or self.part_identity() != identity or not self.source_valid():
             return
         action,parts = dialog.result
@@ -1033,7 +1060,7 @@ class PlaybackVisual:
         view.export_button.configure(state='normal' if data and self.selection else 'disabled')
         view.clear_button.configure(state='normal' if self.selection else 'disabled')
         view.add_part_button.configure(state='normal' if data and self.selection else 'disabled')
-        view.parts_button.configure(text=f'Bölümler ({len(self.parts)})',state='normal' if self.parts else 'disabled')
+        view.parts_button.configure(text=f'Bölümler / Kurtar ({len(self.parts)})',state='normal' if self.path else 'disabled')
         view.reset_parts_button.configure(state='normal' if self.parts else 'disabled')
         view.save_project_button.configure(state='normal' if self.parts and self.path else 'disabled')
         view.load_project_button.configure(state='normal' if self.path else 'disabled')

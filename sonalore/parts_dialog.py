@@ -22,7 +22,7 @@ def move_part(parts, index, delta):
 
 
 class PartsDialog(simpledialog.Dialog):
-    def __init__(self,parent,parts,preview,*,source_context=None,preview_lock=None,before_preview=None):
+    def __init__(self,parent,parts,preview,*,source_context=None,preview_lock=None,before_preview=None,draft=None,autosave=None):
         self.history = PartHistory(parts)
         self.parts = list(self.history.current)
         self.preview = preview
@@ -41,8 +41,9 @@ class PartsDialog(simpledialog.Dialog):
         self.sequence_clock=None
         self.sequence_position=0.
         self.sequence_events=queue.Queue()
-        self.sequence_effects=None
-        self.sequence_crossfade=0
+        self.sequence_effects=draft['effects'] if draft is not None else None
+        self.sequence_crossfade=draft['crossfade'] if draft is not None else 0
+        self.autosave=autosave
         self.rendered_duration=None
         super().__init__(parent,'Ses bölümlerini düzenle')
 
@@ -77,6 +78,8 @@ class PartsDialog(simpledialog.Dialog):
         self.sequence_time.pack(side='right')
         self.sequence_status=ttk.Label(master,text='Cetvele tıkla: başlangıç · Efektsiz, geçişsiz önizleme.',wraplength=580)
         self.sequence_status.pack(anchor='w')
+        self.draft_status=ttk.Label(master,text='Yerel kurtarma taslağı · değişikliklerde otomatik kayıt' if self.autosave else '')
+        self.draft_status.pack(anchor='w')
         self.render_progress=ttk.Progressbar(master,maximum=1)
         self.render_progress.pack(fill='x',pady=(0,3))
         self.table = ttk.Treeview(master,columns=('order','start','end','duration'),show='headings',
@@ -110,6 +113,8 @@ class PartsDialog(simpledialog.Dialog):
         self.bind('<Control-z>',self.undo)
         self.bind('<Control-y>',self.redo)
         self.refresh(0)
+        if self.sequence_effects is not None:
+            self.sequence_status.configure(text='Kurtarılan efekt ayarları · baştan önizleme.')
         if self.source_context is not None:
             self.peak_events=queue.Queue()
             self.bind('<Destroy>',self.close_peaks,add='+')
@@ -124,7 +129,7 @@ class PartsDialog(simpledialog.Dialog):
         bar.pack(fill='x',padx=8,pady=8)
         ttk.Button(bar,text='Uygula',command=self.ok).pack(side='left',padx=3)
         ttk.Button(bar,text='Uygula ve aktar',command=self.export).pack(side='left',padx=3)
-        ttk.Button(bar,text='Vazgeç',command=self.cancel).pack(side='right',padx=3)
+        ttk.Button(bar,text='Vazgeç (taslak kalır)' if self.autosave else 'Vazgeç',command=self.cancel).pack(side='right',padx=3)
         self.bind('<Escape>',self.cancel)
 
     def index(self):
@@ -208,6 +213,7 @@ class PartsDialog(simpledialog.Dialog):
         self.rendered_duration=None
         self.sequence_status.configure(text='Efektli önizleme · çıktı süresi ayrı ölçülür; baştan dinlenir.')
         self.draw_sequence_cursor()
+        self.save_recovery()
 
     def draw_sequence_cursor(self):
         self.timeline.delete('playhead')
@@ -411,6 +417,15 @@ class PartsDialog(simpledialog.Dialog):
                 self.after_cancel(self.peak_timer)
                 self.peak_timer=None
 
+    def save_recovery(self):
+        if self.autosave is None:
+            return
+        try:
+            self.autosave(list(self.parts),self.sequence_effects,self.sequence_crossfade)
+            self.draft_status.configure(text='Kurtarma taslağı kaydedildi')
+        except (OSError,ValueError) as error:
+            self.draft_status.configure(text='Taslak kaydedilemedi: '+str(error))
+
     def change(self,parts,index):
         if self.sequence_cancel is not None:
             return
@@ -418,6 +433,7 @@ class PartsDialog(simpledialog.Dialog):
             if self.history.commit(parts):
                 self.parts=list(self.history.current)
                 self.refresh(index)
+                self.save_recovery()
         except ValueError as error:
             messagebox.showwarning('Ses bölümleri',str(error),parent=self)
 
@@ -427,6 +443,7 @@ class PartsDialog(simpledialog.Dialog):
         index=self.index()
         self.parts=self.history.undo()
         self.refresh(index)
+        self.save_recovery()
         return 'break'
 
     def redo(self,event=None):
@@ -435,6 +452,7 @@ class PartsDialog(simpledialog.Dialog):
         index=self.index()
         self.parts=self.history.redo()
         self.refresh(index)
+        self.save_recovery()
         return 'break'
 
     def trim_part(self):
@@ -498,5 +516,6 @@ class PartsDialog(simpledialog.Dialog):
             self.ok()
 
     def apply(self):
+        self.save_recovery()
         self.result = (self.action,list(self.parts))
         self.output_options=(self.sequence_effects,self.sequence_crossfade) if self.sequence_effects is not None else None
