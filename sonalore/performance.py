@@ -2,6 +2,8 @@
 import math
 from .archive import report_index,archive_title
 from .core import load
+from collections import defaultdict
+from statistics import median
 
 FIELDS=('calls','input_tokens','output_tokens','timed_output_tokens','generation_ns')
 
@@ -53,6 +55,8 @@ def report_metrics(data):
                 realtime=ratio(duration,seconds) if cached is False else None,
                 diar_seconds=number(metrics.get('diar_seconds')),
                 model=str(metrics.get('model') or '—')[:120],device=str(metrics.get('device') or '—')[:30],
+                quality=str(metrics.get('quality') or '—')[:40],
+                cleanup=metrics.get('cleanup') if type(metrics.get('cleanup')) is bool else None,
                 llm_model=str(data.get('llm') or '—')[:120],
                 llm_seconds=number(llm.get('seconds')),calls=number(llm.get('calls')),
                 input_tokens=number(llm.get('input_tokens')),output_tokens=number(llm.get('output_tokens')),
@@ -78,3 +82,26 @@ def performance_history(home,cancel=None,limit=100):
         if len(result)>=limit:
             break
     return result,missing
+
+
+
+def comparison_groups(rows,metric):
+    """Descriptive statistics of measured reports, not controlled benchmark rankings."""
+    if metric not in ('realtime','tokens_per_second'):
+        raise ValueError('Bilinmeyen performans ölçümü.')
+    groups=defaultdict(list)
+    for row in rows:
+        value=number(row.get(metric))
+        if value is None or value<=0:
+            continue
+        if metric=='realtime':
+            if row.get('cache_hit') is not False:
+                continue
+            cleanup={True:'temizlik açık',False:'temizlik kapalı',None:'temizlik ?'}.get(row.get('cleanup'),'temizlik ?')
+            label=' / '.join((row.get('model','—'),row.get('device','—'),row.get('quality','—'),cleanup))
+        else:
+            label=row.get('llm_model','—')
+        groups[label].append(value)
+    result=[dict(label=label,count=len(values),median=median(values),minimum=min(values),maximum=max(values))
+            for label,values in groups.items()]
+    return sorted(result,key=lambda item:(-item['median'],item['label']))

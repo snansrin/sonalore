@@ -4,6 +4,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 from .performance import performance_history
+from .performance_compare_window import open_comparison
 
 
 def worker(home,cancel,events):
@@ -61,6 +62,7 @@ def open_performance(parent,home):
             return
         result,missing=value
         rows.extend(result)
+        compare.configure(state='normal' if rows else 'disabled')
         for i,row in enumerate(rows):
             cache={True:'Evet',False:'Hayır',None:'—'}[row['cache_hit']]
             table.insert('','end',iid=str(i),values=(row['title'],row['model']+' / '+row['device'],cache,
@@ -73,7 +75,10 @@ def open_performance(parent,home):
             cancel.set()
             if timer is not None:
                 win.after_cancel(timer)
-    ttk.Button(frame,text='Kapat',command=win.destroy).pack(anchor='e')
+    bar=ttk.Frame(frame); bar.pack(fill='x')
+    compare=ttk.Button(bar,text='Model karşılaştırma grafikleri',command=lambda:open_comparison(win,list(rows)),state='disabled')
+    compare.pack(side='left')
+    ttk.Button(bar,text='Kapat',command=win.destroy).pack(side='right')
     win.bind('<Destroy>',close,add='+')
     win.bind('<Escape>',lambda event:win.destroy())
     threading.Thread(target=worker,args=(home,cancel,events),daemon=True).start()

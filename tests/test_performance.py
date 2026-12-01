@@ -31,3 +31,24 @@ class PerformanceTests(unittest.TestCase):
             cancel=Event(); cancel.set()
             with self.assertRaises(InterruptedError):
                 performance_history(home,cancel)
+
+
+    def test_comparison_excludes_cache_and_separates_configurations(self):
+        from sonalore.performance import comparison_groups
+        base=dict(model='small',device='cpu',quality='standard',cleanup=False,cache_hit=False,
+                  llm_model='qwen:3b')
+        rows=[dict(base,realtime=2,tokens_per_second=10),
+              dict(base,realtime=4,tokens_per_second=20),
+              dict(base,realtime=100,cache_hit=True),
+              dict(base,realtime=8,device='cuda',tokens_per_second=0),
+              dict(base,realtime=6,cleanup=True),
+              dict(base,realtime=float('nan'),tokens_per_second=None)]
+        groups=comparison_groups(rows,'realtime')
+        self.assertEqual(len(groups),3)
+        cpu=next(g for g in groups if g['count']==2)
+        self.assertEqual((cpu['minimum'],cpu['median'],cpu['maximum']),(2,3,4))
+        self.assertEqual(sum(g['count'] for g in groups),4)
+        llm=comparison_groups(rows,'tokens_per_second')
+        self.assertEqual(llm,[dict(label='qwen:3b',count=2,median=15,minimum=10,maximum=20)])
+        with self.assertRaises(ValueError):
+            comparison_groups(rows,'unknown')
