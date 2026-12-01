@@ -15,6 +15,7 @@ from .ui_theme import DARK, WHITE, INK, SELECT, LINE
 from .speaker_timeline import SpeakerTimeline
 from .speaker_levels import speaker_levels
 from .speaker_balance import gain_plan, validate_plan
+from .transcript_marks import source_marks,match_marks,marked_extract
 
 
 def playing_rows(rows, position):
@@ -66,6 +67,10 @@ class TranscriptEditor:
             self.bookmarks = bookmarks(self.directory)
         except (OSError, ValueError):
             self.bookmarks = {}
+        self.time_marks=[]
+        self.time_matches={}
+        self.mark_error=None
+        self.reload_time_marks()
         self.window = w = tk.Toplevel(app.root)
         w.title('Dinle ve düzelt'); w.transient(app.root)
         w.geometry(f'{min(900,int(w.winfo_screenwidth()*.92))}x{min(680,int(w.winfo_screenheight()*.84))}')
@@ -81,6 +86,8 @@ class TranscriptEditor:
         self.applied_filters = (False, False)
         ttk.Checkbutton(filters, text='Kontrol önerilenler', variable=self.low, command=self.refresh).pack(side='left')
         ttk.Checkbutton(filters, text='İşaretli bölümler', variable=self.marked, command=self.refresh).pack(side='left', padx=12)
+        ttk.Button(filters,text='Zaman işaretlerini yenile',command=self.refresh_time_marks).pack(side='left',padx=3)
+        ttk.Button(filters,text='İşaret özeti',command=self.show_mark_extract).pack(side='left',padx=3)
         table_frame = ttk.Frame(frame); table_frame.pack(fill='both', expand=True, pady=8)
         self.table = ttk.Treeview(table_frame, columns=('time','speaker','confidence','text'), show='headings', selectmode='browse', height=7)
         for name,title,width in [('time','Zaman',85),('speaker','Konuşmacı',125),('confidence','İnceleme',120),('text','Konuşma',400)]:
@@ -89,6 +96,7 @@ class TranscriptEditor:
         scroll.pack(side='right',fill='y'); self.table.pack(fill='both',expand=True)
         self.table.tag_configure('playing', background='#29486a' if app.dark else '#d6eaff',
                                  foreground='#f2f6ff' if app.dark else '#16365b')
+        self.table.tag_configure('time_mark',foreground='#e5ad57' if app.dark else '#86520b')
         self.table.bind('<<TreeviewSelect>>',self.select)
         self.table.bind('<Double-1>',lambda _: self.listen())
         self.detail = tk.StringVar(master=w, value='Bir konuşma bölümü seçin.')
@@ -155,6 +163,50 @@ class TranscriptEditor:
         self.text.bind('<<Modified>>', self.schedule_autosave)
         w.bind('<Destroy>', self.cancel_autosave, add='+')
         w.grab_set()
+
+    def reload_time_marks(self):
+        try:
+            self.time_marks=source_marks(self.app.home,self.data)
+            self.mark_error=None
+        except (OSError,ValueError) as error:
+            self.time_marks=[]
+            self.mark_error=str(error)
+        self.time_matches=match_marks(self.rows,self.time_marks)
+
+    def refresh_time_marks(self):
+        self.reload_time_marks()
+        self.refresh()
+        if self.mark_error:
+            messagebox.showwarning('Zaman işaretleri',self.mark_error,parent=self.window)
+
+    def show_mark_extract(self):
+        if not self.capture():
+            return
+        self.reload_time_marks()
+        if self.mark_error:
+            messagebox.showwarning('Zaman işaretleri',self.mark_error,parent=self.window)
+            return
+        window=tk.Toplevel(self.window)
+        window.title('İşaretli konuşma özeti')
+        window.transient(self.window)
+        frame=ttk.Frame(window,padding=10)
+        frame.pack(fill='both',expand=True)
+        ttk.Label(frame,text='İşaretlere bağlı kaynak alıntıları · AI tarafından üretilmiş özet değildir.').pack(anchor='w')
+        text=tk.Text(frame,width=76,height=16,wrap='word')
+        text.pack(fill='both',expand=True,pady=4)
+        for mark,ids in marked_extract(self.rows,self.time_matches,self.time_marks):
+            text.insert('end',f'{stamp(mark["ms"]/1000)} · {mark["note"]}\n')
+            for ident in ids:
+                row=self.rows[ident]
+                text.insert('end',f'  [{stamp(row["start"])}] {self.display_label(self.current_label(ident))}: {self.value(ident)}\n')
+            if not ids:
+                text.insert('end','  Bu zamanda transkript satırı yok.\n')
+            text.insert('end','\n')
+        if not self.time_marks:
+            text.insert('end','Bu kaynak ve ses izi için zaman işareti yok.')
+        text.configure(state='disabled')
+        ttk.Button(frame,text='Kapat',command=window.destroy).pack(anchor='e')
+        window.bind('<Escape>',lambda event:window.destroy())
 
     def highlight_playing(self, path, audio_index, position):
         # Never select a row or modify an in-progress transcript edit.
@@ -312,7 +364,8 @@ class TranscriptEditor:
             text = 'Kontrol önerilir' if confidence < .65 else 'Normal'
         else:
             text = 'Ölçülmedi'
-        return '★ ' + text if bookmark_for(self.bookmarks, r) is not None else text
+        prefix='◆ ' if r['id'] in getattr(self,'time_matches',{}) else ''
+        return prefix+('★ ' if bookmark_for(self.bookmarks,r) is not None else '')+text
 
     def cancel_autosave(self, event=None):
         if event is not None and event.widget is not self.window:
@@ -383,10 +436,10 @@ class TranscriptEditor:
             speaker_uncertain=r.get('speaker_status') in ('boundary','overlap','unassigned') and ident not in self.speaker_pending
             text_uncertain=not r.get('edited') and (ident in self.uncertain or (isinstance(confidence,(int,float)) and confidence<.65))
             if self.low.get() and not (speaker_uncertain or text_uncertain): continue
-            if self.marked.get() and bookmark_for(self.bookmarks, r) is None:
+            if self.marked.get() and bookmark_for(self.bookmarks, r) is None and ident not in self.time_matches:
                 continue
             self.table.insert('','end',iid=ident,values=(stamp(r['start'])[:8],self.display_label(self.current_label(ident)),self.label(r),self.value(ident)),
-                              tags=('playing',) if ident in self.playing_ids else ())
+                              tags=tuple(tag for tag,enabled in (('playing',ident in self.playing_ids),('time_mark',ident in self.time_matches)) if enabled))
         self.text.delete('1.0','end'); self.detail.set('Bir konuşma bölümü seçin.')
         visible = self.table.get_children()
         if visible:
@@ -439,7 +492,8 @@ class TranscriptEditor:
 
     def update_bookmark_controls(self):
         note = bookmark_for(self.bookmarks, self.rows[self.current]) if self.current else None
-        self.bookmark_text.set(note or '')
+        source_notes=self.time_matches.get(self.current,[])
+        self.bookmark_text.set(' · '.join(([note] if note else [])+[f'◆ {stamp(m["ms"]/1000)} {m["note"]}' for m in source_notes]))
         self.mark_button.configure(text='İşareti düzenle' if note else 'İşaretle',
                                    state='normal' if self.current else 'disabled')
         self.unmark_button.configure(state='normal' if note else 'disabled')
@@ -448,7 +502,7 @@ class TranscriptEditor:
         if not self.current:
             return
         note = simpledialog.askstring('Bölümü işaretle', 'Bu bölüm için kısa bir not yazın.',
-                                      parent=self.window, initialvalue=self.bookmark_text.get())
+                                      parent=self.window, initialvalue=bookmark_for(self.bookmarks,self.rows[self.current]) or '')
         if note is not None:
             self.save_bookmark(note)
 
