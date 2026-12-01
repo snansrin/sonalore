@@ -5,6 +5,7 @@ from .waveform import stream_amplitude_bins
 from .dynamics_visual import pcm_metrics
 from .signal_meter import pcm_magnitudes,BANDS,BAND_LABELS,FFT_SIZE,RATE,dbfs
 from .report import stamp
+from .audio_quality import analyze_quality,quality_rows,suggestions
 
 MAX_BINS=160
 MAX_WINDOWS=32
@@ -35,7 +36,8 @@ def compare_pcm(before,after,start):
     bp,br=stream_amplitude_bins(io.BytesIO(after),count,width)
     return dict(start=start,end=start+count/RATE,
                 before=a,after=b,peaks=(ap,bp),rms=(ar,br),
-                spectrum=(spectrum_summary(before),spectrum_summary(after)))
+                spectrum=(spectrum_summary(before),spectrum_summary(after)),
+                quality=(analyze_quality(before),analyze_quality(after)))
 
 
 def draw_wave(canvas,data,kind):
@@ -111,6 +113,21 @@ def open_comparison(parent,data):
         canvas=tk.Canvas(tab,bg='#17212b',highlightthickness=0)
         canvas.pack(fill='both',expand=True)
         canvas.bind('<Configure>',lambda e,render=draw:render(e.widget))
+    if 'quality' in data:
+        tab=ttk.Frame(notebook,padding=5); notebook.add(tab,text='Sinyal kalitesi')
+        first,last=data['quality']
+        table=ttk.Treeview(tab,columns=('metric','before','after'),show='headings',height=7)
+        for key,label,width in (('metric','Ölçüm',250),('before','Kaynak',85),('after','Efektli',85)):
+            table.heading(key,text=label); table.column(key,width=width,minwidth=65,stretch=key=='metric')
+        table.pack(fill='x')
+        for row in quality_rows(first,last): table.insert('','end',values=row)
+        ttk.Label(tab,text='Kaynak için dinleme önerileri',font=('TkDefaultFont',10,'bold')).pack(anchor='w',pady=(5,2))
+        note_frame=ttk.Frame(tab); note_frame.pack(fill='both',expand=True)
+        notes=tk.Text(note_frame,wrap='word',height=4,relief='flat',padx=5,pady=3)
+        scroll=ttk.Scrollbar(note_frame,command=notes.yview); notes.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y'); notes.pack(fill='both',expand=True)
+        notes.insert('1.0','\n\n'.join(suggestions(first))+ '\n\n50 ms pencereleri: çok düşük RMS < −60 dBFS, aktif RMS ≥ −40 dBFS, tepe ≥ 0,98. Gürültü ve konuşma ayrımı yapılmaz. Tam ölçek örnekleri tek başına kesin kırpılma kanıtı değildir.')
+        notes.configure(state='disabled')
     ttk.Label(frame,text='Ortak genlik ölçeği. FFT: en fazla 32 eşit dağılmış Hann penceresinin bant tepe büyüklüklerinin RMS özeti. Ölçüm yalnız bu örneğe aittir; konuşma doğruluğu ölçümü değildir.',wraplength=520).pack(anchor='w')
     ttk.Button(frame,text='Kapat',command=win.destroy).pack(anchor='e',pady=(4,0))
     win.grab_set()
