@@ -11,6 +11,7 @@ from .model_setup import api
 from .privacy import local_model_name,local_model_digest,check_model_info
 from .performance import generation_measurement,counter
 from .progress import check_cancel,wait_for_response
+from .benchmark_history import hardware_snapshot,store_measurement,validate_measurement
 
 VERSION=1
 CONTEXT=2048
@@ -29,6 +30,7 @@ def benchmark(model,request=api):
         return wait_for_response(lambda:request(endpoint,data,timeout=timeout))
     digest=local_model_digest(call('/api/tags'),model)
     check_model_info(call('/api/show',{'model':model},15))
+    hardware=hardware_snapshot()
     runs=[]
     for _ in range(2):
         check_cancel()
@@ -45,14 +47,14 @@ def benchmark(model,request=api):
                          load_ns=counter(result.get('load_duration')),wall_seconds=elapsed))
     if local_model_digest(call('/api/tags'),model)!=digest:
         raise ValueError('Model sürümü test sırasında değişti.')
-    return dict(version=VERSION,model=model,digest=digest,context=CONTEXT,predict=PREDICT,runs=runs)
+    return validate_measurement(dict(version=VERSION,model=model,digest=digest,context=CONTEXT,predict=PREDICT,runs=runs,hardware=hardware))
 
 
 def token_rate(run):
     return run['tokens']*1e9/run['generation_ns']
 
 
-def benchmark_worker(model,cancel,events):
+def benchmark_worker(model,cancel,events,home=None):
     try:
         if cancel.is_set():
             return
@@ -79,9 +81,17 @@ def benchmark_worker(model,cancel,events):
                 if process.returncode!=0:
                     raise ValueError('Benchmark tamamlanamadı. Ollama, yüklü model ve sistem kaynaklarını kontrol edin.')
             if not cancel.is_set():
-                result=load(output)
-                if result.get('model')!=model or result.get('version')!=VERSION or len(result.get('runs',[]))!=2:
+                result=validate_measurement(load(output))
+                if result['model']!=model:
                     raise ValueError('Benchmark sonucu geçersiz.')
+                if cancel.is_set():
+                    return
+                if home is not None:
+                    try:
+                        store_measurement(home,result)
+                        result['history_status']='Yerel geçmişe kaydedildi.'
+                    except (OSError,ValueError,TypeError) as error:
+                        result['history_status']='Geçmişe yazılamadı: '+str(error)
                 events.put(('result',result))
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
         if not cancel.is_set():

@@ -4,11 +4,12 @@ import threading
 import tkinter as tk
 from tkinter import ttk,messagebox
 from .ollama_benchmark import benchmark_worker,token_rate,CONTEXT,PREDICT
+from .benchmark_history_window import open_benchmark_history
 
 MAX_RUNS=8
 
 
-def open_benchmark(parent,model,busy):
+def open_benchmark(parent,model,busy,*,home=None):
     win=tk.Toplevel(parent)
     win.title('SonaLore · Yerel AI benchmark')
     win.transient(parent)
@@ -44,7 +45,7 @@ def open_benchmark(parent,model,busy):
                 for i,run in enumerate(value['runs'],1):
                     table.insert('','end',values=(value['model'],i,f'{token_rate(run):.2f}',run['tokens'],
                                  f"{run['load_ns']/1e9:.2f}",f"{run['wall_seconds']:.2f}"))
-                status.configure(text=f'{count} ölçüm çifti tamamlandı · sonuçlar bu pencereye özgü.')
+                status.configure(text=f'{count} ölçüm çifti tamamlandı · '+value.get('history_status','Sonuçlar bu pencereye özgü.'))
             elif kind=='error':
                 status.configure(text=value)
             elif kind=='done':
@@ -62,7 +63,7 @@ def open_benchmark(parent,model,busy):
         model=name.get().strip()
         if active or not model or count>=MAX_RUNS or busy():
             return
-        if not messagebox.askyesno('Yerel benchmark','Bu test CPU/GPU ve RAM kullanacaktır. Başka model işlemi olmadığından emin olun. Başlatılsın mı?',parent=win):
+        if not messagebox.askyesno('Yerel benchmark','Bu test CPU/GPU ve RAM kullanacaktır. Tamamlanan ölçümler ve temel donanım bilgileri yerel geçmişe kaydedilir. Başka model işlemi olmadığından emin olun. Başlatılsın mı?',parent=win):
             return
         if busy():
             return
@@ -70,7 +71,7 @@ def open_benchmark(parent,model,busy):
         active=True
         start.configure(state='disabled'); name.configure(state='disabled'); stop.configure(state='normal')
         status.configure(text='Yerel model doğrulanıyor ve iki ölçüm turu çalışıyor…')
-        threading.Thread(target=benchmark_worker,args=(model,cancel,events),daemon=True).start()
+        threading.Thread(target=benchmark_worker,args=(model,cancel,events,home),daemon=True).start()
         timer=win.after(100,poll)
 
     def close(event):
@@ -81,6 +82,8 @@ def open_benchmark(parent,model,busy):
     bar=ttk.Frame(frame); bar.pack(fill='x',pady=5)
     stop=ttk.Button(bar,text='İptal et',command=lambda:cancel.set() if cancel else None,state='disabled')
     stop.pack(side='left')
+    if home is not None:
+        ttk.Button(bar,text='Benchmark geçmişi',command=lambda:open_benchmark_history(win,home)).pack(side='left',padx=5)
     ttk.Button(bar,text='Kapat',command=win.destroy).pack(side='right')
     win.bind('<Destroy>',close,add='+')
     win.bind('<Escape>',lambda event:win.destroy())
