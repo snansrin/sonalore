@@ -1804,8 +1804,11 @@ class Studio:
         ttk.Label(window,text='Ses örneklerini dinle, isimleri kendin doğrula.',font=(self.family,15,'bold')).pack(anchor='w',padx=18,pady=12)
         ttk.Label(window,text=f'{len(labels)} geçerli metin etiketi · Gerçek kişi sayısı değildir. İsimler bu kayıtla sınırlıdır.',wraplength=690).pack(anchor='w',padx=18)
         ttk.Label(window,text='Gerçek kişi sayısını biliyorsanız gelişmiş analiz ayarlarında belirtebilirsiniz; yeni analiz ayrı rapor oluşturur.',wraplength=690).pack(anchor='w',padx=18)
+        manually_reviewed=any(r.get('speaker_original') for r in data['rows'])
         review=data.get('voice_review',{})
-        if isinstance(review,dict) and isinstance(review.get('pairs'),list):
+        if manually_reviewed and isinstance(review,dict) and review.get('pairs'):
+            ttk.Label(window,text='Eski model kümelerinin benzerlik puanları, manuel düzeltmelerden sonra güncel etiketleri temsil etmez.',wraplength=690).pack(anchor='w',padx=18,pady=6)
+        if not manually_reviewed and isinstance(review,dict) and isinstance(review.get('pairs'),list):
             pairs=[p for p in review['pairs'] if isinstance(p,dict) and p.get('first') in labels and p.get('second') in labels
                    and isinstance(p.get('similarity'),(int,float)) and math.isfinite(p['similarity']) and -1<=p['similarity']<=1]
             flagged=[p for p in pairs if p.get('review')]
@@ -1817,8 +1820,7 @@ class Studio:
         canvas = tk.Canvas(frame,highlightthickness=0); scroll=ttk.Scrollbar(frame,orient='vertical',command=canvas.yview); canvas.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); canvas.pack(side='left',fill='both',expand=True)
         inner = ttk.Frame(canvas); canvas.create_window((0,0),window=inner,anchor='nw'); inner.bind('<Configure>',lambda _:canvas.configure(scrollregion=canvas.bbox('all')))
         from .speakers import reviewed_samples
-        manually_reviewed=any(r.get('speaker_original') for r in data['rows'])
-        revised_examples=reviewed_samples(data['rows']) if manually_reviewed else {}
+        revised_examples=reviewed_samples(data['rows'])
         if manually_reviewed:
             ttk.Label(inner,text='Düzeltilmiş etiketler: örnekler eski model kesitlerinden değil, güncel kaynak bölümlerinden seçilir.',wraplength=620).grid(row=0,column=0,columnspan=5,sticky='w',pady=5)
         offset=1 if manually_reviewed else 0
@@ -1836,7 +1838,7 @@ class Studio:
                 name=Path(clip['file']).name; path=directory/'samples'/name
                 ttk.Button(inner,text=f'Örnek {j+1}',command=lambda p=path:self.play(p)).grid(row=i,column=2+j,padx=2)
             if not index.get(label):
-                spans=[r for r in data['rows'] if r.get('speaker_id',r['speaker'])==label]; source=data.get('source')
+                spans=revised_examples.get(label,[]); source=data.get('source')
                 if spans and source:
                     r=max(spans,key=lambda r:r['end']-r['start'])
                     ttk.Button(inner,text='Kayıttan dinle',command=lambda r=r,p=source:self.play_source_sample(data,p,r)).grid(row=i,column=2)
@@ -1856,6 +1858,7 @@ class Studio:
         ttk.Button(bottom,text='Sesi durdur',command=self.stop_player).pack(side='left'); ttk.Button(bottom,text='İsimleri uygula ve raporu yenile',command=apply).pack(side='right')
         window.protocol('WM_DELETE_WINDOW',lambda:(self.stop_player(),window.destroy()))
         window.grab_set()
+        return window
 
     def color_transcript(self):
         if not self.selected: return

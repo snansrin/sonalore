@@ -74,3 +74,5 @@ CI 46318579882: doğal Türkçe diyaloglarda konuşmacı ayrımı doğrulama DER
 ## 0.3.24 adayı — düzeltilmiş konuşmacı örnekleri
 
 Manuel atama yapılmış kayıtta eski diarization örnek indeksinin kullanılması engellenir. Güncel konuşma satırlarından etikete göre en fazla üç kaynak örneği seçilir; orijinal çakışma/geçiş/belirsizlik taşıyan satırlar temiz örnek sayılmaz. Orijinal medya imzası dinlemede denetlenir, ek ses kopyası oluşturulmaz. Metin etiketi sayısı gerçek kişi sayısı olarak sunulmaz. Real-TurnTurk testine veri setinde bilinen iki katılımcı sayısıyla ayrı DER ölçümü eklendi; varsayılan otomatik sayım değişmedi. Sonuç ve paket testleri bekleniyor.
+
+Manuel atamadan sonra eski benzerlik puanları da gösterilmez (orijinal model kümelerinin puanlarıdır); temiz kaynak örneği olmayan etiket için örtüşmeli/belirsiz satır fallback olarak kullanılmaz. Gerçek Tk regresyonu eski örnek indeksi ve puanların yeni etikete taşınmadığını, dinleme çağrılarının güncel kaynak satırlarıyla yapıldığını kontrol eder.
