@@ -9,18 +9,20 @@ from array import array
 
 from .stereo_audio import stereo_pcm, adjust_stereo, channel_levels, RATE
 from .review import playback_command
+from .stereo_phase import stereo_phase
 
 PREVIEW_SECONDS=10
 
 
-def preview_samples(samples,settings=None):
+def preview_samples(samples,settings=None,*,include_phase=False):
     """Process the full window before slicing so peak guards match export."""
     result=array('h',samples)
     if settings is not None:
         left,right,mix=settings
         adjust_stereo(result,left,right,mix)
     levels=channel_levels(result)
-    return result[:PREVIEW_SECONDS*RATE*2],levels
+    preview=result[:PREVIEW_SECONDS*RATE*2]
+    return (preview,levels,stereo_phase(result)) if include_phase else (preview,levels)
 
 
 def stereo_preview_worker(context,settings,cancel,events,lock):
@@ -32,10 +34,11 @@ def stereo_preview_worker(context,settings,cancel,events,lock):
         samples=stereo_pcm(path,start,end,ordinal,signature)
         if cancel.is_set():
             return
-        preview,levels=preview_samples(samples,settings)
+        preview,levels,phase=preview_samples(samples,settings,include_phase=True)
         if cancel.is_set():
             return
         events.put(('levels',levels))
+        events.put(('phase',phase))
         if sys.byteorder!='little':
             preview.byteswap()
         with tempfile.TemporaryDirectory(prefix='sonalore-stereo-preview-') as folder:

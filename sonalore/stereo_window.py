@@ -7,6 +7,7 @@ from tkinter import ttk,messagebox
 from .stereo_audio import stereo_pcm, channel_levels, validate_gains, validate_mix, RATE
 from .report import stamp
 from .stereo_preview import stereo_preview_worker
+from .stereo_phase import stereo_phase, phase_summary, draw_phase
 
 
 def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lock=None,before_preview=None):
@@ -17,7 +18,7 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
     def worker():
         try:
             samples=stereo_pcm(path,start,end,ordinal,signature)
-            events.put(((channel_levels(samples),start+len(samples)/(2*RATE)),None))
+            events.put(((channel_levels(samples),start+len(samples)/(2*RATE),stereo_phase(samples)),None))
         except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
             events.put((None,str(error)))
         finally:
@@ -33,6 +34,10 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
         status.pack(anchor='w')
         canvas=tk.Canvas(frame,width=580,height=180,bg='#17212b',highlightthickness=0)
         canvas.pack(fill='both',expand=True,pady=6)
+        phase_meter=tk.Canvas(frame,height=34,bg='#17212b',highlightthickness=0)
+        phase_meter.pack(fill='x')
+        phase_text=ttk.Label(frame,text='Mono uyumluluk analizi hazırlanıyor…',wraplength=580)
+        phase_text.pack(anchor='w')
         gains=[]
         mutes=[]
         solo=tk.StringVar(master=window,value='none')
@@ -66,7 +71,7 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
             if state['data'] is None:
                 return
             canvas.delete('all')
-            rows,actual_end=state['data']
+            rows,actual_end,phase=state['data']
             width=max(1,canvas.winfo_width())
             height=max(1,canvas.winfo_height())
             left,right=100,max(101,width-10)
@@ -82,6 +87,13 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
                     canvas.create_line(x,center-h,x,center+h,fill=color)
             canvas.create_text(left,height-10,text=stamp(start),fill='#cbd5e1',anchor='w')
             canvas.create_text(right,height-10,text=stamp(actual_end),fill='#cbd5e1',anchor='e')
+
+        def update_phase(data):
+            state['phase']=data
+            phase_text.configure(text=phase_summary(data))
+            draw_phase(phase_meter,data)
+
+        phase_meter.bind('<Configure>',lambda event:draw_phase(phase_meter,state.get('phase')))
 
         def settings():
             left,right=validate_gains(*(float(e.get().replace(',','.')) for e in gains))
@@ -115,6 +127,8 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
                     compare.configure(text='RMS (kaynak → önizleme) · '
                         f'L {original[0]["rms_dbfs"]:.1f} → {value[0]["rms_dbfs"]:.1f} · '
                         f'R {original[1]["rms_dbfs"]:.1f} → {value[1]["rms_dbfs"]:.1f} dBFS')
+                elif kind=='phase':
+                    update_phase(value)
                 elif kind=='done':
                     state['cancel']=None
                     before.configure(state='normal')
@@ -196,7 +210,8 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
                 status.configure(text=error)
                 return
             state['data']=data
-            rows,actual_end=data
+            rows,actual_end,phase=data
+            update_phase(phase)
             status.configure(text=f'İz {ordinal+1} · {stamp(start)} – {stamp(actual_end)} · '
                              f'RMS L {rows[0]["rms_dbfs"]:.1f} / R {rows[1]["rms_dbfs"]:.1f} dBFS')
             button.configure(state='normal')
