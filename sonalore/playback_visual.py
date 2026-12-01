@@ -1,5 +1,7 @@
 """Shared playback visual: one bounded local worker and native Tk views."""
 import math
+import json
+import sys
 import queue
 import subprocess
 import threading
@@ -7,7 +9,7 @@ import time
 import weakref
 from pathlib import Path
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, filedialog, messagebox
 
 from .report import stamp
 from .review import verify_playback_source
@@ -102,6 +104,13 @@ class PlaybackVisual:
         view.overview_button.pack(side='left', padx=(4, 0))
         view.clip_button = ttk.Button(controls, text='Seçimi dinle', command=self.play_selection)
         view.clip_button.pack(side='left', padx=(4, 0))
+        clip_controls = ttk.Frame(frame)
+        clip_controls.pack(fill='x', pady=(2,0))
+        view.export_button = ttk.Button(clip_controls, text='Seçimi FLAC aktar',
+                                        command=lambda: self.export_selection(view.winfo_toplevel()))
+        view.export_button.pack(side='left')
+        view.clear_button = ttk.Button(clip_controls, text='Seçimi temizle', command=self.clear_selection)
+        view.clear_button.pack(side='left', padx=(4,0))
         view.bind('<Button-1>', self.seek_event)
         view.bind('<Shift-Button-1>', self.select_start)
         view.bind('<Shift-B1-Motion>', self.select_motion)
@@ -124,7 +133,8 @@ class PlaybackVisual:
         self.views.discard(view)
         # Release sibling widget references and the editor callback on the UI thread.
         for name in ('caption', 'pause_button', 'back_button', 'forward_button',
-                     'zoom_button', 'overview_button', 'clip_button', 'on_position'):
+                     'zoom_button', 'overview_button', 'clip_button', 'export_button',
+                     'clear_button', 'on_position'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -279,6 +289,34 @@ class PlaybackVisual:
         start, end = self.selection
         # Explicitly bounded clip; retain the original source and track identity.
         self.app.play(self.path, start, end-start, audio_index=self.audio_index)
+        # Preserve the selection for repeat playback/export after the new decode.
+        if self.path is not None and self.state != 'idle':
+            self.selection = (start, end)
+            self.redraw()
+
+    def clear_selection(self):
+        self.selection = self.drag = None
+        self.redraw()
+
+    def export_selection(self, parent):
+        if not self.selection or not self.data or self.app.job or self.app.recording_session is not None:
+            return
+        if not self.source_valid():
+            return
+        source, signature, ordinal = self.path, list(self.signature), self.audio_index
+        start, end = self.selection
+        destination = filedialog.asksaveasfilename(parent=parent, title='Seçili sesi FLAC olarak aktar',
+                    defaultextension='.flac', filetypes=[('FLAC ses', '*.flac')], initialfile='ses-klibi.flac')
+        if not destination:
+            return
+        if Path(destination).exists() or Path(destination).is_symlink():
+            messagebox.showwarning('Ses klibi', 'Mevcut dosyanın üzerine yazılmaz. Yeni bir ad seçin.', parent=parent)
+            return
+        if self.app.job or self.app.recording_session is not None:
+            return
+        self.app.spawn([sys.executable, '-u', '-m', 'sonalore', 'export-waveform-clip',
+                        str(source), destination, str(start), str(end), str(ordinal), json.dumps(signature)],
+                       cwd=self.app.home, kind='clip')
 
     def seek_event(self, event):
         if self.data and (self.active or self.paused):
@@ -372,6 +410,8 @@ class PlaybackVisual:
             label += ' · Shift+sürükle: bölüm seç'
         view.caption.configure(text=label)
         view.clip_button.configure(state='normal' if data and self.selection else 'disabled')
+        view.export_button.configure(state='normal' if data and self.selection else 'disabled')
+        view.clear_button.configure(state='normal' if self.selection else 'disabled')
         enabled = self.active or self.paused
         view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
                                     state='normal' if enabled else 'disabled')
