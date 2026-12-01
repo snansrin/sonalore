@@ -85,7 +85,8 @@ def snapshot(home, view='home', query='', limit=120, cancel=None, task_status=No
                     if category=='actions':
                         note=next((n for n in sections.get('actions',[]) if isinstance(n,dict) and n.get('text')==entry['text'] and set(n.get('refs',[]))==set(entry['refs'])),None)
                         if note is not None:
-                            extra['status']=states.get(task_id(note),'Açık') if isinstance(states,dict) else 'Açık'
+                            extra['task_key']=task_id(note)
+                            extra['status']=states.get(extra['task_key'],'Açık') if isinstance(states,dict) else 'Açık'
                             plan=plans.get(task_id(note),{'priority':'Normal','deadline':None})
                             extra.update(plan,timing=timing(plan,extra['status']))
                     candidates.append(hit(row,entry['kind'],entry['text'],**extra))

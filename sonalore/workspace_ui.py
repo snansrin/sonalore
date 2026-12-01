@@ -6,6 +6,8 @@ from tkinter import ttk, messagebox
 from .workspace_index import snapshot
 from .archive import report_index
 from .knowledge_graph import open_graph
+from .task_board import change_board_status
+from .task_board_window import open_task_board
 from .ui_theme import WHITE, INK, SELECT, DARK
 
 NAV = [('home','Ana sayfa'),('records','Kayıtlar'),('memory','Hafıza'),
@@ -84,6 +86,8 @@ class Workspace:
                                                values=('Tümü','Açık','Devam ediyor','Tamamlandı','Gecikmiş','Bugün','Yaklaşan','Tarihsiz'),
                                                state='readonly',width=14)
         self.task_filter_control.bind('<<ComboboxSelected>>',lambda _:self.run())
+        self.board_button=ttk.Button(search_controls,text='Pano / takvim',command=self.show_task_board,state='disabled')
+        self.result_total=0
         self.result_heading=ttk.Label(self.panel,text='Son kayıtlar',font=(app.family,12,'bold'))
         self.result_heading.pack(anchor='w',pady=(0,5))
         split=ttk.Panedwindow(self.panel,orient='vertical'); split.pack(fill='both',expand=True)
@@ -201,8 +205,10 @@ class Workspace:
             self.metric_strip.pack_forget()
         if view=='tasks':
             self.task_filter_control.pack(side='left',padx=(5,0))
+            self.board_button.pack(side='left',padx=4)
         else:
             self.task_filter_control.pack_forget()
+            self.board_button.pack_forget()
         self.task_filter.set('Tümü')
         self.query.set('')
         self.run()
@@ -220,6 +226,7 @@ class Workspace:
         self.stop(); self.generation+=1; generation=self.generation
         cancel=self.cancel=threading.Event()
         self.results=[]; self.table.delete(*self.table.get_children()); self.select()
+        self.board_button.configure(state='disabled')
         for value in self.metric_values.values(): value.set('—')
         self.status.set('Yerel arşiv okunuyor…')
         view,query=self.view,self.query.get()
@@ -245,6 +252,8 @@ class Workspace:
         if result is None:
             self.status.set('Arşiv okunamadı. Yeniden deneyin.'); return
         self.results=result['hits']; counts=result['counts']
+        self.result_total=result['total']
+        self.board_button.configure(state='normal' if self.view=='tasks' and self.results else 'disabled')
         for key,value in self.metric_values.items(): value.set(str(counts.get(key,0)))
         for i,r in enumerate(self.results):
             kind=r['kind']
@@ -293,6 +302,27 @@ class Workspace:
         self.app.refresh(select=hit['directory'])
         if tasks: self.app.tasks()
         else: self.app.open_citation(hit['ident'])
+
+    def show_task_board(self):
+        if self.view!='tasks' or not self.results or self.app.job or self.app.recording_session is not None:
+            return
+        def change(row,state):
+            if self.app.job or self.app.recording_session is not None:
+                raise ValueError('Önce mevcut işlemi tamamlayın.')
+            change_board_status(self.app.home,row,state)
+            self.run()
+        def source(row):
+            if self.app.job or self.app.recording_session is not None:
+                return
+            if row['directory'] not in report_index(self.app.home):
+                messagebox.showinfo('Kaynak','Kayıt artık arşivde değil.',parent=self.root)
+                return
+            self.switch('records')
+            if self.app.in_trash: self.app.toggle_trash()
+            self.app.filter.set('')
+            self.app.refresh(select=row['directory'])
+            self.app.open_citation(row['ident'])
+        open_task_board(self.root,self.results,change,source,total=self.result_total)
 
     def show_graph(self):
         if not self.results: return
