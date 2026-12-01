@@ -11,8 +11,8 @@
   <a href="https://github.com/snansrin/sonalore/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/snansrin/sonalore/actions/workflows/ci.yml/badge.svg?branch=main"></a>
 </p>
 
-<!-- release-downloads:v0.3.24 -->
-<p align="center"><strong>0.3.24 yayın adayı · doğrulama tamamlanana kadar aşağıdaki 0.3.23 bağlantıları son yayımlanmış paketi gösterir.</strong></p>
+<!-- release-downloads:v0.3.25 -->
+<p align="center"><strong>0.3.25 yayın adayı · doğrulama tamamlanana kadar aşağıdaki 0.3.23 bağlantıları son yayımlanmış paketi gösterir.</strong></p>
 <p align="center">
   <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.23/SonaLore-0.3.23-windows.zip"><img src="docs/assets/download-windows.svg" width="340" alt="Windows indir"></a>
   <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.23/SonaLore-0.3.23-linux.zip"><img src="docs/assets/download-linux.svg" width="340" alt="Linux indir"></a>
