@@ -1,0 +1,103 @@
+"""Native side-by-side source comparison, with a detached archive search worker."""
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk
+from .related_memory import related_records
+
+
+def search_worker(home,anchor,cancel,events):
+    try:
+        rows=related_records(home,anchor,cancel)
+        if not cancel.is_set():
+            events.put(('result',rows))
+    except InterruptedError:
+        pass
+    except (OSError,ValueError,KeyError,TypeError) as error:
+        events.put(('error',str(error)))
+
+
+def open_related_memory(parent,home,anchor,open_source):
+    win=tk.Toplevel(parent)
+    win.title('SonaLore · Kayıtlar arası karşılaştırma')
+    win.transient(parent)
+    win.geometry(f'{min(980,int(win.winfo_screenwidth()*.92))}x{min(610,int(win.winfo_screenheight()*.85))}')
+    frame=ttk.Frame(win,padding=12)
+    frame.pack(fill='both',expand=True)
+    ttk.Label(frame,text='Ortak sözcükler olası ilişkileri gösterir; karar değişikliği veya çelişki kanıtı değildir.',
+              wraplength=720).pack(anchor='w')
+    status=ttk.Label(frame,text='Diğer kayıtlar aranıyor…')
+    status.pack(anchor='w',pady=4)
+    table=ttk.Treeview(frame,columns=('title','time','kind','shared'),show='headings',height=7,selectmode='browse')
+    for key,title,width in [('title','Diğer kayıt',220),('time','Zaman',90),
+                            ('kind','Tür',110),('shared','Ortak sözcükler',280)]:
+        table.heading(key,text=title)
+        table.column(key,width=width)
+    table.pack(fill='both',expand=True)
+    panes=ttk.Panedwindow(frame,orient='horizontal')
+    panes.pack(fill='both',expand=True,pady=6)
+    texts=[]
+    for title in ('Seçilen kayıt','İlgili kayıt'):
+        panel=ttk.Frame(panes,padding=4); panes.add(panel,weight=1)
+        ttk.Label(panel,text=title,font=('TkDefaultFont',11,'bold')).pack(anchor='w')
+        text=tk.Text(panel,height=10,width=34,wrap='word',state='disabled')
+        text.pack(fill='both',expand=True)
+        texts.append(text)
+    def show(text,row):
+        text.configure(state='normal')
+        text.delete('1.0','end')
+        if row:
+            text.insert('end',f"{row['title']} · {row['time']}\n{row['text']}\n")
+            if row.get('evidence') and row['evidence']!=row['text']:
+                text.insert('end','\nKaynak alıntısı:\n'+row['evidence'])
+        text.configure(state='disabled')
+    show(texts[0],anchor)
+    rows=[]
+    def current():
+        selection=table.selection()
+        return rows[int(selection[0])] if selection else None
+    def select(event=None):
+        row=current()
+        show(texts[1],row)
+        source.configure(state='normal' if row else 'disabled')
+    def jump(row):
+        if row is not None:
+            win.destroy()
+            open_source(row)
+    bar=ttk.Frame(frame); bar.pack(fill='x')
+    ttk.Button(bar,text='İlk kaynağı aç',command=lambda:jump(anchor)).pack(side='left')
+    source=ttk.Button(bar,text='İlgili kaynağı aç',command=lambda:jump(current()),state='disabled')
+    source.pack(side='left',padx=4)
+    ttk.Button(bar,text='Kapat',command=win.destroy).pack(side='right')
+    table.bind('<<TreeviewSelect>>',select)
+    table.bind('<Double-1>',lambda event:jump(current()))
+    cancel=threading.Event()
+    events=queue.Queue()
+    timer=None
+    def poll():
+        nonlocal timer
+        timer=None
+        try:
+            kind,value=events.get_nowait()
+        except queue.Empty:
+            timer=win.after(100,poll)
+            return
+        if kind=='error':
+            status.configure(text=value)
+            return
+        rows.extend(value)
+        for i,row in enumerate(rows):
+            table.insert('','end',iid=str(i),values=(row['title'],row['time'],row['kind'],', '.join(row['shared'])))
+        status.configure(text=f'{len(rows)} olası ilişki · kayıt başına en fazla 5, toplam 40 sonuç')
+        if rows:
+            table.selection_set('0')
+            select()
+    def close(event):
+        if event.widget is win:
+            cancel.set()
+            if timer is not None:
+                win.after_cancel(timer)
+    win.bind('<Destroy>',close,add='+')
+    win.bind('<Escape>',lambda event:win.destroy())
+    threading.Thread(target=search_worker,args=(home,dict(anchor),cancel,events),daemon=True).start()
+    timer=win.after(100,poll)

@@ -6,6 +6,7 @@ from tkinter import ttk, messagebox
 from .workspace_index import snapshot
 from .archive import report_index
 from .knowledge_graph import open_graph
+from .related_memory_window import open_related_memory
 from .task_board import change_board_status
 from .task_board_window import open_task_board
 from .ui_theme import WHITE, INK, SELECT, DARK
@@ -117,6 +118,8 @@ class Workspace:
         self.source=ttk.Button(controls,text='Kaynağı aç ve dinle',style='WorkspacePrimary.TButton',command=self.jump,state='disabled'); self.source.pack(side='right')
         self.task=ttk.Button(controls,text='Görev durumunu düzenle',command=lambda:self.jump(tasks=True),state='disabled'); self.task.pack(side='right',padx=5)
         self.graph=ttk.Button(controls,text='Sonuçların bilgi ağı',command=self.show_graph,state='disabled'); self.graph.pack(side='left')
+        self.related=ttk.Button(controls,text='Diğer kayıtlarla karşılaştır',command=self.show_related,state='disabled')
+        self.related.pack(side='left',padx=4)
         self.status=tk.StringVar(master=self.root,value='')
         ttk.Label(self.panel,textvariable=self.status,style='WorkspaceMuted.TLabel',wraplength=650).pack(anchor='w',pady=(5,0))
         self.completed_query=''
@@ -289,6 +292,7 @@ class Workspace:
         self.detail.configure(state='disabled')
         self.source.configure(state='normal' if hit else 'disabled')
         self.task.configure(state='normal' if hit and hit.get('status') else 'disabled')
+        self.related.configure(state='normal' if hit else 'disabled')
         self.graph.configure(state='normal' if self.results else 'disabled')
 
     def jump(self,tasks=False):
@@ -302,6 +306,23 @@ class Workspace:
         self.app.refresh(select=hit['directory'])
         if tasks: self.app.tasks()
         else: self.app.open_citation(hit['ident'])
+
+    def show_related(self):
+        hit=self.current()
+        if not hit or self.app.job or self.app.recording_session is not None:
+            return
+        def source(row):
+            if self.app.job or self.app.recording_session is not None:
+                return
+            if row['directory'] not in report_index(self.app.home):
+                messagebox.showinfo('Kaynak','Kayıt artık arşivde değil.',parent=self.root)
+                return
+            self.switch('records')
+            if self.app.in_trash: self.app.toggle_trash()
+            self.app.filter.set('')
+            self.app.refresh(select=row['directory'])
+            self.app.open_citation(row['ident'])
+        open_related_memory(self.root,self.app.home,hit,source)
 
     def show_task_board(self):
         if self.view!='tasks' or not self.results or self.app.job or self.app.recording_session is not None:
