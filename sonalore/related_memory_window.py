@@ -3,14 +3,28 @@ import queue
 import threading
 import tkinter as tk
 from tkinter import ttk
-from .related_memory import related_records
+from .related_memory import related_records,related_semantic
+from .semantic_memory import MODEL
 
 
-def search_worker(home,anchor,cancel,events):
+def search_worker(home,anchor,cancel,events,semantic=False):
     try:
-        rows=related_records(home,anchor,cancel)
+        if semantic:
+            try:
+                rows,info=related_semantic(home,anchor,cancel,progress=lambda a,b:events.put(('progress',(a,b))))
+                message=f'{len(rows)} anlamsal sonuç · {info["scanned"]} bölüm tarandı'
+                if info['truncated']:
+                    message+=' · 600 bölüm sınırı'
+            except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+                if cancel.is_set():
+                    return
+                rows=related_records(home,anchor,cancel)
+                message=f'Yerel model kullanılamadı · {len(rows)} kelime eşleşmesi'
+        else:
+            rows=related_records(home,anchor,cancel)
+            message=f'{len(rows)} olası ilişki · kayıt başına en fazla 5, toplam 40 sonuç'
         if not cancel.is_set():
-            events.put(('result',rows))
+            events.put(('result',(rows,message)))
     except InterruptedError:
         pass
     except (OSError,ValueError,KeyError,TypeError) as error:
@@ -24,13 +38,13 @@ def open_related_memory(parent,home,anchor,open_source):
     win.geometry(f'{min(980,int(win.winfo_screenwidth()*.92))}x{min(610,int(win.winfo_screenheight()*.85))}')
     frame=ttk.Frame(win,padding=12)
     frame.pack(fill='both',expand=True)
-    ttk.Label(frame,text='Ortak sözcükler olası ilişkileri gösterir; karar değişikliği veya çelişki kanıtı değildir.',
+    ttk.Label(frame,text='Kelime ve anlamsal benzerlik olası ilişkileri gösterir; karar değişikliği veya çelişki kanıtı değildir.',
               wraplength=720).pack(anchor='w')
     status=ttk.Label(frame,text='Diğer kayıtlar aranıyor…')
     status.pack(anchor='w',pady=4)
     table=ttk.Treeview(frame,columns=('title','time','kind','shared'),show='headings',height=7,selectmode='browse')
     for key,title,width in [('title','Diğer kayıt',220),('time','Zaman',90),
-                            ('kind','Tür',110),('shared','Ortak sözcükler',280)]:
+                            ('kind','Tür',140),('shared','Ortak sözcükler / benzerlik',280)]:
         table.heading(key,text=title)
         table.column(key,width=width)
     table.pack(fill='both',expand=True)
@@ -68,6 +82,10 @@ def open_related_memory(parent,home,anchor,open_source):
     ttk.Button(bar,text='İlk kaynağı aç',command=lambda:jump(anchor)).pack(side='left')
     source=ttk.Button(bar,text='İlgili kaynağı aç',command=lambda:jump(current()),state='disabled')
     source.pack(side='left',padx=4)
+    semantic=ttk.Button(bar,text='Anlamsal karşılaştır (yerel)',command=lambda:run(True),state='disabled')
+    semantic.pack(side='left',padx=4)
+    lexical=ttk.Button(bar,text='Kelime araması',command=lambda:run(False),state='disabled')
+    lexical.pack(side='left',padx=4)
     ttk.Button(bar,text='Kapat',command=win.destroy).pack(side='right')
     table.bind('<<TreeviewSelect>>',select)
     table.bind('<Double-1>',lambda event:jump(current()))
@@ -82,13 +100,23 @@ def open_related_memory(parent,home,anchor,open_source):
         except queue.Empty:
             timer=win.after(100,poll)
             return
+        if kind=='progress':
+            status.configure(text=f'Yerel vektörler hazırlanıyor · {value[0]}/{value[1]}')
+            timer=win.after(100,poll)
+            return
+        semantic.configure(state='normal')
+        lexical.configure(state='normal')
         if kind=='error':
             status.configure(text=value)
             return
-        rows.extend(value)
+        result,message=value
+        rows.extend(result)
         for i,row in enumerate(rows):
-            table.insert('','end',iid=str(i),values=(row['title'],row['time'],row['kind'],', '.join(row['shared'])))
-        status.configure(text=f'{len(rows)} olası ilişki · kayıt başına en fazla 5, toplam 40 sonuç')
+            label=', '.join(row['shared'])
+            if 'cosine' in row:
+                label=f'Kos. {row["cosine"]:.2f} · '+(label or 'Ortak sözcük yok')
+            table.insert('','end',iid=str(i),values=(row['title'],row['time'],row['kind'],label))
+        status.configure(text=message)
         if rows:
             table.selection_set('0')
             select()
@@ -99,5 +127,17 @@ def open_related_memory(parent,home,anchor,open_source):
                 win.after_cancel(timer)
     win.bind('<Destroy>',close,add='+')
     win.bind('<Escape>',lambda event:win.destroy())
-    threading.Thread(target=search_worker,args=(home,dict(anchor),cancel,events),daemon=True).start()
-    timer=win.after(100,poll)
+    def run(use_semantic):
+        nonlocal timer,cancel
+        if timer is not None:
+            return
+        cancel=threading.Event()
+        rows.clear()
+        table.delete(*table.get_children())
+        select()
+        semantic.configure(state='disabled')
+        lexical.configure(state='disabled')
+        status.configure(text=f'Yerel model {MODEL} ile aranıyor…' if use_semantic else 'Diğer kayıtlar aranıyor…')
+        threading.Thread(target=search_worker,args=(home,dict(anchor),cancel,events,use_semantic),daemon=True).start()
+        timer=win.after(100,poll)
+    run(False)

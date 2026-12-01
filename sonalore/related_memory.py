@@ -15,17 +15,21 @@ def keywords(value):
     return {word for word in terms(value[:2400]) if len(word)>=3 and word.isalpha() and word not in STOP}
 
 
-def related_records(home,anchor,cancel=None,*,limit=MAX_RESULTS):
-    query=keywords(anchor['text'])
-    if not query:
-        return []
+def anchor_source(home,anchor):
     directories=report_index(home)
     if anchor['directory'] not in directories:
         raise ValueError('Seçilen kayıt artık arşivde değil.')
     original=load(anchor['directory']/'transcript.json')
     if anchor['ident'] not in {r['id'] for r in original['rows']}:
         raise ValueError('Seçilen kaynak artık mevcut değil.')
-    source=original.get('source')
+    return directories,original.get('source')
+
+
+def related_records(home,anchor,cancel=None,*,limit=MAX_RESULTS):
+    query=keywords(anchor['text'])
+    if not query:
+        return []
+    directories,source=anchor_source(home,anchor)
     def hits():
         for directory in directories:
             if cancel is not None and cancel.is_set():
@@ -74,3 +78,31 @@ def related_records(home,anchor,cancel=None,*,limit=MAX_RESULTS):
             yield from nlargest(5,candidates,key=lambda r:(r['score'],r['kind']!='Transkript'))
     return nlargest(max(1,min(MAX_RESULTS,int(limit))),hits(),
                     key=lambda r:(r['score'],r['kind']!='Transkript'))
+
+
+def related_semantic(home,anchor,cancel=None,*,embedder=None,progress=None):
+    """Reuse installed embeddings, but don't replace the global archive cache."""
+    from .semantic_memory import search_semantic
+    _,source=anchor_source(home,anchor)
+    hits,info=search_semantic(home,anchor['text'],limit=MAX_RESULTS,embedder=embedder,
+                              cancel=cancel,progress=progress,exclude_directory=anchor['directory'],
+                              exclude_source=source,per_directory=5)
+    query=keywords(anchor['text'])
+    result=[]
+    for hit in hits:
+        # Resolve full evidence from the same local report rather than compare previews.
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError('Arama iptal edildi.')
+        try:
+            data=load(hit['directory']/'transcript.json')
+            if source and data.get('source')==source:
+                continue
+            row=next((r for r in data['rows'] if r['id']==hit['ident']),None)
+            if row is None or row['text'].strip()[:400]!=hit['text']:
+                continue
+            text=row['text'][:2400]
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            continue
+        result.append(dict(hit,text=text,evidence=text,kind='Anlamsal transkript',
+                           shared=sorted(query&keywords(text))))
+    return result,info

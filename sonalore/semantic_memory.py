@@ -61,10 +61,15 @@ class LocalEmbedder:
         return [unit(x) for x in vectors]
 
 
-def source_rows(home):
+def source_rows(home,*,exclude_directory=None,exclude_source=None):
     for directory in report_index(home):
+        if directory==exclude_directory:
+            continue
         try:
-            rows=load(directory/'transcript.json')['rows']
+            data=load(directory/'transcript.json')
+            if exclude_source and data.get('source')==exclude_source:
+                continue
+            rows=data['rows']
             title=archive_title(directory)
             if not isinstance(rows,list): continue
         except (OSError,ValueError,KeyError,TypeError):
@@ -83,7 +88,8 @@ def source_rows(home):
                 continue
 
 
-def search_semantic(home,query,*,limit=60,embedder=None,cancel=None,progress=None):
+def search_semantic(home,query,*,limit=60,embedder=None,cancel=None,progress=None,
+                    exclude_directory=None,exclude_source=None,per_directory=None):
     query=query.strip()[:400]
     if not query: return [],dict(scanned=0,truncated=False)
     def stopped():
@@ -99,12 +105,14 @@ def search_semantic(home,query,*,limit=60,embedder=None,cancel=None,progress=Non
     except (OSError,ValueError,KeyError,TypeError,AttributeError):
         old={}
     from itertools import islice
-    selected=list(islice(source_rows(home),MAX_ROWS+1))
+    restricted=exclude_directory is not None or bool(exclude_source)
+    selected=list(islice(source_rows(home,exclude_directory=exclude_directory,exclude_source=exclude_source),MAX_ROWS+1))
     truncated=len(selected)>MAX_ROWS
     selected=selected[:MAX_ROWS]
     if not selected:
         stopped()
-        cachefile.unlink(missing_ok=True)
+        if not restricted:
+            cachefile.unlink(missing_ok=True)
         return [],dict(scanned=0,truncated=False)
     q=embedder.encode(['Instruct: Given a search query, retrieve relevant meeting or conversation excerpts.\nQuery: '+query])[0]
     vectors={}
@@ -126,16 +134,26 @@ def search_semantic(home,query,*,limit=60,embedder=None,cancel=None,progress=Non
         for (ident,_),v in zip(batch,result): vectors[ident]=v
     stopped()
     # Remove old/trashed/edited vectors rather than retaining an archive shadow.
-    payload=json.dumps(dict(signature=[VERSION,embedder.signature],vectors=vectors), separators=(',', ':'))
-    if len(payload.encode('utf-8')) <= MAX_CACHE_BYTES:
-        write(cachefile,payload)
-    else:
-        cachefile.unlink(missing_ok=True)
+    if not restricted:
+        payload=json.dumps(dict(signature=[VERSION,embedder.signature],vectors=vectors), separators=(',', ':'))
+        if len(payload.encode('utf-8')) <= MAX_CACHE_BYTES:
+            write(cachefile,payload)
+        else:
+            cachefile.unlink(missing_ok=True)
     qwords=terms(query)
     hits=[]
     for ident,payload,hit in selected:
         cosine=sum(x*y for x,y in zip(q,vectors[ident]))
         lexical=len(qwords & (terms(payload)|terms(hit['title'])|terms(hit['speaker'])))/max(1,len(qwords))
         if cosine<.35 and lexical==0: continue
-        hits.append(dict(hit,score=.8*cosine+.2*lexical))
+        hits.append(dict(hit,score=.8*cosine+.2*lexical,cosine=cosine))
+    if per_directory is not None:
+        from collections import Counter
+        counts=Counter()
+        bounded=[]
+        for hit in sorted(hits,key=lambda h:h['score'],reverse=True):
+            if counts[hit['directory']]<max(1,int(per_directory)):
+                counts[hit['directory']]+=1
+                bounded.append(hit)
+        hits=bounded
     return nlargest(min(100,max(1,int(limit))),hits,key=lambda h:h['score']),dict(scanned=len(selected),truncated=truncated)
