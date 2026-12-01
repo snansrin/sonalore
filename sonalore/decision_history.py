@@ -5,7 +5,7 @@ from datetime import datetime,timezone
 from pathlib import Path
 from .core import key,load,save
 from .meeting_compare import pair_evidence
-from .archive import archive_title
+from .archive import archive_title,report_index
 from .report import stamp
 
 RELATIONS={'consistent':'Uyumlu',
@@ -82,7 +82,15 @@ def record_review(home,left,right,relation,*,expected_evidence=None):
 
 
 def resolve_review(home,event):
-    items=[dict(directory=Path(s['directory']),ident=s['ident']) for s in event['sources']]
+    # Resolve stored paths against the current archive's own Path objects. On Windows
+    # resolve() may expand an alias or short-name spelling of the data directory.
+    available={p.resolve():p for p in report_index(home)}
+    items=[]
+    for source in event['sources']:
+        directory=available.get(Path(source['directory']).resolve())
+        if directory is None:
+            raise ValueError('Kayıt artık arşivde değil.')
+        items.append(dict(directory=directory,ident=source['ident']))
     evidence=pair_evidence(home,*items)
     if any(key(row)!=ref['fingerprint'] for row,ref in zip(evidence,event['sources'])):
         raise ValueError('Kaynak satırı değişti; geçmiş inceleme güncel kabul edilemez.')

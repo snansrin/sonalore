@@ -25,6 +25,7 @@ class DecisionHistoryTests(unittest.TestCase):
             self.assertEqual(events[0]['relation'],'b_revises_a')
             self.assertNotIn('Friday delivery',history_path(home).read_text(encoding='utf-8'))
             self.assertEqual(resolve_review(home,events[0])[0]['text'],'Friday delivery')
+            self.assertEqual(resolve_review(home,events[0])[0]['directory'],a['directory'])
             save(a['directory']/'transcript.json',dict(rows=[dict(id='r1',start=1,text='Edited')]))
             with self.assertRaises(ValueError):
                 resolve_review(home,events[0])
