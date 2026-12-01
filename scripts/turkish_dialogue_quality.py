@@ -116,22 +116,7 @@ def prepare(folder):
         (case/'reference.json').write_text(json.dumps(dict(turns=turns,split=split,windows=windows,offset_seconds=offset)),encoding='utf-8')
 
 
-def consistency_candidates(mixture,estimates):
-    """Reference-free candidate postprocessing; no deployed model change."""
-    import numpy as np
-    mix=np.asarray(mixture,dtype=np.float64)
-    pair=np.array(estimates,dtype=np.float64)
-    total=pair.sum(axis=0)
-    energy=float(total@total)
-    scale=float(total@mix)/energy if energy>1e-12 else 1.
-    # Preserve raw baseline; align only the global common scale for candidates.
-    aligned=pair*scale
-    residual=mix-aligned.sum(axis=0)
-    equal=aligned+residual/2
-    weight=aligned**2+1e-12
-    weight/=weight.sum(axis=0)
-    weighted=aligned+weight*residual
-    return {'raw':pair,'consistent_equal':equal,'consistent_power':weighted}
+from sonalore.isolation import consistency_candidates,postprocess_pair
 
 
 def speakers(folder,home):
@@ -173,6 +158,8 @@ def isolation(folder,home):
             raw=validate_pair(model_output(model,pcm),len(pcm))
             estimates=[np.frombuffer(x,dtype='<i2').astype(np.float32)/32768 for x in raw]
             candidates=consistency_candidates(signal,estimates)
+            exported=postprocess_pair(pcm,raw,'consistent_power')
+            candidates['exported_power']=[np.frombuffer(x,dtype='<i2').astype(np.float64)/32768 for x in exported]
             scores={name:separation_scores(signal,[r[interval] for r in refs],pair)
                     for name,pair in candidates.items()}
             cases.append(dict(case=int(case.name),split=meta['split'],offset_seconds=meta['offset_seconds']+start,window_seconds=WINDOW,scores=scores))
@@ -182,7 +169,7 @@ def isolation(folder,home):
     methods=('raw','consistent_equal','consistent_power')
     candidate=max(methods,key=lambda m:mean('calibration',m))
     return dict(metric='SI-SDRi',cases=cases,calibration_candidate=candidate,
-                held_out_raw_db=mean('validation','raw'),held_out_candidate_db=mean('validation',candidate),
+                held_out_raw_db=mean('validation','raw'),held_out_candidate_db=mean('validation',candidate),held_out_exported_power_db=mean('validation','exported_power'),
                 default_changed=False,limitations=['small natural-dialogue sample, summed separately recorded channels',
                 'candidate selection on disjoint calibration speakers only'])
 

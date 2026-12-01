@@ -66,3 +66,7 @@ Real-TurnTurk (Apache-2.0, Bayrak et al., 2026, arXiv:2608.22071; https://huggin
 ## 0.3.22 adayı — insan kaynak denetimi
 
 Her rapor notu (ana fikir dahil) ilgili kaynak satırlarıyla birlikte kullanıcı tarafından destekleniyor/çelişiyor/belirsiz olarak işaretlenebilir; karar/görev hatası ayrıca işaretlenir. Eksik kaynaklar saklanmaz, uyarılır. Notlar/ses değiştirilmez; revizyon özetiyle bağlı ayrı yerel JSON yalnız iddia hash'i ve insan kararı saklar. Rapor değişirse eski denetim korunur, yeni revizyon sıfır değerlendirmeyle başlar. 100 bağımsız insan incelemesi hâlâ yapılmamıştır; UI ve sentetik testler bu kabul yerine geçmez.
+
+## 0.3.23 adayı — ölçülmüş izolasyon seçeneği
+
+CI 46318579882: doğal Türkçe diyaloglarda konuşmacı ayrımı doğrulama DER %24,449 (0.80 ve kalibrasyonda seçilen 0.85 aynı), varsayılan eşik değişmedi. Dört doğrulama penceresinde ham SepFormer ortalama SI-SDRi -1,607 dB, kalibrasyonda seçilen güç ağırlıklı mixture consistency +1,921 dB (+3,528 dB fark). Dört doğrulama penceresinin birinde gerileme; örnek küçük ve ayrı-kanal VAD insan etiketli değil. Bu yüzden yeni algoritma isteğe bağlı, ham varsayılan korunur. Aynı model ve ortam, ortak peak gain ve PCM16 çıktı; boş model kanalında hata, kaynak değişmez. Gerçek uygulama çıkışının SI-SDRi metriği de aynı benchmark'a eklenir. Sonuç ekranında orijinal aralık kaynak doğrulamasıyla dinlenebilir; ekstra medya kopyası oluşturulmaz. Yeni model indirilmez. Son paket testleri bekleniyor.
