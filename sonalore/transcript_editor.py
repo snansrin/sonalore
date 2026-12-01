@@ -12,6 +12,7 @@ from .media_clock import track_index
 from .targeted_review import uncertain_words
 from .ui_theme import DARK, WHITE, INK, SELECT, LINE
 from .speaker_timeline import SpeakerTimeline
+from .speaker_levels import speaker_levels
 
 
 def playing_rows(rows, position):
@@ -133,6 +134,7 @@ class TranscriptEditor:
         if hasattr(app, 'playback_visual'):
             app.playback_visual.attach(frame, on_position=self.highlight_playing)
             self.speaker_timeline = SpeakerTimeline(frame, self)
+            ttk.Button(frame,text='Konuşmacı ses analizi',command=self.show_speaker_levels).pack(anchor='w',pady=(3,0))
         marks = ttk.Frame(frame)
         marks.pack(fill='x', pady=(10, 0))
         self.bookmark_text = tk.StringVar(master=w)
@@ -167,6 +169,49 @@ class TranscriptEditor:
         self.playing_ids = matches
         if self.speaker_timeline is not None:
             self.speaker_timeline.update()
+
+    def show_speaker_levels(self):
+        visual = self.app.playback_visual
+        if (self.playing_source is None or visual.path != self.playing_source
+                or visual.audio_index != track_index(self.data) or not visual.data):
+            messagebox.showinfo('Konuşmacı ses analizi','Önce bu kaydı dinleyin.',parent=self.window)
+            return
+        try:
+            verify_playback_source(self.playing_source,self.data.get('source_signature'))
+            if not visual.source_valid():
+                return
+        except (OSError,ValueError) as error:
+            messagebox.showwarning('Konuşmacı ses analizi',str(error),parent=self.window)
+            return
+        data = visual.data
+        turns = [(self.current_label(ident),row['start'],row['end']) for ident,row in self.rows.items()]
+        rows = speaker_levels(data,turns)
+        if not rows:
+            messagebox.showinfo('Konuşmacı ses analizi',
+                'Tek konuşmacıya ait yeterli ölçüm penceresi bulunamadı. Yakınlaştırmayı deneyin.',parent=self.window)
+            return
+        window = tk.Toplevel(self.window)
+        window.title('SonaLore · Konuşmacı ses analizi')
+        window.transient(self.window)
+        frame = ttk.Frame(window,padding=12)
+        frame.pack(fill='both',expand=True)
+        ttk.Label(frame,text=f'{stamp(data["start"])} – {stamp(data["end"])} · Kaynak PCM ölçümü').pack(anchor='w')
+        table = ttk.Treeview(frame,columns=('speaker','duration','rms','peak','gain'),show='headings',height=8)
+        for key,title,width in [('speaker','Konuşmacı',150),('duration','Ölçülen süre',100),
+                                ('rms','RMS dBFS',90),('peak','Tepe dBFS',90),('gain','Öneri dB',90)]:
+            table.heading(key,text=title)
+            table.column(key,width=width)
+        table.pack(fill='both',expand=True,pady=6)
+        for row in rows:
+            gain = row['suggested_gain_db']
+            table.insert('','end',values=(self.display_label(row['label']),f'{row["seconds"]:.1f} sn',
+                f'{row["rms_dbfs"]:.1f}',f'{row["peak_dbfs"]:.1f}', '—' if gain is None else f'{gain:+.1f}'))
+        ttk.Label(frame,text='Öneri: −20 dBFS RMS hedefi, en fazla ±12 dB; tepe sınırı −1,5 dBFS. '
+                  'Karışık ve belirsiz zaman pencereleri dışlanır. Ölçüm konuşmacı etiketlerine bağlıdır; '
+                  'sesler fiziksel olarak ayrılmaz. Öneriler otomatik uygulanmaz.',
+                  wraplength=510).pack(anchor='w')
+        ttk.Button(frame,text='Kapat',command=window.destroy).pack(anchor='e',pady=(6,0))
+        window.bind('<Escape>',lambda event:window.destroy())
 
     def draft(self):
         return dict(version=2 if self.speaker_pending else 1,base_revision=self.base_revision,
