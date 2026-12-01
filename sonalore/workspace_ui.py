@@ -81,7 +81,7 @@ class Workspace:
         self.semantic_button.pack(side='left',padx=(5,0))
         self.task_filter=tk.StringVar(master=self.root,value='Tümü')
         self.task_filter_control=ttk.Combobox(search_controls,textvariable=self.task_filter,
-                                               values=('Tümü','Açık','Devam ediyor','Tamamlandı'),
+                                               values=('Tümü','Açık','Devam ediyor','Tamamlandı','Gecikmiş','Bugün','Yaklaşan','Tarihsiz'),
                                                state='readonly',width=14)
         self.task_filter_control.bind('<<ComboboxSelected>>',lambda _:self.run())
         self.result_heading=ttk.Label(self.panel,text='Son kayıtlar',font=(app.family,12,'bold'))
@@ -247,7 +247,10 @@ class Workspace:
         self.results=result['hits']; counts=result['counts']
         for key,value in self.metric_values.items(): value.set(str(counts.get(key,0)))
         for i,r in enumerate(self.results):
-            self.table.insert('','end',iid=str(i),values=(r['title'],r['time'],r['kind'],r['text'][:240]))
+            kind=r['kind']
+            if self.view=='tasks':
+                kind=r.get('timing',r.get('status',kind))+' · '+r.get('priority','Normal')
+            self.table.insert('','end',iid=str(i),values=(r['title'],r['time'],kind,r['text'][:240]))
         if result['total']:
             self.status.set(f"{len(self.results)} / {result['total']} sonuç · Kaynağı incelemek için bir satır seçin.")
         elif not counts.get('records'):
@@ -268,6 +271,7 @@ class Workspace:
         if hit:
             parts=[hit['text'],f"{hit['title']} · {hit['time']} · {hit['speaker']}"]
             if hit.get('status'): parts.append('Durum: '+str(hit['status']))
+            if hit.get('priority'): parts.append('Öncelik: '+hit['priority']+' · Kesin teslim: '+str(hit.get('deadline') or 'Belirtilmedi')+' · '+hit.get('timing',''))
             if hit.get('owner') or hit.get('due'): parts.append('Sorumlu: '+str(hit.get('owner') or 'Belirtilmedi')+' · Tarih: '+str(hit.get('due') or 'Belirtilmedi'))
             if hit.get('evidence'): parts.append('Kaynak alıntısı:\n'+hit['evidence'])
             self.detail.insert('1.0','\n\n'.join(parts))

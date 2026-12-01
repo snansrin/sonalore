@@ -1873,21 +1873,69 @@ class Studio:
         if not self.selected: return
         directory=self.selected
         from .accepted_tasks import task_sections
+        from .task_planning import load_plans,set_plan,timing,PRIORITIES
         try:
             rows=load(directory/'transcript.json')['rows']
             notes=task_sections(directory,rows,load(directory/'notes.json')['sections'])
         except (OSError,ValueError,KeyError): return
-        window=tk.Toplevel(self.root); window.title('Projeler ve görevler'); window.geometry('850x520'); window.transient(self.root)
+        window=tk.Toplevel(self.root); window.title('Projeler ve görevler'); window.geometry('1050x560'); window.transient(self.root)
         ttk.Label(window,text='Projeler ve görevler',font=(self.family,16,'bold')).pack(anchor='w',padx=18,pady=12)
         ttk.Label(window,text='AI adaylarını doğrulayın. Durum değişiklikleri yalnızca bu cihazda saklanır.').pack(anchor='w',padx=18)
         frame=ttk.Frame(window); frame.pack(fill='both',expand=True,padx=18,pady=10)
-        table=ttk.Treeview(frame,columns=('title','owner','date','status'),show='headings'); scroll=ttk.Scrollbar(frame,command=table.yview); table.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); table.pack(fill='both',expand=True)
-        for col,title,width in [('title','Görev / proje',320),('owner','Sorumlu',130),('date','Tarih',100),('status','Durum',120)]: table.heading(col,text=title); table.column(col,width=width)
+        table=ttk.Treeview(frame,columns=('title','owner','date','status','priority','deadline'),show='headings'); scroll=ttk.Scrollbar(frame,command=table.yview); table.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); table.pack(fill='both',expand=True)
+        for col,title,width in [('title','Görev / proje',320),('owner','Sorumlu',130),('date','Kaynak tarih',100),('status','Durum',120),('priority','Öncelik',85),('deadline','Teslim / durum',150)]: table.heading(col,text=title); table.column(col,width=width)
         items=notes.get('actions',[])+notes.get('projects',[]); states=task_states(directory)
-        for i,n in enumerate(items): table.insert('', 'end',iid=str(i),values=(n['text'],n.get('owner') or 'Belirtilmedi',n.get('due') or 'Belirtilmedi',states.get(task_id(n),'Açık')))
+        try: plans=load_plans(directory)
+        except (OSError,ValueError) as error:
+            plans={}
+            messagebox.showwarning('Görev planı',str(error),parent=window)
+        def values(n):
+            ident=task_id(n)
+            plan=plans.get(ident,{'priority':'Normal','deadline':None})
+            state=states.get(ident,'Açık')
+            return (n['text'],n.get('owner') or 'Belirtilmedi',n.get('due') or 'Belirtilmedi',state,
+                    plan['priority'],(plan['deadline'] or '—')+' · '+timing(plan,state))
+        for i,n in enumerate(items):
+            table.insert('', 'end',iid=str(i),values=values(n))
         def change(state):
             for sel in table.selection():
-                n=items[int(sel)]; set_task(directory,n,state); table.set(sel,'status',state)
+                n=items[int(sel)]
+                try: set_task(directory,n,state)
+                except (OSError,ValueError) as error:
+                    messagebox.showwarning('Görev durumu',str(error),parent=window)
+                    return
+                states[task_id(n)]=state
+                table.item(sel,values=values(n))
+
+        def edit_plan():
+            selected=table.selection()
+            if len(selected)!=1:
+                messagebox.showinfo('Görev planı','Bir görev seçin.',parent=window)
+                return
+            sel=selected[0]
+            note=items[int(sel)]
+            initial=plans.get(task_id(note),{'priority':'Normal','deadline':None})
+            dialog=tk.Toplevel(window)
+            dialog.title('Görev önceliği ve teslim tarihi')
+            dialog.transient(window)
+            body=ttk.Frame(dialog,padding=12); body.pack(fill='both',expand=True)
+            ttk.Label(body,text=note['text'][:300],wraplength=420).pack(anchor='w')
+            ttk.Label(body,text='Öncelik').pack(anchor='w',pady=(8,0))
+            priority=ttk.Combobox(body,values=PRIORITIES,state='readonly')
+            priority.set(initial['priority']); priority.pack(fill='x')
+            ttk.Label(body,text='Kesin teslim tarihi (YYYY-AA-GG; boş = tarihsiz)').pack(anchor='w',pady=(8,0))
+            deadline=ttk.Entry(body); deadline.insert(0,initial['deadline'] or ''); deadline.pack(fill='x')
+            def apply_plan():
+                try:
+                    plan=set_plan(directory,note,priority.get(),deadline.get().strip() or None)
+                except (OSError,ValueError) as error:
+                    messagebox.showwarning('Görev planı',str(error),parent=dialog)
+                    return
+                plans[task_id(note)]=plan
+                table.item(sel,values=values(note))
+                dialog.destroy()
+            ttk.Button(body,text='Kaydet',command=apply_plan).pack(anchor='e',pady=(8,0))
+            dialog.grab_set()
 
         def inspect_source():
             if self.job or not table.selection():
@@ -1902,6 +1950,7 @@ class Studio:
 
         footer=ttk.Frame(window); footer.pack(fill='x',padx=18,pady=10)
         for state in ('Açık','Devam ediyor','Tamamlandı'): ttk.Button(footer,text=state,command=lambda s=state:change(s)).pack(side='left',padx=4)
+        ttk.Button(footer,text='Öncelik / teslim',command=edit_plan).pack(side='left',padx=5)
         ttk.Button(footer, text='Kaynağı aç', command=inspect_source).pack(side='right')
         window.grab_set()
 

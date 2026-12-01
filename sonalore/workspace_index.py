@@ -1,6 +1,6 @@
 """Bounded, read-only projections of the authoritative report archive."""
 from collections import Counter
-from heapq import nlargest
+from heapq import nlargest,nsmallest
 from .archive import report_index, archive_title
 from .core import load
 from .memory_ledger import ledger_entries
@@ -8,6 +8,7 @@ from .memory import terms
 from .report import stamp
 from .review import task_id, task_states
 from .accepted_tasks import task_sections
+from .task_planning import load_plans,timing,schedule_key
 
 VIEWS = ('home', 'records', 'memory', 'graph', 'tasks', 'people', 'projects')
 
@@ -15,7 +16,7 @@ VIEWS = ('home', 'records', 'memory', 'graph', 'tasks', 'people', 'projects')
 def snapshot(home, view='home', query='', limit=120, cancel=None, task_status=None):
     if view not in VIEWS:
         raise ValueError('Bilinmeyen çalışma alanı.')
-    if task_status is not None and (view != 'tasks' or task_status not in ('Açık','Devam ediyor','Tamamlandı')):
+    if task_status is not None and (view != 'tasks' or task_status not in ('Açık','Devam ediyor','Tamamlandı','Gecikmiş','Bugün','Yaklaşan','Tarihsiz')):
         raise ValueError('Geçersiz görev filtresi.')
     limit = min(200, max(1, int(limit)))
     q = terms(query[:400])
@@ -40,6 +41,8 @@ def snapshot(home, view='home', query='', limit=120, cancel=None, task_status=No
                 ledger = ledger_entries(rows,sections)
                 try: states = task_states(directory)
                 except (OSError,ValueError): states = {}
+                try: plans=load_plans(directory)
+                except (OSError,ValueError): plans={}
                 names = data.get('speaker_names',{})
                 if not isinstance(names,dict): names={}
             except (OSError,ValueError,KeyError,TypeError,AttributeError):
@@ -83,14 +86,16 @@ def snapshot(home, view='home', query='', limit=120, cancel=None, task_status=No
                         note=next((n for n in sections.get('actions',[]) if isinstance(n,dict) and n.get('text')==entry['text'] and set(n.get('refs',[]))==set(entry['refs'])),None)
                         if note is not None:
                             extra['status']=states.get(task_id(note),'Açık') if isinstance(states,dict) else 'Açık'
+                            plan=plans.get(task_id(note),{'priority':'Normal','deadline':None})
+                            extra.update(plan,timing=timing(plan,extra['status']))
                     candidates.append(hit(row,entry['kind'],entry['text'],**extra))
                 if view in ('memory','graph'):
                     for row in rowmap.values():
                         candidates.append(hit(row,'Transkript',row.get('text','')))
             for candidate in candidates:
                 if not candidate: continue
-                if task_status is not None and candidate.get('status') != task_status: continue
-                words = terms(' '.join(str(candidate.get(k) or '') for k in ('title','kind','text','speaker','owner','due','evidence')))
+                if task_status is not None and task_status not in (candidate.get('status'),candidate.get('timing')): continue
+                words = terms(' '.join(str(candidate.get(k) or '') for k in ('title','kind','text','speaker','owner','due','evidence','priority','deadline','timing')))
                 # Match Turkish possessive forms such as bütçe / bütçesi in source text.
                 matched = sum(word in words or (
                     len(word) >= 3 and word.isalpha() and
@@ -100,5 +105,6 @@ def snapshot(home, view='home', query='', limit=120, cancel=None, task_status=No
                 matches += 1
                 yield dict(candidate,score=matched/max(1,len(q)))
 
-    hits = nlargest(limit, results(), key=lambda h:h['score'])
+    hits = (nsmallest(limit,results(),key=lambda h:(-h['score'],*schedule_key(h)))
+            if view=='tasks' else nlargest(limit,results(),key=lambda h:h['score']))
     return dict(counts=dict(counts),hits=hits,total=matches)
