@@ -69,7 +69,7 @@ class WaveformPanel:
         self.draw()
 
     def draw(self):
-        draw_bars(self.canvas, self.data['peaks'] if self.data else (), self.app.dark, 1)
+        draw_bars(self.canvas, self.data['peaks'] if self.data else (), self.app.dark)
 
     def seek(self,event):
         if not self.data: return

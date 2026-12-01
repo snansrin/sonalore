@@ -5,6 +5,7 @@ import subprocess
 import threading
 import time
 import weakref
+from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
 
@@ -12,7 +13,7 @@ from .report import stamp
 from .waveform import playback_waveform
 
 
-def draw_bars(canvas, peaks, dark, fraction=0):
+def draw_bars(canvas, peaks, dark, fraction=None):
     """Rounded amplitude bars, with an independent played/unplayed color."""
     width, height = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
     background, axis, played, remaining = (
@@ -25,14 +26,15 @@ def draw_bars(canvas, peaks, dark, fraction=0):
     if not peaks:
         return
     step = width / len(peaks)
-    fraction = max(0, min(1, fraction))
+    if fraction is not None:
+        fraction = max(0, min(1, fraction))
     for i, peak in enumerate(peaks):
         x = (i+.5)*step
         size = max(.5, math.sqrt(max(0, min(1, peak)))*max(0, mid-5))
         canvas.create_line(x, mid-size, x, mid+size,
-                           fill=played if (i+.5)/len(peaks) <= fraction else remaining,
+                           fill=played if fraction is None or (i+.5)/len(peaks) <= fraction else remaining,
                            width=max(1, int(step*.64)), capstyle=tk.ROUND)
-    if fraction > 0:
+    if fraction is not None and fraction > 0:
         x = min(width-1, fraction*width)
         canvas.create_line(x, 3, x, height-3, fill=played, width=2)
 
@@ -49,6 +51,8 @@ class PlaybackVisual:
         self.state = 'idle'
         self.start = self.position = 0.0
         self.duration = None
+        self.source_name = ''
+        self.active = False
         self.speed = 1.0
         self.started = 0.0
 
@@ -69,6 +73,8 @@ class PlaybackVisual:
         self.start = self.position = float(start)
         self.duration = None if duration is None else float(duration)
         self.speed = float(speed)
+        self.source_name = Path(path).name
+        self.active = True
         self.started = time.monotonic()
         self.state, self.data = 'loading', None
         self.pending = (self.generation, path, self.start, self.duration, audio_index)
@@ -96,6 +102,7 @@ class PlaybackVisual:
         self.generation += 1
         self.pending = self.data = None
         self.state = 'idle'
+        self.active = False
         self.redraw()
 
     def poll(self, active):
@@ -111,11 +118,12 @@ class PlaybackVisual:
                 self.state = 'ready' if data else 'unavailable'
                 dirty = True
             self.launch()
-        if active and self.state != 'idle':
+        if (active or self.active) and self.state != 'idle':
             self.position = self.start + max(0, time.monotonic()-self.started)*self.speed
             if self.duration is not None:
                 self.position = min(self.position, self.start+self.duration)
             dirty = True
+        self.active = active
         if dirty:
             self.redraw()
 
@@ -129,7 +137,7 @@ class PlaybackVisual:
         fraction = 0 if not data else (self.position-data['start'])/(data['end']-data['start'])
         draw_bars(view, data['peaks'] if data else (), self.app.dark, fraction)
         if data:
-            label = (f'{stamp(self.position)[:8]} yaklaşık · '
+            label = (f'{self.source_name[:36]} · {stamp(self.position)[:8]} yaklaşık · '
                      f'Dalga {stamp(data["start"])[:8]} – {stamp(data["end"])[:8]}')
             if self.position >= data['end']:
                 label += ' · önizleme sonu'

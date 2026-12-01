@@ -113,6 +113,8 @@ class TranscriptEditor:
         ttk.Label(audio,textvariable=app.playback_state).pack(side='right')
         ttk.Label(frame,text='Hız ve ses ayarı bir sonraki oynatmada uygulanır.',font=(app.family,9)).pack(anchor='w',pady=(4,0))
         self.waveform = WaveformPanel(frame,app,data.get('source'),audio_index=track_index(data),signature=data.get('source_signature'))
+        if hasattr(app, 'playback_visual'):
+            app.playback_visual.attach(frame)
         marks = ttk.Frame(frame)
         marks.pack(fill='x', pady=(10, 0))
         self.bookmark_text = tk.StringVar(master=w)
