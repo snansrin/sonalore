@@ -58,17 +58,20 @@ class PlaybackVisual:
         self.audio_index = 0
         self.paused = False
         self.limit = None
+        self.origin = 0.0
+        self.zoom_seconds = None
         self.active = False
         self.speed = 1.0
         self.started = 0.0
 
-    def attach(self, parent):
+    def attach(self, parent, *, on_position=None):
         frame = ttk.Frame(parent)
         frame.pack(fill='x', pady=(3, 0))
         view = tk.Canvas(frame, height=64, highlightthickness=0)
         view.pack(fill='x')
         view.caption = ttk.Label(frame, text='Ses dalgası · dinleme başladığında görünür')
         view.caption.pack(anchor='w')
+        view.on_position = on_position
         controls = ttk.Frame(frame)
         controls.pack(fill='x', pady=(2, 0))
         view.pause_button = ttk.Button(controls, text='Duraklat', command=self.toggle_pause)
@@ -77,6 +80,10 @@ class PlaybackVisual:
         view.back_button.pack(side='left', padx=(4, 0))
         view.forward_button = ttk.Button(controls, text='+10 sn', command=lambda: self.skip(10))
         view.forward_button.pack(side='left', padx=(4, 0))
+        view.zoom_button = ttk.Button(controls, text='30 sn', command=lambda: self.zoom(30))
+        view.zoom_button.pack(side='left', padx=(4, 0))
+        view.overview_button = ttk.Button(controls, text='Genel', command=lambda: self.zoom(None))
+        view.overview_button.pack(side='left', padx=(4, 0))
         view.bind('<Button-1>', self.seek_event)
         view.configure(takefocus=True)
         view.bind('<Left>', lambda _: self.skip(-10))
@@ -89,7 +96,8 @@ class PlaybackVisual:
 
     def begin(self, path, start, duration, audio_index, speed):
         self.generation += 1
-        self.start = self.position = float(start)
+        self.start = self.position = self.origin = float(start)
+        self.zoom_seconds = None
         self.duration = None if duration is None else float(duration)
         self.speed = float(speed)
         self.path = Path(path).resolve()
@@ -174,10 +182,38 @@ class PlaybackVisual:
         self.generation += 1
         self.data = None
         self.state = 'loading'
-        self.pending = (self.generation, self.path, self.position, end-self.position,
+        length = end-self.position
+        if self.zoom_seconds is not None:
+            length = min(length, self.zoom_seconds)
+        self.pending = (self.generation, self.path, self.position, length,
                         self.audio_index, self.signature)
         self.launch()
         return True
+
+    def zoom(self, seconds):
+        """Decode a new, higher-resolution window; keep the audio process intact."""
+        if not self.data or not (self.active or self.paused):
+            return
+        if not self.source_valid():
+            return
+        end = self.data.get('source_end')
+        if self.limit is not None:
+            end = self.limit if end is None else min(end, self.limit)
+        length = 1800 if seconds is None else seconds
+        start = max(self.origin, self.position-(length/4 if seconds else 0))
+        if end is not None:
+            start = min(start, max(self.origin, end-length))
+            length = min(length, end-start)
+        if length <= 0:
+            return
+        self.zoom_seconds = seconds
+        self.generation += 1
+        self.data = None
+        self.state = 'loading'
+        self.pending = (self.generation, self.path, start, length,
+                        self.audio_index, self.signature)
+        self.launch()
+        self.redraw()
 
     def seek_event(self, event):
         if self.data and (self.active or self.paused):
@@ -263,6 +299,8 @@ class PlaybackVisual:
         enabled = self.active or self.paused
         view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
                                     state='normal' if enabled else 'disabled')
-        for button in (view.back_button, view.forward_button):
+        for button in (view.back_button, view.forward_button, view.zoom_button, view.overview_button):
             button.configure(state='normal' if enabled and data else 'disabled')
         view.configure(cursor='hand2' if enabled and data else '')
+        if view.on_position is not None:
+            view.on_position(self.path if enabled else None, self.audio_index, self.position)

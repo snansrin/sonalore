@@ -85,3 +85,29 @@ class PlaybackVisualTests(unittest.TestCase):
             v.data = {'start': 1801, 'end': 3700, 'source_end': 3700, 'peaks': [.3]}
             v.position = 3700
             self.assertFalse(v.advance_preview())
+
+    def test_zoom_redecodes_without_restarting_playback(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'test.wav'
+            path.write_bytes(b'local fixture')
+            v = PlaybackVisual(SimpleNamespace(dark=False, restart_playback=Mock()))
+            with patch.object(v, 'launch'):
+                v.begin(path, 10, 100, 2, 1)
+                v.position = 50
+                v.data = {'start': 10, 'end': 110, 'source_end': 200, 'peaks': [.2]}
+                v.zoom(30)
+                self.assertEqual(v.pending[2:5], (42.5, 30, 2))
+                self.assertEqual(v.zoom_seconds, 30)
+                v.data = {'start': 42.5, 'end': 72.5, 'source_end': 200, 'peaks': [.3]}
+                v.zoom(None)
+                self.assertEqual(v.pending[2:5], (10, 100, 2))
+                self.assertIsNone(v.zoom_seconds)
+            v.app.restart_playback.assert_not_called()
+
+    def test_transcript_highlights_overlap_and_excludes_end(self):
+        from sonalore.transcript_editor import playing_rows
+        rows = {'a': {'start': 0, 'end': 3}, 'b': {'start': 2, 'end': 5}}
+        self.assertEqual(playing_rows(rows, 2.5), {'a', 'b'})
+        self.assertEqual(playing_rows(rows, 3), {'b'})
+        self.assertEqual(playing_rows(rows, 5), set())
