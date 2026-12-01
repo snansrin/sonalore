@@ -4,6 +4,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk,messagebox
 from .meeting_compare_window import open_meeting_compare
+from .decision_history_window import review_pair
 from .related_memory import related_records,related_semantic
 from .semantic_memory import MODEL
 
@@ -76,6 +77,7 @@ def open_related_memory(parent,home,anchor,open_source,*,model=None):
         show(texts[1],row)
         source.configure(state='normal' if row else 'disabled')
         ai.configure(state='normal' if row else 'disabled')
+        review.configure(state='normal' if row else 'disabled')
     def jump(row):
         if row is not None:
             win.destroy()
@@ -100,6 +102,8 @@ def open_related_memory(parent,home,anchor,open_source,*,model=None):
             open_meeting_compare(win,home,anchor,row,name)
     ai=ttk.Button(bar,text='AI ile incele',command=compare_selected,state='disabled')
     ai.pack(side='left',padx=4)
+    review=ttk.Button(bar,text='İlişkiyi doğrula',command=lambda:review_pair(win,home,anchor,current()) if current() else None,state='disabled')
+    review.pack(side='left',padx=4)
     ttk.Button(bar,text='Kapat',command=win.destroy).pack(side='right')
     table.bind('<<TreeviewSelect>>',select)
     table.bind('<Double-1>',lambda event:jump(current()))

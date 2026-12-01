@@ -7,6 +7,7 @@ from .workspace_index import snapshot
 from .archive import report_index
 from .knowledge_graph import open_graph
 from .related_memory_window import open_related_memory
+from .decision_history_window import open_decision_history
 from .task_board import change_board_status
 from .task_board_window import open_task_board
 from .ui_theme import WHITE, INK, SELECT, DARK
@@ -120,6 +121,8 @@ class Workspace:
         self.graph=ttk.Button(controls,text='Sonuçların bilgi ağı',command=self.show_graph,state='disabled'); self.graph.pack(side='left')
         self.related=ttk.Button(controls,text='Diğer kayıtlarla karşılaştır',command=self.show_related,state='disabled')
         self.related.pack(side='left',padx=4)
+        self.history=ttk.Button(controls,text='Karar geçmişi',command=self.show_decision_history)
+        self.history.pack(side='left',padx=4)
         self.status=tk.StringVar(master=self.root,value='')
         ttk.Label(self.panel,textvariable=self.status,style='WorkspaceMuted.TLabel',wraplength=650).pack(anchor='w',pady=(5,0))
         self.completed_query=''
@@ -306,6 +309,22 @@ class Workspace:
         self.app.refresh(select=hit['directory'])
         if tasks: self.app.tasks()
         else: self.app.open_citation(hit['ident'])
+
+    def show_decision_history(self):
+        if self.app.job or self.app.recording_session is not None:
+            return
+        def source(row):
+            if self.app.job or self.app.recording_session is not None:
+                return
+            if row['directory'] not in report_index(self.app.home):
+                messagebox.showinfo('Kaynak','Kayıt artık arşivde değil.',parent=self.root)
+                return
+            self.switch('records')
+            if self.app.in_trash: self.app.toggle_trash()
+            self.app.filter.set('')
+            self.app.refresh(select=row['directory'])
+            self.app.open_citation(row['ident'])
+        open_decision_history(self.root,self.app.home,source)
 
     def show_related(self):
         hit=self.current()
