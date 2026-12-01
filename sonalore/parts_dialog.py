@@ -1,6 +1,7 @@
 """Native ordered audio-section editor with source-time preview."""
 import tkinter as tk
-from tkinter import ttk, simpledialog
+from tkinter import ttk, simpledialog, messagebox
+from .part_history import PartHistory, split_part, replace_part, sequence_layout
 
 from .report import stamp
 
@@ -16,13 +17,19 @@ def move_part(parts, index, delta):
 
 class PartsDialog(simpledialog.Dialog):
     def __init__(self,parent,parts,preview):
-        self.parts = list(parts)
+        self.history = PartHistory(parts)
+        self.parts = list(self.history.current)
         self.preview = preview
         self.action = 'save'
         super().__init__(parent,'Ses bölümlerini düzenle')
 
     def body(self,master):
         ttk.Label(master,text='Çıktı sırası yukarıdan aşağıya · orijinal kayıt değişmez.').pack(anchor='w')
+        ttk.Label(master,text='Çıktı zaman çizelgesi · tıkla ve bölüm seç').pack(anchor='w')
+        self.timeline=tk.Canvas(master,height=58,width=500,bg='#17212b',highlightthickness=0)
+        self.timeline.pack(fill='x',pady=(3,0))
+        self.timeline.bind('<Configure>',lambda event:self.draw_timeline())
+        self.timeline.bind('<Button-1>',self.select_timeline)
         self.table = ttk.Treeview(master,columns=('order','start','end','duration'),show='headings',
                                   selectmode='browse',height=9)
         for key,label,width in [('order','Sıra',55),('start','Başlangıç',105),
@@ -38,11 +45,21 @@ class PartsDialog(simpledialog.Dialog):
         self.remove = ttk.Button(controls,text='Sil',command=self.delete)
         for button in (self.up,self.down,self.listen,self.remove):
             button.pack(side='left',padx=2)
+        editing=ttk.Frame(master)
+        editing.pack(fill='x',pady=3)
+        self.trim=ttk.Button(editing,text='Zamanı düzenle',command=self.trim_part)
+        self.split=ttk.Button(editing,text='Böl',command=self.split_selected)
+        self.undo_button=ttk.Button(editing,text='↶ Geri al',command=self.undo)
+        self.redo_button=ttk.Button(editing,text='↷ İleri al',command=self.redo)
+        for button in (self.trim,self.split,self.undo_button,self.redo_button):
+            button.pack(side='left',padx=2)
         self.total = ttk.Label(master)
         self.total.pack(anchor='w',pady=(5,0))
         self.table.bind('<<TreeviewSelect>>',self.update_buttons)
         self.table.bind('<Double-1>',self.audition)
         self.table.bind('<Delete>',self.delete)
+        self.bind('<Control-z>',self.undo)
+        self.bind('<Control-y>',self.redo)
         self.refresh(0)
         return self.table
 
@@ -72,18 +89,103 @@ class PartsDialog(simpledialog.Dialog):
     def update_buttons(self,event=None):
         i = self.index()
         for button,enabled in ((self.up,i>0),(self.down,0<=i<len(self.parts)-1),
-                               (self.listen,i>=0),(self.remove,i>=0)):
+                               (self.listen,i>=0),(self.remove,i>=0),(self.trim,i>=0),
+                               (self.split,i>=0),(self.undo_button,bool(self.history.past)),
+                               (self.redo_button,bool(self.history.future))):
             button.configure(state='normal' if enabled else 'disabled')
+        self.draw_timeline()
+
+    def draw_timeline(self):
+        if not hasattr(self,'table'):
+            return
+        canvas=self.timeline
+        canvas.delete('all')
+        rows=sequence_layout(self.parts)
+        if not rows:
+            canvas.create_text(8,25,text='Bölüm yok',fill='#cbd5e1',anchor='w')
+            return
+        width=max(1,canvas.winfo_width()-16)
+        total=rows[-1][1]
+        selected=self.index()
+        for i,(a,b,_,_) in enumerate(rows):
+            x1,x2=8+a/total*width,8+b/total*width
+            color='#85c4f7' if i==selected else ('#60a987' if i%2 else '#557a9e')
+            canvas.create_rectangle(x1,5,x2,35,fill=color,outline='#17212b')
+            if x2-x1>22:
+                canvas.create_text((x1+x2)/2,20,text=str(i+1),fill='#101820')
+        canvas.create_text(8,48,text='0',fill='#cbd5e1',anchor='w')
+        canvas.create_text(width+8,48,text=stamp(total),fill='#cbd5e1',anchor='e')
+
+    def select_timeline(self,event):
+        rows=sequence_layout(self.parts)
+        if not rows:
+            return
+        fraction=max(0,min(1,(event.x-8)/max(1,self.timeline.winfo_width()-16)))
+        position=fraction*rows[-1][1]
+        index=next((i for i,(a,b,_,_) in enumerate(rows) if a<=position<b),len(rows)-1)
+        self.table.selection_set(str(index))
+        self.table.see(str(index))
+        self.update_buttons()
+
+    def change(self,parts,index):
+        try:
+            if self.history.commit(parts):
+                self.parts=list(self.history.current)
+                self.refresh(index)
+        except ValueError as error:
+            messagebox.showwarning('Ses bölümleri',str(error),parent=self)
+
+    def undo(self,event=None):
+        index=self.index()
+        self.parts=self.history.undo()
+        self.refresh(index)
+        return 'break'
+
+    def redo(self,event=None):
+        index=self.index()
+        self.parts=self.history.redo()
+        self.refresh(index)
+        return 'break'
+
+    def trim_part(self):
+        i=self.index()
+        if i<0:
+            return
+        a,b=self.parts[i]
+        # Narrow an existing interval only; never extend beyond known source bounds.
+        start=simpledialog.askfloat('Başlangıç','Kaynak başlangıcı (saniye)',initialvalue=a,
+                                    minvalue=a,maxvalue=b-.1,parent=self)
+        if start is None:
+            return
+        end=simpledialog.askfloat('Bitiş','Kaynak bitişi (saniye)',initialvalue=b,
+                                  minvalue=start+.1,maxvalue=b,parent=self)
+        if end is not None:
+            self.change(replace_part(self.parts,i,start,end),i)
+
+    def split_selected(self):
+        i=self.index()
+        if i<0:
+            return
+        a,b=self.parts[i]
+        if b-a<.2:
+            messagebox.showinfo('Böl','Bölüm en az 0,2 saniye olmalı.',parent=self)
+            return
+        at=simpledialog.askfloat('Böl','Kaynak bölme zamanı (saniye)',initialvalue=(a+b)/2,
+                                 minvalue=a+.1,maxvalue=b-.1,parent=self)
+        if at is not None:
+            try:
+                self.change(split_part(self.parts,i,at),i)
+            except ValueError as error:
+                messagebox.showwarning('Böl',str(error),parent=self)
 
     def move(self,delta):
-        self.parts,index = move_part(self.parts,self.index(),delta)
-        self.refresh(index)
+        parts,index = move_part(self.parts,self.index(),delta)
+        self.change(parts,index)
 
     def delete(self,event=None):
         i = self.index()
         if i>=0:
-            self.parts.pop(i)
-            self.refresh(i)
+            self.change(self.parts[:i]+self.parts[i+1:],i)
         return 'break'
 
     def audition(self,event=None):
