@@ -322,7 +322,7 @@ class Workspace:
             self.app.filter.set('')
             self.app.refresh(select=row['directory'])
             self.app.open_citation(row['ident'])
-        open_related_memory(self.root,self.app.home,hit,source)
+        open_related_memory(self.root,self.app.home,hit,source,model=lambda:self.app.llm.get().strip())
 
     def show_task_board(self):
         if self.view!='tasks' or not self.results or self.app.job or self.app.recording_session is not None:
