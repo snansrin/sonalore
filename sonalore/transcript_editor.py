@@ -16,6 +16,8 @@ from .speaker_timeline import SpeakerTimeline
 from .speaker_levels import speaker_levels
 from .speaker_balance import gain_plan, validate_plan
 from .transcript_marks import source_marks,match_marks,marked_extract
+from .marked_assistant import selected_evidence
+from .marked_assistant_window import open_marked_assistant
 
 
 def playing_rows(rows, position):
@@ -88,6 +90,7 @@ class TranscriptEditor:
         ttk.Checkbutton(filters, text='İşaretli bölümler', variable=self.marked, command=self.refresh).pack(side='left', padx=12)
         ttk.Button(filters,text='Zaman işaretlerini yenile',command=self.refresh_time_marks).pack(side='left',padx=3)
         ttk.Button(filters,text='İşaret özeti',command=self.show_mark_extract).pack(side='left',padx=3)
+        ttk.Button(filters,text='Yerel AI',command=self.analyze_marked).pack(side='left',padx=3)
         table_frame = ttk.Frame(frame); table_frame.pack(fill='both', expand=True, pady=8)
         self.table = ttk.Treeview(table_frame, columns=('time','speaker','confidence','text'), show='headings', selectmode='browse', height=7)
         for name,title,width in [('time','Zaman',85),('speaker','Konuşmacı',125),('confidence','İnceleme',120),('text','Konuşma',400)]:
@@ -178,6 +181,28 @@ class TranscriptEditor:
         self.refresh()
         if self.mark_error:
             messagebox.showwarning('Zaman işaretleri',self.mark_error,parent=self.window)
+
+    def analyze_marked(self):
+        if self.app.job or self.app.recording_session is not None or not self.capture():
+            return
+        self.reload_time_marks()
+        if self.mark_error:
+            messagebox.showwarning('İşaretli analiz',self.mark_error,parent=self.window)
+            return
+        model=self.data.get('llm') or self.app.llm.get().strip()
+        if not model:
+            messagebox.showinfo('Yerel AI','Yüklü Ollama modelini gelişmiş ayarlarda seçin.',parent=self.window)
+            return
+        try:
+            rows=selected_evidence({ident:dict(row,text=self.value(ident),speaker=self.current_label(ident))
+                                    for ident,row in self.rows.items()},self.time_matches)
+        except ValueError as error:
+            messagebox.showwarning('İşaretli analiz',str(error),parent=self.window)
+            return
+        if not messagebox.askyesno('Yerel AI',f'{len(rows)} işaretli konuşma satırı yerel Ollama modeline gönderilsin mi? Rapor değişmeyecek.',parent=self.window):
+            return
+        open_marked_assistant(self.window,rows,model,self.data.get('report_language','Turkish'),
+                              {row['id']:self.rows[row['id']]['start'] for row in rows})
 
     def show_mark_extract(self):
         if not self.capture():
