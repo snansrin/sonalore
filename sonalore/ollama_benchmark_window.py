@@ -6,6 +6,7 @@ from tkinter import ttk,messagebox
 from .ollama_benchmark import benchmark_worker,token_rate,CONTEXT,PREDICT
 from .benchmark_history_window import open_benchmark_history
 from .ollama_inventory import read_inventory
+from .ollama_running import read_running_summary
 
 MAX_RUNS=8
 
@@ -15,6 +16,13 @@ def inventory_worker(events,cancel):
         result=read_inventory()
         if not cancel.is_set():
             events.put(('inventory',result))
+        if not cancel.is_set():
+            try:
+                summary=read_running_summary()
+            except (OSError,ValueError,TypeError):
+                summary='Bellekteki modeller okunamadı; Ollama sürümünü ve bağlantısını kontrol edin.'
+            if not cancel.is_set():
+                events.put(('running',summary))
     except (OSError,ValueError,TypeError):
         if not cancel.is_set():
             events.put(('inventory_error','Yerel Ollama listesi okunamadı; sunucuyu kontrol edin.'))
@@ -34,6 +42,8 @@ def open_benchmark(parent,model,busy,*,home=None):
     status=ttk.Label(frame,text='Yüklü bir yerel dil modeli seçin.',wraplength=640); status.pack(anchor='w')
     inventory_status=ttk.Label(frame,text='Kurulu modelleri ve boş RAM tahminini görmek için listeyi yenileyin.',wraplength=640,justify='left')
     inventory_status.pack(anchor='w',pady=(0,4))
+    running_status=ttk.Label(frame,text='Bellekteki modeller henüz sorgulanmadı.',wraplength=640,justify='left')
+    running_status.pack(anchor='w',pady=(0,4))
     table=ttk.Treeview(frame,columns=('model','pass','rate','tokens','load','wall'),show='headings',height=10)
     for key,label,width in [('model','Model',190),('pass','Tur',50),('rate','Token/sn',90),('tokens','Token',65),('load','Yükleme (sn)',100),('wall','Toplam (sn)',100)]:
         table.heading(key,text=label); table.column(key,width=width)
@@ -67,10 +77,13 @@ def open_benchmark(parent,model,busy,*,home=None):
                 ram_text='bilinmiyor' if ram is None else f'{ram} MiB'
                 suggestion=value['recommended'] or 'uygun Qwen önerisi yok'
                 inventory_status.configure(text=f"Listelenen yerel aday: {len(value['names'])} · Boş RAM: {ram_text}\n"
-                                                f"CPU için tahmini öneri: {suggestion}. GPU ve gerçek hız ölçülmedi; benchmark ile doğrulayın.")
+                                                f"CPU için tahmini öneri: {suggestion}. GPU işlem yükü ve gerçek hız ölçülmedi; benchmark ile doğrulayın.")
+            elif kind=='running':
+                running_status.configure(text=value)
             elif kind=='inventory_error':
                 name.configure(values=())
                 inventory_status.configure(text=value)
+                running_status.configure(text='Bellek durumu bilinmiyor.')
             elif kind=='error':
                 status.configure(text=value)
             elif kind=='done':
@@ -94,6 +107,7 @@ def open_benchmark(parent,model,busy,*,home=None):
         start.configure(state='disabled')
         refresh.configure(state='disabled')
         inventory_status.configure(text='Yerel model listesi okunuyor…')
+        running_status.configure(text='Bellek durumu sorgulanıyor…')
         threading.Thread(target=inventory_worker,args=(events,cancel),daemon=True).start()
         timer=win.after(100,poll)
 
@@ -120,7 +134,7 @@ def open_benchmark(parent,model,busy,*,home=None):
             if timer is not None: win.after_cancel(timer)
     start=ttk.Button(row,text='Benchmark başlat',command=run); start.pack(side='left',padx=4)
     bar=ttk.Frame(frame); bar.pack(fill='x',pady=5)
-    refresh=ttk.Button(bar,text='Kurulu modelleri listele',command=refresh_models); refresh.pack(side='left',padx=(0,5))
+    refresh=ttk.Button(bar,text='Model ve bellek durumu',command=refresh_models); refresh.pack(side='left',padx=(0,5))
     stop=ttk.Button(bar,text='İptal et',command=lambda:cancel.set() if cancel else None,state='disabled')
     stop.pack(side='left')
     if home is not None:
