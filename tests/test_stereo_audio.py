@@ -74,3 +74,29 @@ class StereoAudioTests(unittest.TestCase):
             self.assertEqual(len(pcm),32000)
             self.assertEqual(max(abs(n) for n in pcm[::2]),0)
             self.assertEqual(pcm[1001],-2000)
+
+    def test_mid_side_width_and_polarity(self):
+        for mix,expected in [
+            ({'width':0},[2000,2000]),
+            ({'width':200},[0,4000]),
+            ({'mid_gain':-6},[2,2002]),
+            ({'invert_right':True},[1000,-3000])]:
+            pcm=array('h',[1000,3000]*4)
+            adjust_stereo(pcm,0,0,mix)
+            for actual,wanted in zip(pcm,expected*4):
+                self.assertAlmostEqual(actual,wanted,delta=1)
+
+    def test_spatial_peak_protection_and_mute(self):
+        pcm=array('h',[25000,-25000]*4)
+        adjust_stereo(pcm,0,0,{'width':200})
+        self.assertEqual(list(pcm),[28835,-28835]*4)
+        pcm=array('h',[1000,3000]*4)
+        adjust_stereo(pcm,0,0,{'width':0,'mute_right':True})
+        self.assertEqual(list(pcm),[2000,0]*4)
+
+    def test_spatial_validation(self):
+        from sonalore.stereo_audio import validate_mix
+        for mix in ({'width':201},{'mid_gain':13},{'side_gain':float('nan')},
+                    {'invert_left':1},{'width':True}):
+            with self.assertRaises(ValueError):
+                validate_mix(mix)

@@ -59,7 +59,8 @@ def validate_gains(left,right):
 
 
 def validate_mix(mix=None):
-    result=dict(balance=0,solo='none',mute_left=False,mute_right=False)
+    result=dict(balance=0,solo='none',mute_left=False,mute_right=False,
+                width=100,mid_gain=0,side_gain=0,invert_left=False,invert_right=False)
     if mix is not None:
         if not isinstance(mix,dict) or set(mix)-set(result):
             raise ValueError('Geçersiz stereo mikser ayarı.')
@@ -69,7 +70,11 @@ def validate_mix(mix=None):
         raise ValueError('Balance −100…+100 olmalı.')
     if result['solo'] not in ('none','left','right'):
         raise ValueError('Geçersiz solo seçimi.')
-    if any(type(result[key]) is not bool for key in ('mute_left','mute_right')):
+    for key,low,high in (('width',0,200),('mid_gain',-24,12),('side_gain',-24,12)):
+        value=result[key]
+        if type(value) not in (int,float) or not math.isfinite(value) or not low<=value<=high:
+            raise ValueError('Geçersiz Mid/Side ayarı: '+key)
+    if any(type(result[key]) is not bool for key in ('mute_left','mute_right','invert_left','invert_right')):
         raise ValueError('Geçersiz mute ayarı.')
     return result
 
@@ -92,6 +97,29 @@ def mix_factors(samples,left,right,mix=None):
 
 
 def adjust_stereo(samples,left,right,mix=None):
+    mix=validate_mix(mix)
+    validate_gains(left,right)
+    # Work in floating point until final quantization; linked headroom protection
+    # preserves the spatial relationship of transformed channels.
+    if (mix['width']!=100 or mix['mid_gain'] or mix['side_gain']
+            or mix['invert_left'] or mix['invert_right']):
+        mid=10**(mix['mid_gain']/20)
+        side=10**(mix['side_gain']/20)*mix['width']/100
+        left_sign=-1 if mix['invert_left'] else 1
+        right_sign=-1 if mix['invert_right'] else 1
+        transformed=array('d')
+        for l,r in zip(samples[::2],samples[1::2]):
+            l,r=l*left_sign,r*right_sign
+            center=(l+r)*.5*mid
+            difference=(l-r)*.5*side
+            transformed.extend((center+difference,center-difference))
+        factors=mix_factors(transformed,left,right,mix)
+        peak=max(abs(v*factors[i%2]) for i,v in enumerate(transformed))
+        guard=min(1,28835/peak) if peak else 1
+        factors=[f*guard for f in factors]
+        for i,value in enumerate(transformed):
+            samples[i]=max(-32768,min(32767,round(value*factors[i%2])))
+        return [20*math.log10(f) if f else -math.inf for f in factors]
     factors=mix_factors(samples,left,right,mix)
     applied=[]
     for i,factor in enumerate(factors):

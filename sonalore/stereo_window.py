@@ -40,6 +40,7 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
         phase_text.pack(anchor='w')
         gains=[]
         mutes=[]
+        inversions=[]
         solo=tk.StringVar(master=window,value='none')
         balance=tk.DoubleVar(master=window,value=0)
         for i,label in enumerate(('Sol L','Sağ R')):
@@ -50,6 +51,9 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
             entry.set('0')
             entry.pack(side='right')
             gains.append(entry)
+            inversion=tk.BooleanVar(master=window,value=False)
+            inversions.append(inversion)
+            ttk.Checkbutton(row,text='Ø',variable=inversion).pack(side='right',padx=4)
             mute=tk.BooleanVar(master=window,value=False)
             mutes.append(mute)
             ttk.Checkbutton(row,text='Mute',variable=mute).pack(side='right',padx=4)
@@ -61,6 +65,20 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
         ttk.Label(balance_row,text='R').pack(side='left')
         ttk.Button(balance_row,text='Merkez',command=lambda:balance.set(0)).pack(side='right',padx=4)
         ttk.Radiobutton(balance_row,text='Solo kapalı',variable=solo,value='none').pack(side='right')
+        spatial=ttk.LabelFrame(frame,text='Stereo genişlik / Mid–Side',padding=4)
+        spatial.pack(fill='x',pady=4)
+        spatial_values=[]
+        for label,low,high,default in (('Genişlik %',0,200,100),
+                                       ('Mid dB',-24,12,0),('Side dB',-24,12,0)):
+            row=ttk.Frame(spatial)
+            row.pack(fill='x')
+            ttk.Label(row,text=label).pack(side='left')
+            entry=ttk.Spinbox(row,from_=low,to=high,increment=1,width=7)
+            entry.set(str(default))
+            entry.pack(side='right')
+            spatial_values.append(entry)
+        ttk.Label(spatial,text='0% mono, 100% doğal genişlik · Ø: giriş polaritesini ters çevirir.',
+                  wraplength=560).pack(anchor='w')
         ttk.Label(frame,text='16 kHz stereo FLAC · pozitif kazanç tepeye göre sınırlandırılır. '
                   'Grafik işlenmemiş kaynak kanallarını gösterir.',wraplength=580).pack(anchor='w',pady=4)
         controls=ttk.Frame(frame)
@@ -98,7 +116,11 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
         def settings():
             left,right=validate_gains(*(float(e.get().replace(',','.')) for e in gains))
             mix=validate_mix(dict(balance=balance.get(),solo=solo.get(),
-                                  mute_left=mutes[0].get(),mute_right=mutes[1].get()))
+                                  mute_left=mutes[0].get(),mute_right=mutes[1].get(),
+                                  width=float(spatial_values[0].get().replace(',','.')),
+                                  mid_gain=float(spatial_values[1].get().replace(',','.')),
+                                  side_gain=float(spatial_values[2].get().replace(',','.')),
+                                  invert_left=inversions[0].get(),invert_right=inversions[1].get()))
             return left,right,mix
 
         preview_events=queue.Queue()
