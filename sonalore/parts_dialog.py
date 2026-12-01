@@ -1,5 +1,8 @@
 """Native ordered audio-section editor with source-time preview."""
 import tkinter as tk
+import queue
+import threading
+from .part_waveforms import load_part_peaks, visible_peaks, reorder_part
 from tkinter import ttk, simpledialog, messagebox
 from .part_history import PartHistory, split_part, replace_part, sequence_layout
 
@@ -16,20 +19,27 @@ def move_part(parts, index, delta):
 
 
 class PartsDialog(simpledialog.Dialog):
-    def __init__(self,parent,parts,preview):
+    def __init__(self,parent,parts,preview,*,source_context=None):
         self.history = PartHistory(parts)
         self.parts = list(self.history.current)
         self.preview = preview
         self.action = 'save'
+        self.source_context=source_context
+        self.peak_cache={}
+        self.peak_cancel=threading.Event()
+        self.peak_timer=None
+        self.drag=None
         super().__init__(parent,'Ses bölümlerini düzenle')
 
     def body(self,master):
         ttk.Label(master,text='Çıktı sırası yukarıdan aşağıya · orijinal kayıt değişmez.').pack(anchor='w')
-        ttk.Label(master,text='Çıktı zaman çizelgesi · tıkla ve bölüm seç').pack(anchor='w')
-        self.timeline=tk.Canvas(master,height=58,width=500,bg='#17212b',highlightthickness=0)
+        ttk.Label(master,text='Çıktı zaman çizelgesi · tıkla, sürükle ve sırala').pack(anchor='w')
+        self.timeline=tk.Canvas(master,height=90,width=580,bg='#17212b',highlightthickness=0)
         self.timeline.pack(fill='x',pady=(3,0))
         self.timeline.bind('<Configure>',lambda event:self.draw_timeline())
         self.timeline.bind('<Button-1>',self.select_timeline)
+        self.timeline.bind('<B1-Motion>',self.drag_timeline)
+        self.timeline.bind('<ButtonRelease-1>',self.drop_timeline)
         self.table = ttk.Treeview(master,columns=('order','start','end','duration'),show='headings',
                                   selectmode='browse',height=9)
         for key,label,width in [('order','Sıra',55),('start','Başlangıç',105),
@@ -61,6 +71,13 @@ class PartsDialog(simpledialog.Dialog):
         self.bind('<Control-z>',self.undo)
         self.bind('<Control-y>',self.redo)
         self.refresh(0)
+        if self.source_context is not None:
+            self.peak_events=queue.Queue()
+            self.bind('<Destroy>',self.close_peaks,add='+')
+            threading.Thread(target=load_part_peaks,
+                args=(self.source_context,list(self.parts),self.peak_cancel,self.peak_events),
+                daemon=True).start()
+            self.peak_timer=self.after(80,self.poll_peaks)
         return self.table
 
     def buttonbox(self):
@@ -110,22 +127,79 @@ class PartsDialog(simpledialog.Dialog):
         for i,(a,b,_,_) in enumerate(rows):
             x1,x2=8+a/total*width,8+b/total*width
             color='#85c4f7' if i==selected else ('#60a987' if i%2 else '#557a9e')
-            canvas.create_rectangle(x1,5,x2,35,fill=color,outline='#17212b')
+            canvas.create_rectangle(x1,5,x2,67,fill='#223246',outline=color,width=2 if i==selected else 1)
             if x2-x1>22:
-                canvas.create_text((x1+x2)/2,20,text=str(i+1),fill='#101820')
-        canvas.create_text(8,48,text='0',fill='#cbd5e1',anchor='w')
-        canvas.create_text(width+8,48,text=stamp(total),fill='#cbd5e1',anchor='e')
+                canvas.create_text((x1+x2)/2,15,text=str(i+1),fill='#e2e8f0')
+            canvas.create_line(x1,43,x2,43,fill='#415368')
+            points=visible_peaks(self.peak_cache,self.parts[i])
+            for fraction,peak in points:
+                x=x1+fraction*(x2-x1)
+                h=peak*21
+                canvas.create_line(x,43-h,x,43+h,fill=color)
+            if not points and x2-x1>65:
+                canvas.create_text((x1+x2)/2,43,text='Dalga yok',fill='#cbd5e1',font=('TkDefaultFont',8))
+        canvas.create_text(8,79,text='0',fill='#cbd5e1',anchor='w')
+        canvas.create_text(width+8,79,text=stamp(total),fill='#cbd5e1',anchor='e')
 
-    def select_timeline(self,event):
+    def timeline_index(self,x):
         rows=sequence_layout(self.parts)
         if not rows:
             return
-        fraction=max(0,min(1,(event.x-8)/max(1,self.timeline.winfo_width()-16)))
+        fraction=max(0,min(1,(x-8)/max(1,self.timeline.winfo_width()-16)))
         position=fraction*rows[-1][1]
-        index=next((i for i,(a,b,_,_) in enumerate(rows) if a<=position<b),len(rows)-1)
+        return next((i for i,(a,b,_,_) in enumerate(rows) if a<=position<b),len(rows)-1)
+
+    def select_timeline(self,event):
+        index=self.timeline_index(event.x)
+        if index is None:
+            return
+        self.drag=(index,event.x)
         self.table.selection_set(str(index))
         self.table.see(str(index))
         self.update_buttons()
+
+    def drag_timeline(self,event):
+        if self.drag is None or abs(event.x-self.drag[1])<5:
+            return
+        self.timeline.delete('drop-target')
+        target=self.timeline_index(event.x)
+        if target is not None:
+            rows=sequence_layout(self.parts)
+            x=8+rows[target][0]/rows[-1][1]*max(1,self.timeline.winfo_width()-16)
+            self.timeline.create_line(x,4,x,69,fill='#f5c56b',width=3,tags='drop-target')
+
+    def drop_timeline(self,event):
+        if self.drag is None:
+            return
+        source,start_x=self.drag
+        self.drag=None
+        self.timeline.delete('drop-target')
+        target=self.timeline_index(event.x)
+        if target is not None and abs(event.x-start_x)>=5:
+            self.change(reorder_part(self.parts,source,target),target)
+
+    def poll_peaks(self):
+        self.peak_timer=None
+        done=False
+        while True:
+            try:
+                part,data=self.peak_events.get_nowait()
+            except queue.Empty:
+                break
+            if part is None:
+                done=True
+            else:
+                self.peak_cache[part]=data
+        self.draw_timeline()
+        if not done:
+            self.peak_timer=self.after(100,self.poll_peaks)
+
+    def close_peaks(self,event):
+        if event.widget is self:
+            self.peak_cancel.set()
+            if self.peak_timer is not None:
+                self.after_cancel(self.peak_timer)
+                self.peak_timer=None
 
     def change(self,parts,index):
         try:
