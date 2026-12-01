@@ -31,6 +31,16 @@ def main():
                 x,y=root.winfo_rootx(),root.winfo_rooty()
                 ImageGrab.grab(bbox=(x,y,x+root.winfo_width(),y+root.winfo_height())).save(output/f'studio-{label}.png')
                 if label=='light': app.toggle_theme()
+            app.navigation.switch('home')
+            deadline=time.monotonic()+5
+            while app.navigation.metric_values['records'].get()=='—' and time.monotonic()<deadline:
+                root.update(); time.sleep(.02)
+            assert app.navigation.metric_values['records'].get()=='1'
+            for label in ('dark','light'):
+                root.update_idletasks(); root.update(); time.sleep(.15); root.update()
+                x,y=root.winfo_rootx(),root.winfo_rooty()
+                ImageGrab.grab(bbox=(x,y,x+root.winfo_width(),y+root.winfo_height())).save(output/f'home-{label}.png')
+                if label=='dark': app.toggle_theme()
         finally:
             root.destroy()
 

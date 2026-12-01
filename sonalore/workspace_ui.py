@@ -12,6 +12,11 @@ from .task_board import change_board_status
 from .task_board_window import open_task_board
 from .ui_theme import WHITE, INK, SELECT, DARK
 
+
+def toolbar_columns(width,scale=1.0):
+    logical=width/max(1.0,scale)
+    return 2 if logical<650 else 4
+
 NAV = [('home','Ana sayfa'),('records','Kayıtlar'),('memory','Hafıza'),
        ('graph','Bilgi ağı'),('tasks','Görevler'),('people','Kişiler'),('projects','Projeler')]
 DESCRIPTIONS = {
@@ -64,29 +69,47 @@ class Workspace:
         self.metric_strip=ttk.Frame(self.panel)
         self.metric_strip.pack(fill='x',pady=(0,12))
         self.metric_values={}
+        self.metric_tiles=[]
         for i,(key,label) in enumerate(METRICS):
             self.metric_strip.columnconfigure(i,weight=1,uniform='metrics')
             tile=ttk.Frame(self.metric_strip,style=f'WorkspaceMetric.{key}.TFrame',padding=(14,10))
-            tile.grid(row=0,column=i,sticky='nsew',padx=(0,6 if i<3 else 0))
+            tile.grid(row=0,column=i,sticky='nsew',padx=3,pady=2)
+            self.metric_tiles.append(tile)
             value=tk.StringVar(master=self.root,value='—')
             self.metric_values[key]=value
             ttk.Label(tile,textvariable=value,style=f'WorkspaceMetricValue.{key}.TLabel',font=(app.family,22,'bold')).pack(anchor='w')
             ttk.Label(tile,text=label,style=f'WorkspaceMetricCaption.{key}.TLabel',font=(app.family,10)).pack(anchor='w')
         self.home_strip=ttk.Frame(self.panel,padding=(0,2))
         self.home_summary=tk.StringVar(master=self.root,value='')
-        ttk.Label(self.home_strip,textvariable=self.home_summary,wraplength=750).pack(anchor='w')
-        shortcuts=ttk.Frame(self.home_strip); shortcuts.pack(fill='x',pady=4)
-        ttk.Button(shortcuts,text='Geciken görevler',command=lambda:self.open_task_filter('Gecikmiş')).pack(side='left',padx=(0,4))
-        ttk.Button(shortcuts,text='Bugünkü görevler',command=lambda:self.open_task_filter('Bugün')).pack(side='left',padx=4)
-        ttk.Button(shortcuts,text='Karar geçmişi',command=self.show_decision_history).pack(side='left',padx=4)
-        ttk.Button(shortcuts,text='Anlamsal hafıza',command=self.open_semantic).pack(side='left',padx=4)
+        self.home_summary_label=ttk.Label(self.home_strip,textvariable=self.home_summary,wraplength=750,style='WorkspaceMuted.TLabel')
+        self.home_summary_label.pack(anchor='w')
+        self.shortcuts=ttk.Frame(self.home_strip); self.shortcuts.pack(fill='x',pady=4)
+        self.new_record=ttk.Button(self.shortcuts,text='Yeni ses kaydı',style='WorkspacePrimary.TButton',command=lambda:self.record_action(self.app.record_meeting))
+        self.add_media=ttk.Button(self.shortcuts,text='Dosya ekle',command=lambda:self.record_action(self.app.add_files))
+        self.task_menu=ttk.Menubutton(self.shortcuts,text='Görevler')
+        task_choices=tk.Menu(self.task_menu,tearoff=False)
+        for label in ('Gecikmiş','Bugün','Yaklaşan','Tümü'):
+            task_choices.add_command(label=label,command=lambda state=label:self.open_task_filter(state))
+        self.task_menu.configure(menu=task_choices)
+        self.tools_menu=ttk.Menubutton(self.shortcuts,text='Hafıza ve araçlar')
+        tools=tk.Menu(self.tools_menu,tearoff=False)
+        tools.add_command(label='Karar geçmişi',command=self.show_decision_history)
+        tools.add_command(label='Anlamsal hafıza',command=self.open_semantic)
+        tools.add_separator()
+        tools.add_command(label='Yerel AI kaynakları',command=self.app.show_ai_resources)
+        tools.add_command(label='Performans ve benchmark',command=self.app.show_performance)
+        tools.add_command(label='Depolama ve modeller',command=self.app.show_storage)
+        self.tools_menu.configure(menu=tools)
+        self.home_buttons=(self.new_record,self.add_media,self.task_menu,self.tools_menu)
+        self.toolbar_mode=None
+        self.arrange_home(4)
         self.home_mode=tk.StringVar(master=self.root,value='Son kayıtlar')
         self.home_data={}
         self.home_rows=[]
         self.home_choice=ttk.Combobox(self.home_strip,textvariable=self.home_mode,state='readonly',values=('Son kayıtlar','Görev gündemi','Karar adayları','İşaretli konuşmalar'),width=24)
-        self.home_choice.pack(anchor='w')
+        self.home_choice.pack(anchor='w',pady=(0,4))
         self.home_choice.bind('<<ComboboxSelected>>',lambda _:self.display_home())
-        searchbar=ttk.Frame(self.panel); searchbar.pack(fill='x',pady=(0,10))
+        searchbar=self.searchbar=ttk.Frame(self.panel); searchbar.pack(fill='x',pady=(0,6))
         ttk.Label(searchbar,text='Arşivde ara',style='WorkspaceMuted.TLabel').pack(side='top',anchor='w',pady=(0,4))
         search_controls=ttk.Frame(searchbar); search_controls.pack(fill='x')
         self.query=tk.StringVar(master=self.root)
@@ -130,13 +153,17 @@ class Workspace:
         detail_scroll.pack(side='right',fill='y')
         self.detail.pack(fill='both',expand=True)
         controls=ttk.Frame(bottom); controls.pack(fill='x')
-        self.source=ttk.Button(controls,text='Kaynağı aç ve dinle',style='WorkspacePrimary.TButton',command=self.jump,state='disabled'); self.source.pack(side='right')
-        self.task=ttk.Button(controls,text='Görev durumunu düzenle',command=lambda:self.jump(tasks=True),state='disabled'); self.task.pack(side='right',padx=5)
-        self.graph=ttk.Button(controls,text='Sonuçların bilgi ağı',command=self.show_graph,state='disabled'); self.graph.pack(side='left')
-        self.related=ttk.Button(controls,text='Diğer kayıtlarla karşılaştır',command=self.show_related,state='disabled')
-        self.related.pack(side='left',padx=4)
-        self.history=ttk.Button(controls,text='Karar geçmişi',command=self.show_decision_history)
-        self.history.pack(side='left',padx=4)
+        self.source=ttk.Button(controls,text='Kaynağı aç / dinle',style='WorkspacePrimary.TButton',command=self.jump,state='disabled')
+        self.source.pack(side='right')
+        self.actions=ttk.Menubutton(controls,text='Kaynak araçları')
+        self.action_menu=tk.Menu(self.actions,tearoff=False)
+        self.action_menu.add_command(label='Görev durumunu düzenle',command=lambda:self.jump(tasks=True),state='disabled')
+        self.action_menu.add_command(label='Sonuçların bilgi ağı',command=self.show_graph,state='disabled')
+        self.action_menu.add_command(label='Diğer kayıtlarla karşılaştır',command=self.show_related,state='disabled')
+        self.action_menu.add_separator()
+        self.action_menu.add_command(label='Karar geçmişi',command=self.show_decision_history)
+        self.actions.configure(menu=self.action_menu)
+        self.actions.pack(side='left')
         self.status=tk.StringVar(master=self.root,value='')
         ttk.Label(self.panel,textvariable=self.status,style='WorkspaceMuted.TLabel',wraplength=650).pack(anchor='w',pady=(5,0))
         self.completed_query=''
@@ -171,7 +198,27 @@ class Workspace:
 
     def resize_panel(self,event):
         if event.widget is self.panel:
-            self.subtitle.configure(wraplength=max(220,event.width-40))
+            width=max(220,event.width-40)
+            self.subtitle.configure(wraplength=width)
+            self.home_summary_label.configure(wraplength=width)
+            self.arrange_home(toolbar_columns(width,self.root.winfo_fpixels('1i')/96))
+
+    def arrange_home(self,columns):
+        if columns==self.toolbar_mode:
+            return
+        self.toolbar_mode=columns
+        for frame,widgets in ((self.metric_strip,self.metric_tiles),(self.shortcuts,self.home_buttons)):
+            for col in range(4):
+                frame.columnconfigure(col,weight=int(col<columns),uniform='home' if col<columns else '')
+            for i,widget in enumerate(widgets):
+                widget.grid(row=i//columns,column=i%columns,sticky='nsew',padx=3,pady=2)
+
+    def record_action(self,action):
+        if self.app.job or self.app.recording_session is not None:
+            return
+        self.switch('records')
+        if self.view=='records':
+            action()
 
     def clear_search(self):
         self.query.set('')
@@ -220,8 +267,8 @@ class Workspace:
         else:
             self.semantic_button.pack_forget()
         if view=='home':
-            self.metric_strip.pack(fill='x',pady=(0,8),before=self.result_heading)
-            self.home_strip.pack(fill='x',before=self.result_heading)
+            self.metric_strip.pack(fill='x',pady=(0,4),before=self.searchbar)
+            self.home_strip.pack(fill='x',before=self.searchbar)
         else:
             self.metric_strip.pack_forget()
             self.home_strip.pack_forget()
@@ -299,7 +346,7 @@ class Workspace:
             self.status.set('Arşiv boş. Kayıtlar bölümünden bir ses veya video ekleyip analiz edin.')
         else:
             self.status.set('Bu görünümde eşleşen kaynak yok. Arama sözcüklerini değiştirin.')
-        self.graph.configure(state='normal' if self.results else 'disabled')
+        self.action_menu.entryconfigure(1,state='normal' if self.results else 'disabled')
 
     def open_task_filter(self,state):
         self.switch('tasks')
@@ -341,9 +388,9 @@ class Workspace:
             self.detail.insert('1.0','Bir satır seçildiğinde kaynak metni, zaman ve varsa görev ayrıntıları burada görünür.')
         self.detail.configure(state='disabled')
         self.source.configure(state='normal' if hit else 'disabled')
-        self.task.configure(state='normal' if hit and hit.get('status') else 'disabled')
-        self.related.configure(state='normal' if hit else 'disabled')
-        self.graph.configure(state='normal' if self.results else 'disabled')
+        self.action_menu.entryconfigure(0,state='normal' if hit and hit.get('status') else 'disabled')
+        self.action_menu.entryconfigure(1,state='normal' if self.results else 'disabled')
+        self.action_menu.entryconfigure(2,state='normal' if hit else 'disabled')
 
     def jump(self,tasks=False):
         hit=self.current()
