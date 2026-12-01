@@ -8,6 +8,7 @@ from .stereo_audio import stereo_pcm, channel_levels, validate_gains, validate_m
 from .report import stamp
 from .stereo_preview import stereo_preview_worker
 from .stereo_phase import stereo_phase, phase_summary, draw_phase
+from .stereo_visuals import stereo_visuals, open_visuals
 
 
 def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lock=None,before_preview=None):
@@ -18,7 +19,7 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
     def worker():
         try:
             samples=stereo_pcm(path,start,end,ordinal,signature)
-            events.put(((channel_levels(samples),start+len(samples)/(2*RATE),stereo_phase(samples)),None))
+            events.put(((channel_levels(samples),start+len(samples)/(2*RATE),stereo_phase(samples),stereo_visuals(samples)),None))
         except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
             events.put((None,str(error)))
         finally:
@@ -89,7 +90,7 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
             if state['data'] is None:
                 return
             canvas.delete('all')
-            rows,actual_end,phase=state['data']
+            rows,actual_end,phase,visuals=state['data']
             width=max(1,canvas.winfo_width())
             height=max(1,canvas.winfo_height())
             left,right=100,max(101,width-10)
@@ -151,6 +152,10 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
                         f'R {original[1]["rms_dbfs"]:.1f} → {value[1]["rms_dbfs"]:.1f} dBFS')
                 elif kind=='phase':
                     update_phase(value)
+                elif kind=='visuals':
+                    processed,visuals=value
+                    if processed:
+                        state['processed_visuals']=visuals
                 elif kind=='done':
                     state['cancel']=None
                     before.configure(state='normal')
@@ -219,6 +224,9 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
 
         button=ttk.Button(controls,text='Stereo FLAC aktar',command=save,state='disabled')
         button.pack(side='left')
+        analyzer=ttk.Button(controls,text='Stereo analizör',state='disabled',
+            command=lambda:open_visuals(window,state['data'][3],state.get('processed_visuals')))
+        analyzer.pack(side='left',padx=4)
         ttk.Button(controls,text='Kapat',command=window.destroy).pack(side='right')
 
         def poll():
@@ -232,7 +240,8 @@ def open_stereo(parent,path,start,end,ordinal,signature,lock,export,*,preview_lo
                 status.configure(text=error)
                 return
             state['data']=data
-            rows,actual_end,phase=data
+            rows,actual_end,phase,visuals=data
+            analyzer.configure(state='normal')
             update_phase(phase)
             status.configure(text=f'İz {ordinal+1} · {stamp(start)} – {stamp(actual_end)} · '
                              f'RMS L {rows[0]["rms_dbfs"]:.1f} / R {rows[1]["rms_dbfs"]:.1f} dBFS')
