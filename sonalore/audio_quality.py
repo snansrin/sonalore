@@ -1,70 +1,76 @@
-"""Bounded descriptive signal-quality diagnostics, not speech/noise classification."""
+"""Conservative, bounded speech-noise heuristic for normalized PCM.
+
+Energy percentiles are indicators, not voice detection or a measured SNR.
+Always keep the original media and use unfiltered PCM for diarization.
+"""
 import math
-import sys
+import wave
 from array import array
-from .dynamics_visual import pcm_metrics
-from .signal_meter import RATE,dbfs
+from pathlib import Path
+from .core import normalize
 
-WINDOW=RATE//20
-QUIET=.001
-ACTIVE=.01
-NEAR=.98
-
-
-def analyze_quality(pcm):
-    metrics=pcm_metrics(pcm)
-    samples=array('h',pcm)
-    if sys.byteorder!='little':
-        samples.byteswap()
-    total=len(samples)
-    quiet=near=full_scale=0
-    active=[]
-    for offset in range(0,total,WINDOW):
-        row=samples[offset:offset+WINDOW]
-        count=len(row)
-        peak=max(abs(v) for v in row)/32768
-        rms=math.sqrt(sum(v*v for v in row)/count)/32768
-        quiet+=count if rms<QUIET else 0
-        near+=count if peak>=NEAR else 0
-        full_scale+=sum(v in (-32768,32767) for v in row)
-        if rms>=ACTIVE:
-            active.append(dbfs(rms))
-    active.sort()
-    spread=None
-    if len(active)>=10:
-        spread=active[round(.9*(len(active)-1))]-active[round(.1*(len(active)-1))]
-    return dict(metrics,seconds=total/RATE,
-                quiet_percent=100*quiet/total,near_percent=100*near/total,
-                full_scale_percent=100*full_scale/total,
-                active_windows=len(active),active_spread_db=spread)
+ADAPTIVE_VERSION = 'adaptive-speech-v1'
+FRAME = 320  # 20 ms at 16 kHz
+MAX_WINDOWS = 3000
 
 
-def suggestions(q):
-    """Conservative listening suggestions; never change user settings."""
-    notes=[]
-    if q['near_percent']>0 or q['full_scale_percent']>0:
-        notes.append('Tepe sınırına yaklaşan örnekler var. Kaynağı dinleyin; yeni taşmaları azaltmak için limiter veya negatif kazanç deneyin. Önceden oluşmuş kırpılma geri alınamaz.')
-    if q['quiet_percent']>=70:
-        notes.append('Örneğin büyük bölümü çok düşük seviyede. Sessizlik, uzak mikrofon veya düşük giriş olabilir. Önce konuşma içeren bir bölüm seçin.')
-    elif q['rms_dbfs']<-30 and q['peak_dbfs']<-6 and q['active_windows']>=10:
-        notes.append('Ortalama seviye düşük. Gürültüyü de yükseltebileceğini dikkate alarak tepe normalizasyonunu A/B dinleyin.')
-    if q['active_spread_db'] is not None and q['active_spread_db']>=12:
-        notes.append('Sinyal bulunan pencerelerde belirgin seviye farkı var. Hafif kompresör profilini karşılaştırarak deneyin.')
-    if not notes:
-        notes.append('Bu eşiklerde belirgin bir uyarı yok. Bu, gürültüsüz kayıt veya doğru transkript garantisi değildir.')
-    return notes
+def level(mean_square):
+    return round(10*math.log10(max(1e-12,mean_square/(32768**2))),1)
 
 
-def quality_rows(before,after):
-    rows=[]
-    for label,key in (('Ölçülen süre (sn)','seconds'),
-                      ('RMS (dBFS)','rms_dbfs'),('Tepe (dBFS)','peak_dbfs'),
-                      ('Çok düşük RMS penceresi (%)','quiet_percent'),
-                      ('Tepe sınıra yakın pencere (%)','near_percent'),
-                      ('Tam ölçek PCM örneği (%)','full_scale_percent'),
-                      ('Aktif RMS P90–P10 (dB)','active_spread_db')):
-        def fmt(q):
-            value=q[key]
-            return '—' if value is None else f'{value:.3f}' if key=='full_scale_percent' else f'{value:.1f}'
-        rows.append((label,fmt(before),fmt(after)))
-    return rows
+def inspect_pcm(path):
+    energies = []
+    clipped = samples = 0
+    with wave.open(str(path),'rb') as stream:
+        if (stream.getnchannels(),stream.getsampwidth(),stream.getframerate()) != (1,2,16000):
+            raise ValueError('Akıllı temizlik için 16 kHz mono PCM16 gerekli.')
+        frames = stream.getnframes()
+        count = frames//FRAME
+        # Evenly spaced windows cover long recordings without loading them into memory.
+        stride = max(1,math.ceil(count/MAX_WINDOWS))
+        for index in range(0,count,stride):
+            stream.setpos(index*FRAME)
+            values = array('h',stream.readframes(FRAME))
+            import sys
+            if sys.byteorder != 'little': values.byteswap()
+            if not values: continue
+            samples += len(values)
+            clipped += sum(abs(v)>=32760 for v in values)
+            energies.append(level(sum(v*v for v in values)/len(values)))
+    energies.sort()
+    if not energies:
+        return dict(windows=0,seconds=frames/16000,profile='original',reason='too_short')
+    floor = energies[int(.2*(len(energies)-1))]
+    upper = energies[int(.8*(len(energies)-1))]
+    clipping = clipped/samples
+    # A moderately elevated quiet level with a distinct louder range is compatible
+    # with background noise. Uniform speech/music, silence and clipping are ambiguous.
+    apply = len(energies)>=25 and -48<=floor<=-24 and upper>=-36 and upper-floor>=12 and clipping<.005
+    return dict(windows=len(energies),seconds=frames/16000,quiet_dbfs=floor,
+                active_dbfs=upper,clipped_fraction=round(clipping,5),
+                profile='mild' if apply else 'original',
+                reason='background_candidate' if apply else 'uncertain_or_clean')
+
+
+def same_pcm_length(a,b):
+    with wave.open(str(a),'rb') as first, wave.open(str(b),'rb') as second:
+        return (first.getnframes(),first.getframerate(),first.getnchannels(),first.getsampwidth()) == (
+            second.getnframes(),second.getframerate(),second.getnchannels(),second.getsampwidth())
+
+
+def adaptive_audio(raw, target):
+    stats=inspect_pcm(raw)
+    if stats['profile']!='mild':
+        return raw,stats
+    try:
+        normalize(raw,target,True)
+        if not same_pcm_length(raw,target):
+            raise ValueError('Filtre zaman tabanını değiştirdi.')
+        return target,stats
+    except (OSError,ValueError,wave.Error):
+        pass
+    except __import__('subprocess').CalledProcessError:
+        pass
+    # Never use a partially produced WAV after a failed filter.
+    Path(target).unlink(missing_ok=True)
+    return raw,dict(stats,profile='original',reason='filter_fallback')

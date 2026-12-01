@@ -5,7 +5,7 @@ from .waveform import stream_amplitude_bins
 from .dynamics_visual import pcm_metrics
 from .signal_meter import pcm_magnitudes,BANDS,BAND_LABELS,FFT_SIZE,RATE,dbfs
 from .report import stamp
-from .audio_quality import analyze_quality,quality_rows,suggestions
+from .preview_quality import analyze_quality,quality_rows,suggestions
 
 MAX_BINS=160
 MAX_WINDOWS=32

@@ -1,6 +1,6 @@
 import struct
 import unittest
-from sonalore.audio_quality import analyze_quality,suggestions,quality_rows
+from sonalore.preview_quality import analyze_quality,suggestions,quality_rows
 
 
 def pcm(values):
