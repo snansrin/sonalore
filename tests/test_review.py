@@ -16,6 +16,18 @@ from sonalore.review import (
 from sonalore.cli import main
 
 class ReviewTests(unittest.TestCase):
+    def test_reviewed_samples_do_not_reuse_old_speaker_or_overlap(self):
+        from sonalore.speakers import reviewed_samples
+        from sonalore.corrections import speaker_corrected
+        rows=[dict(id='S1',start=0,end=4,speaker='A',text='bir',speaker_status='assigned'),
+              dict(id='S2',start=5,end=7,speaker='A',text='iki',speaker_status='assigned'),
+              dict(id='S3',start=8,end=10,speaker='UNKNOWN',text='üç',speaker_status='overlap',speaker_overlap=.6)]
+        data=speaker_corrected(dict(rows=rows),{'S1':'SPEAKER_MANUAL_01','S3':'A'})
+        result=reviewed_samples(data['rows'])
+        self.assertEqual([r['id'] for r in result['A']],['S2'])
+        self.assertEqual([r['id'] for r in result['SPEAKER_MANUAL_01']],['S1'])
+        self.assertEqual(rows[0]['speaker'],'A')
+
     def test_source_filter_uses_full_turkish_text_and_exact_speaker(self):
         from sonalore.review import filter_citation_ids
         citations={'S1':(dict(speaker='A',text='İş planı'),None),
@@ -291,6 +303,44 @@ class ReviewTests(unittest.TestCase):
                     again.close()
                 self.assertFalse((folder/'transcript-edits.pending.json').exists())
                 self.assertEqual(load(folder/'transcript.json'),data)
+            finally: root.destroy()
+
+    @unittest.skipUnless(__import__('os').environ.get('DISPLAY') or __import__('os').name=='nt','desktop display needed')
+    def test_speaker_dialog_uses_current_source_not_stale_scores_or_clips(self):
+        from sonalore.desktop import Studio
+        from sonalore.ui_theme import create_root
+        from sonalore.corrections import speaker_corrected
+        from tkinter import ttk
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp); root=create_root()
+            try:
+                app=Studio(root,home)
+                folder=home/'reports'/'record'; folder.mkdir(parents=True)
+                raw=dict(source=str(home/'source.wav'),rows=[
+                    dict(id='S1',speaker='A',start=0,end=4,text='Bir',speaker_status='assigned'),
+                    dict(id='S2',speaker='A',start=5,end=7,text='İki',speaker_status='assigned'),
+                    dict(id='S3',speaker='B',start=8,end=10,text='Üç',speaker_status='assigned')],
+                    voice_review={'pairs':[dict(first='A',second='B',similarity=.99,review=True)]})
+                data=speaker_corrected(raw,{'S1':'B'})
+                save(folder/'samples'/'index.json',{'A':[dict(file='old.wav',start=0,end=4)]})
+                app.selected=folder
+                with patch.object(app,'selected_data',return_value=data):
+                    window=app.speaker_dialog()
+                root.update()
+                def children(w):
+                    return [x for c in w.winfo_children() for x in [c,*children(c)]]
+                widgets=children(window)
+                labels=[w.cget('text') for w in widgets if isinstance(w,ttk.Label)]
+                self.assertFalse(any('0.99' in label for label in labels))
+                self.assertTrue(any('güncel etiketleri temsil etmez' in label for label in labels))
+                buttons=[w for w in widgets if isinstance(w,ttk.Button)]
+                self.assertFalse(any(w.cget('text')=='Örnek 1' for w in buttons))
+                with patch.object(app,'play_source_sample') as play:
+                    for w in buttons:
+                        if w.cget('text').startswith('Güncel örnek '): w.invoke()
+                    self.assertEqual({c.args[2]['id']:c.args[2]['speaker_id'] if 'speaker_id' in c.args[2] else c.args[2]['speaker'] for c in play.call_args_list},
+                                     {'S1':'B','S2':'A','S3':'B'})
+                window.destroy()
             finally: root.destroy()
 
     @unittest.skipUnless(__import__('os').environ.get('DISPLAY') or __import__('os').name=='nt','desktop display needed')
