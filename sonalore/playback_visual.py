@@ -14,6 +14,16 @@ from .review import verify_playback_source
 from .waveform import playback_waveform
 
 
+def selected_interval(data, first, last):
+    """Map normalized pointer coordinates to an actual decoded time interval."""
+    if not data:
+        return None
+    a, b = sorted(max(0, min(1, float(x))) for x in (first, last))
+    start, end = data['start'], data['end']
+    lower, upper = start+a*(end-start), start+b*(end-start)
+    return (lower, upper) if upper-lower >= .1 else None
+
+
 def draw_bars(canvas, peaks, dark, fraction=None):
     """Rounded amplitude bars, with an independent played/unplayed color."""
     width, height = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
@@ -64,6 +74,8 @@ class PlaybackVisual:
         self.limit = None
         self.origin = 0.0
         self.zoom_seconds = None
+        self.selection = None
+        self.drag = None
         self.active = False
         self.speed = 1.0
         self.started = 0.0
@@ -88,7 +100,12 @@ class PlaybackVisual:
         view.zoom_button.pack(side='left', padx=(4, 0))
         view.overview_button = ttk.Button(controls, text='Genel', command=lambda: self.zoom(None))
         view.overview_button.pack(side='left', padx=(4, 0))
+        view.clip_button = ttk.Button(controls, text='Seçimi dinle', command=self.play_selection)
+        view.clip_button.pack(side='left', padx=(4, 0))
         view.bind('<Button-1>', self.seek_event)
+        view.bind('<Shift-Button-1>', self.select_start)
+        view.bind('<Shift-B1-Motion>', self.select_motion)
+        view.bind('<Shift-ButtonRelease-1>', self.select_end)
         view.configure(takefocus=True)
         view.bind('<Left>', lambda _: self.skip(-10))
         view.bind('<Right>', lambda _: self.skip(10))
@@ -107,7 +124,7 @@ class PlaybackVisual:
         self.views.discard(view)
         # Release sibling widget references and the editor callback on the UI thread.
         for name in ('caption', 'pause_button', 'back_button', 'forward_button',
-                     'zoom_button', 'overview_button', 'on_position'):
+                     'zoom_button', 'overview_button', 'clip_button', 'on_position'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -115,6 +132,7 @@ class PlaybackVisual:
         self.generation += 1
         self.start = self.position = self.origin = float(start)
         self.zoom_seconds = None
+        self.selection = self.drag = None
         self.duration = None if duration is None else float(duration)
         self.speed = float(speed)
         self.path = Path(path).resolve()
@@ -153,6 +171,7 @@ class PlaybackVisual:
     def stop(self):
         self.generation += 1
         self.pending = self.data = None
+        self.selection = self.drag = None
         self.state = 'idle'
         self.active = self.paused = False
         self.path = self.signature = None
@@ -197,6 +216,7 @@ class PlaybackVisual:
         if not self.source_valid():
             return False
         self.generation += 1
+        self.selection = self.drag = None
         self.data = None
         self.state = 'loading'
         length = end-self.position
@@ -224,6 +244,7 @@ class PlaybackVisual:
         if length <= 0:
             return
         self.zoom_seconds = seconds
+        self.selection = self.drag = None
         self.generation += 1
         self.data = None
         self.state = 'loading'
@@ -231,6 +252,33 @@ class PlaybackVisual:
                         self.audio_index, self.signature)
         self.launch()
         self.redraw()
+
+    def select_start(self, event):
+        if self.data:
+            event.widget.focus_set()
+            self.drag = (self.generation, event.x/max(1, event.widget.winfo_width()))
+            self.selection = None
+            self.redraw()
+        return 'break'
+
+    def select_motion(self, event):
+        if self.drag and self.drag[0] == self.generation and self.data:
+            self.selection = selected_interval(self.data, self.drag[1],
+                                               event.x/max(1, event.widget.winfo_width()))
+            self.redraw()
+        return 'break'
+
+    def select_end(self, event):
+        self.select_motion(event)
+        self.drag = None
+        return 'break'
+
+    def play_selection(self):
+        if not self.selection or not self.data or not self.source_valid():
+            return
+        start, end = self.selection
+        # Explicitly bounded clip; retain the original source and track identity.
+        self.app.play(self.path, start, end-start, audio_index=self.audio_index)
 
     def seek_event(self, event):
         if self.data and (self.active or self.paused):
@@ -312,7 +360,18 @@ class PlaybackVisual:
             label = {'idle': 'Ses dalgası · dinleme başladığında görünür',
                      'loading': 'Gerçek ses dalgası hazırlanıyor…',
                      'unavailable': 'Ses dalgası okunamadı · oynatma etkilenmez'}[self.state]
+        if data and self.selection:
+            start, end = self.selection
+            span = data['end']-data['start']
+            width = max(1, view.winfo_width())
+            x1, x2 = ((x-data['start'])/span*width for x in (start,end))
+            view.create_rectangle(x1, 2, x2, max(2,view.winfo_height()-2),
+                                  outline='#d6a53f' if self.app.dark else '#98610a', width=2)
+            label += f' · Seçim {stamp(start)[:8]} – {stamp(end)[:8]}'
+        elif data:
+            label += ' · Shift+sürükle: bölüm seç'
         view.caption.configure(text=label)
+        view.clip_button.configure(state='normal' if data and self.selection else 'disabled')
         enabled = self.active or self.paused
         view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
                                     state='normal' if enabled else 'disabled')

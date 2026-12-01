@@ -137,3 +137,11 @@ class PlaybackVisualTests(unittest.TestCase):
         self.assertEqual(len(v.views), 0)
         self.assertFalse(hasattr(view, 'caption'))
         self.assertFalse(hasattr(view, 'on_position'))
+
+    def test_selection_uses_real_interval_and_handles_reverse_drag(self):
+        from sonalore.playback_visual import selected_interval
+        data = {'start': 10, 'end': 30}
+        self.assertEqual(selected_interval(data, .75, .25), (15, 25))
+        self.assertEqual(selected_interval(data, -1, 2), (10, 30))
+        self.assertIsNone(selected_interval(data, .5, .5))
+        self.assertIsNone(selected_interval(None, 0, 1))
