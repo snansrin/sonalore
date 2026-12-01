@@ -2,6 +2,7 @@
 import math
 from .media_clock import interval_pcm
 from .review import verify_playback_source
+from .vad_region_levels import measure_regions
 
 RATE = 16000
 MAX_SECONDS = 60
@@ -43,8 +44,12 @@ def analyze_vad(path,start,end,ordinal,signature):
     verify_playback_source(path,signature)
     pcm=interval_pcm(path,start,end,audio_index=ordinal,rate=RATE,timeout=30)
     verify_playback_source(path,signature)
+    if not pcm or len(pcm)%2 or len(pcm)//2>MAX_SECONDS*RATE+2:
+        raise ValueError('Geçersiz veya çok uzun VAD örneği.')
     segments=detect_segments(pcm,start)
-    return dict(start=start,end=min(end,start+len(pcm)/(2*RATE)),speech=segments)
+    levels=measure_regions(pcm,start,segments)
+    verify_playback_source(path,signature)
+    return dict(start=start,end=min(end,start+len(pcm)/(2*RATE)),speech=segments,region_levels=levels)
 
 
 def speech_parts(data, padding=.15, join_gap=.25):

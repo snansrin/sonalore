@@ -26,6 +26,7 @@ from .review import verify_playback_source
 from .waveform import playback_waveform
 from .playback_levels import draw_levels
 from .voice_activity import analyze_vad, draw_vad, speech_parts, speech_target
+from .vad_region_levels import open_region_report
 from .waveform_clip import validate_intervals
 from .waveform_project import project_identity, project_path, save_project, load_project
 from .waveform_draft import save_draft, load_draft
@@ -309,6 +310,7 @@ class PlaybackVisual:
                 ('prev_speech','‹ Konuşma',lambda:self.jump_speech(-1)),
                 ('next_speech','Konuşma ›',lambda:self.jump_speech(1)),
                 ('keep_speech','Konuşmaları ayır',self.keep_speech_parts),
+                ('region_report','Konuşma seviyeleri',self.show_region_report),
             )),
             ('Kanallar ve seviyeler',(
                 ('tracks_button','Ses izleri',self.show_tracks),
@@ -414,6 +416,12 @@ class PlaybackVisual:
         self.redraw()
         self.edit_parts()
 
+    def show_region_report(self):
+        data=self.current_vad()
+        if data and data.get('region_levels') and not self.vad_busy and self.source_valid():
+            parent=self.app.root.grab_current() or self.app.root
+            open_region_report(parent,data)
+
     def scan_vad(self):
         if self.vad_busy or not self.data or not self.source_valid():
             return
@@ -515,7 +523,7 @@ class PlaybackVisual:
                      'add_part_button','parts_button','reset_parts_button',
                      'save_project_button','load_project_button','project_manager_button','levels','trim_button','vad','vad_button',
                      'prev_speech','next_speech','keep_speech','advanced','advanced_button','tracks_button','stereo_button',
-                     'tool_choice','tool_panels'):
+                     'tool_choice','tool_panels','region_report'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -1181,6 +1189,7 @@ class PlaybackVisual:
                                   state='normal' if data and not self.vad_busy else 'disabled')
         enabled = self.active or self.paused
         vad = self.current_vad()
+        view.region_report.configure(state='normal' if vad and vad.get('region_levels') and not self.vad_busy else 'disabled')
         has_speech = bool(vad and vad['speech'])
         for button,direction in ((view.prev_speech,-1),(view.next_speech,1)):
             target = speech_target(vad,self.position,direction) if has_speech else None
