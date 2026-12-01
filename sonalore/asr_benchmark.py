@@ -101,7 +101,7 @@ def checked_result(value,model,device,duration,with_reference):
                 runs=[{key:row[key] for key in ('seconds','wer','cer','words')} for row in rows])
 
 
-def worker(audio,reference,model,devices,language,cancel,events):
+def worker(audio,reference,model,devices,language,cancel,events,home=None):
     try:
         if cancel.is_set():
             return
@@ -110,6 +110,7 @@ def worker(audio,reference,model,devices,language,cancel,events):
         raw=bounded_read(audio,MAX_BYTES)
         duration=wav_seconds(raw)
         ref=reference_text(bounded_read(reference,MAX_REFERENCE)) if reference else None
+        completed=[]
         with tempfile.TemporaryDirectory(prefix='sonalore-asr-benchmark-') as tmp:
             folder=Path(tmp); clip=folder/'clip.wav'; clip.write_bytes(raw)
             ref_path=folder/'reference.txt'
@@ -143,10 +144,19 @@ def worker(audio,reference,model,devices,language,cancel,events):
                     else:
                         if process.returncode==0 and not cancel.is_set():
                             result=checked_result(load(output),model,device,duration,ref is not None)
+                            completed.append(result)
                             events.put(('result',result))
                         elif not cancel.is_set():
                             events.put(('error',device.upper()+': ölçüm başarısız; yerel model, RAM ve CUDA ortamını kontrol edin.'))
                     stop.unlink(missing_ok=True)
+        if home is not None and completed and not cancel.is_set():
+            from .asr_benchmark_history import store_session
+            try:
+                store_session(home,dict(version=1,model=model,language=language,audio_seconds=duration,
+                                      with_reference=ref is not None,requested=list(devices),results=completed))
+                events.put(('history','Tamamlanan cihaz ölçümleri yerel geçmişe kaydedildi.'))
+            except (OSError,ValueError,TypeError) as error:
+                events.put(('history','Geçmişe kaydedilemedi: '+str(error)))
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as error:
         if not cancel.is_set():
             events.put(('error',str(error)))

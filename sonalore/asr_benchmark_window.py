@@ -4,9 +4,10 @@ import threading
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from .asr_benchmark import worker,MODELS,LANGUAGES
+from .asr_benchmark_history_window import open_asr_history
 
 
-def open_asr_benchmark(parent,busy):
+def open_asr_benchmark(parent,busy,*,home=None):
     win=tk.Toplevel(parent)
     win.title('SonaLore · Whisper CPU / GPU benchmark')
     win.transient(parent)
@@ -28,7 +29,10 @@ def open_asr_benchmark(parent,busy):
     table.pack(fill='both',expand=True,pady=5)
     status=ttk.Label(frame,text='Test dosyası seçin.',wraplength=570); status.pack(anchor='w')
     ttk.Label(frame,text='İlk tur yükleme dahil; ikinci tur aynı bellekteki modelle. Cihazlar ayrı alt süreçlerde sırayla çalışır. WER/CER yalnız doğru referans verilirse hesaplanır; düşük değer daha iyi. Tek kayıt genellenemez.',wraplength=570).pack(anchor='w',pady=4)
-    events=queue.Queue(); cancel=None; timer=None; errors=[]
+    save_history=tk.BooleanVar(master=win,value=False)
+    if home is not None:
+        ttk.Checkbutton(frame,text='Yalnız ölçüm sayılarını yerel geçmişe kaydet',variable=save_history).pack(anchor='w')
+    events=queue.Queue(); cancel=None; timer=None; errors=[]; history=[]
     def poll():
         nonlocal timer,cancel
         timer=None
@@ -42,10 +46,12 @@ def open_asr_benchmark(parent,busy):
                                  f"{value['audio_seconds']/row['seconds']:.2f}×",fmt(row['wer']),fmt(row['cer'])))
             elif kind=='error':
                 errors.append(value); status.configure(text=value)
+            elif kind=='history':
+                history.append(value)
             elif kind=='status':
                 status.configure(text=value)
             elif kind=='done':
-                status.configure(text='İptal edildi.' if cancel.is_set() else (' · '.join(errors) if errors else 'Ölçüm tamamlandı. Sonuçlar yalnız bu pencerede.'))
+                status.configure(text='İptal edildi.' if cancel.is_set() else (' · '.join(errors+history) if errors or history else 'Ölçüm tamamlandı. Sonuçlar yalnız bu pencerede.'))
                 cancel=None; start.configure(state='normal'); stop.configure(state='disabled')
                 return
         timer=win.after(100,poll)
@@ -56,11 +62,11 @@ def open_asr_benchmark(parent,busy):
         if not messagebox.askyesno('Whisper benchmark','Seçtiğiniz ses ve varsa doğru metin yalnız yerel geçici alanda işlenecek. Model indirilmeyecek. CPU/GPU ve RAM kullanılacak. Başlatılsın mı?',parent=win):
             return
         if busy(): return
-        table.delete(*table.get_children()); errors.clear()
+        table.delete(*table.get_children()); errors.clear(); history.clear()
         devices={'CPU + GPU':('cpu','cuda'),'CPU':('cpu',),'GPU':('cuda',)}[device.get()]
         cancel=threading.Event(); start.configure(state='disabled'); stop.configure(state='normal')
         status.configure(text='Test örneği doğrulanıyor…')
-        threading.Thread(target=worker,args=(audio.get(),reference.get(),model.get(),devices,language.get(),cancel,events),daemon=True).start()
+        threading.Thread(target=worker,args=(audio.get(),reference.get(),model.get(),devices,language.get(),cancel,events,home if save_history.get() else None),daemon=True).start()
         timer=win.after(100,poll)
     def close(event):
         if event.widget is win:
@@ -69,6 +75,8 @@ def open_asr_benchmark(parent,busy):
     bar=ttk.Frame(frame); bar.pack(fill='x',pady=3)
     start=ttk.Button(bar,text='Whisper benchmark başlat',command=run); start.pack(side='left')
     stop=ttk.Button(bar,text='İptal',state='disabled',command=lambda:cancel.set() if cancel else None); stop.pack(side='left',padx=4)
+    if home is not None:
+        ttk.Button(bar,text='Whisper geçmişi',command=lambda:open_asr_history(win,home) if cancel is None else None).pack(side='left',padx=4)
     ttk.Button(bar,text='Kapat',command=win.destroy).pack(side='right')
     win.bind('<Destroy>',close,add='+')
     win.bind('<Escape>',lambda _:win.destroy())

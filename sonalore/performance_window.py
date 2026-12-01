@@ -81,7 +81,7 @@ def open_performance(parent,home,*,model='',busy=lambda:False):
     compare=ttk.Button(bar,text='Model karşılaştırma grafikleri',command=lambda:open_comparison(win,list(rows)),state='disabled')
     compare.pack(side='left')
     ttk.Button(bar,text='Yerel AI benchmark',command=lambda:open_benchmark(win,model,busy,home=home)).pack(side='left',padx=5)
-    ttk.Button(bar,text='Whisper benchmark',command=lambda:open_asr_benchmark(win,busy)).pack(side='left',padx=5)
+    ttk.Button(bar,text='Whisper benchmark',command=lambda:open_asr_benchmark(win,busy,home=home)).pack(side='left',padx=5)
     ttk.Button(bar,text='Kapat',command=win.destroy).pack(side='right')
     win.bind('<Destroy>',close,add='+')
     win.bind('<Escape>',lambda event:win.destroy())
