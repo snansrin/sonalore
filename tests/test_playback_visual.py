@@ -176,3 +176,18 @@ class PlaybackVisualTests(unittest.TestCase):
         with patch('sonalore.playback_visual.time.monotonic', return_value=100.1):
             self.assertFalse(v.playback_finished(0))
         self.assertIsNone(v.loop_range)
+
+    def test_time_ruler_ticks_stay_in_source_interval(self):
+        from sonalore.playback_visual import timeline_ticks
+        self.assertEqual(timeline_ticks(43, 73, 510), [45,50,55,60,65,70])
+        self.assertEqual([round(x,2) for x in timeline_ticks(1.25, 1.75, 340)], [1.4,1.6])
+        self.assertEqual(timeline_ticks(2, 2, 300), [])
+
+    def test_keyboard_edges_delegate_to_clamped_seek(self):
+        v = PlaybackVisual(SimpleNamespace(dark=False))
+        v.data = {'start': 12, 'end': 42}
+        with patch.object(v,'seek') as seek:
+            self.assertEqual(v.seek_edge(False), 'break')
+            seek.assert_called_with(12)
+            self.assertEqual(v.seek_edge(True), 'break')
+            seek.assert_called_with(42)

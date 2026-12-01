@@ -30,6 +30,41 @@ def selected_interval(data, first, last):
     return (lower, upper) if upper-lower >= .1 else None
 
 
+def timeline_ticks(start, end, width):
+    """Choose readable, source-aligned tick marks for the current window."""
+    if not (math.isfinite(start) and math.isfinite(end) and end > start):
+        return []
+    target = (end-start)/max(1, int(width/85))
+    # Common subsecond, second and minute divisions.
+    steps = (.01,.02,.05,.1,.2,.5,1,2,5,10,15,30,60,120,300,600,900,1800,3600)
+    step = next((s for s in steps if s >= target), max(3600, math.ceil(target/3600)*3600))
+    first = math.ceil(start/step)
+    last = math.floor(end/step)
+    return [i*step for i in range(first, min(last+1,first+1000))]
+
+
+def update_ruler(canvas, data, dark):
+    width = max(1, canvas.winfo_width())
+    interval = (data['start'], data['end']) if data else None
+    key = (interval,width,dark)
+    if getattr(canvas, '_ruler_cache', None) == key:
+        return
+    canvas._ruler_cache = key
+    canvas.delete('all')
+    canvas.configure(bg='#17212b' if dark else '#f4f6f9')
+    if not interval or interval[1] <= interval[0]:
+        return
+    start,end = interval
+    color = '#b4c6dc' if dark else '#536986'
+    canvas.create_line(0,1,width,1,fill=color)
+    for tick in timeline_ticks(start,end,width):
+        x = (tick-start)/(end-start)*width
+        canvas.create_line(x,1,x,5,fill=color)
+        label = stamp(tick) if end-start < 10 else stamp(tick)[:8]
+        if 38 <= x <= width-38:
+            canvas.create_text(x,14,text=label,fill=color,font=('TkDefaultFont',8))
+
+
 def draw_bars(canvas, peaks, dark, fraction=None):
     """Rounded amplitude bars, with an independent played/unplayed color."""
     width, height = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
@@ -164,6 +199,9 @@ class PlaybackVisual:
         frame.pack(fill='x', pady=(3, 0))
         view = tk.Canvas(frame, height=64, highlightthickness=0)
         view.pack(fill='x')
+        view.ruler = tk.Canvas(frame, height=23, highlightthickness=0)
+        view.ruler.pack(fill='x')
+        view.ruler.bind('<Button-1>', self.ruler_seek)
         view.caption = ttk.Label(frame, text='Ses dalgası · dinleme başladığında görünür')
         view.caption.pack(anchor='w')
         view.on_position = weakref.WeakMethod(on_position) if on_position is not None else None
@@ -204,14 +242,56 @@ class PlaybackVisual:
         view.bind('<Left>', lambda _: self.skip(-10))
         view.bind('<Right>', lambda _: self.skip(10))
         view.bind('<space>', lambda _: self.toggle_pause())
+        view.bind('<Shift-Left>', lambda _: self.skip(-1))
+        view.bind('<Shift-Right>', lambda _: self.skip(1))
+        view.bind('<Home>', lambda _: self.seek_edge(False))
+        view.bind('<End>', lambda _: self.seek_edge(True))
+        view.bind('<Key-m>', lambda _: self.run_shortcut(self.add_mark))
+        view.bind('<Key-l>', lambda _: self.run_shortcut(self.toggle_loop))
+        view.bind('<Key-z>', lambda _: self.run_shortcut(self.zoom,30))
+        view.bind('<Key-0>', lambda _: self.run_shortcut(self.zoom,None))
+        view.bind('<Escape>', lambda _: self.run_shortcut(self.clear_selection) if self.selection or self.loop_range else None)
+        view.bind('<F1>', lambda _: self.run_shortcut(self.shortcut_help))
         self.views.add(view)
         view.bind('<Configure>', self.configure_view)
         view.bind('<Destroy>', self.detach_view, add='+')
+        view.ruler.bind('<Configure>', self.configure_ruler)
         self.draw(view)
         return frame
 
     def configure_view(self, event):
         self.draw(event.widget)
+
+    def configure_ruler(self, event):
+        update_ruler(event.widget,self.data,self.app.dark)
+
+    def ruler_seek(self, event):
+        if self.data and (self.active or self.paused):
+            fraction = max(0,min(1,event.x/max(1,event.widget.winfo_width())))
+            self.seek(self.data['start']+fraction*(self.data['end']-self.data['start']))
+        return 'break'
+
+    def run_shortcut(self, action, *args):
+        action(*args)
+        return 'break'
+
+    def seek_edge(self, end):
+        if self.data:
+            self.seek(self.data['end' if end else 'start'])
+        return 'break'
+
+    def shortcut_help(self):
+        parent = self.app.root.grab_current() or self.app.root
+        messagebox.showinfo('Ses dalgası kısayolları',
+            'Ses dalgasına tıklayarak odaklanın.\n\n'
+            'Boşluk: duraklat / devam\n'
+            'Sol / sağ: 10 saniye geri / ileri\n'
+            'Shift + sol / sağ: 1 saniye geri / ileri\n'
+            'Home / End: görünür aralığın başı / sonu\n'
+            'M: zaman işareti · L: A-B döngü\n'
+            'Z: 30 saniye · 0: genel görünüm\n'
+            'Shift + sürükle: seçim · Esc: seçimi temizle',
+            parent=parent)
 
     def detach_view(self, event):
         view = event.widget
@@ -220,7 +300,7 @@ class PlaybackVisual:
         for name in ('caption', 'pause_button', 'back_button', 'forward_button',
                      'zoom_button', 'overview_button', 'clip_button', 'export_button',
                      'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position',
-                     '_wave_cache', '_overlay_cache', 'spectrum_button'):
+                     '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -584,6 +664,7 @@ class PlaybackVisual:
         fraction = 0 if not data else (self.position-data['start'])/(data['end']-data['start'])
         update_bars(view, data['peaks'] if data else (), self.app.dark, fraction)
         update_overlays(view, data, self.selection, self.marks, self.app.dark)
+        update_ruler(view.ruler,data,self.app.dark)
         if data:
             label = (f'{self.source_name[:36]} · {stamp(self.position)[:8]} yaklaşık · '
                      f'Dalga {stamp(data["start"])[:8]} – {stamp(data["end"])[:8]}')
@@ -597,7 +678,7 @@ class PlaybackVisual:
             start, end = self.selection
             label += f' · Seçim {stamp(start)} – {stamp(end)}'
         elif data:
-            label += ' · Shift+sürükle: bölüm seç'
+            label += ' · Shift+sürükle: bölüm seç · F1: kısayollar'
         if self.loop_range:
             label += f' · A-B tekrar {self.loop_count}'
         view.caption.configure(text=label)
