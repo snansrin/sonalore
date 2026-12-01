@@ -26,6 +26,7 @@ from .ui_theme import (ACTIVE_LINK, CONTROL_BORDER, DARK, INK, PAPER, SIDEBAR, W
 from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
+from .benchmark_gate import benchmark_busy
 from .model_setup import recommended_llm, MODEL_GB, WHISPER_GB, ram_gib, refresh_windows_path, preparation_summary
 from . import open_speakers
 from .speaker_evidence import STATUS_LABELS, overlap_windows
@@ -2023,7 +2024,7 @@ class Studio:
         if self.job or self.recording_session is not None:
             return
         from .ollama_resources_window import open_resources
-        open_resources(self.root,lambda:self.job or self.recording_session is not None)
+        open_resources(self.root,lambda:self.job or self.recording_session is not None or benchmark_busy())
 
     def show_model_preparation(self):
         messagebox.showinfo('Yerel model hazırlığı', preparation_summary(self.model_component_state), parent=self.root)
@@ -2144,6 +2145,9 @@ class Studio:
 
     def start(self, paths=None):
         if self.job or self.recording_session is not None: return
+        if benchmark_busy():
+            self.status.set('Benchmark işlemi veya temizliği sürüyor · analiz için yeniden deneyin.')
+            return
         paths = tuple(self.paths if paths is None else (p for p in paths if p in self.paths))
         if not paths: messagebox.showinfo("Kayıt ekle", "Önce ses, video veya klasör ekleyin."); return
         ordinals={self.audio_tracks.get(p,{}).get('index',0) for p in paths}
@@ -2177,6 +2181,10 @@ class Studio:
                    + ['--studio-queue', '--no-model-download'],
                    cwd=self.home, kind='analysis')
     def spawn(self, args, cwd, kind):
+        if kind=='analysis' and benchmark_busy():
+            self.active_paths=()
+            self.status.set('Benchmark henüz tamamlanmadı · kayıtlar kuyrukta kaldı.')
+            return
         self.job = tempfile.TemporaryDirectory(prefix='sonalore-job-'); cancel = str(Path(self.job.name)/'cancel'); self.kind = kind
         self.job_args = list(args); self.job_cwd = cwd; self.job_lines = []; self.gpu_failed = False; self.speaker_warning = False; self.summary_warning = False
         self.completed_count = 0
@@ -2328,6 +2336,8 @@ class Studio:
         if self.recording_session is not None:
             messagebox.showinfo('Kayıt açık','Önce toplantı kaydını durdur.',parent=self.root); return
         if self.job: messagebox.showinfo('İşlem sürüyor','Analiz için iptal isteyin veya kurulumun tamamlanmasını bekleyin.'); return
+        if benchmark_busy():
+            messagebox.showinfo('Benchmark sürüyor','Benchmark penceresinden işlemi iptal edin veya temizliğin tamamlanmasını bekleyin.',parent=self.root); return
         if not self.save_workspace():
             if not messagebox.askyesno('Çalışma alanı','Tercihler kaydedilemedi. Yine de kapatılsın mı?',parent=self.root): return
         self.stop_player()
