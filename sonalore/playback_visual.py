@@ -28,6 +28,7 @@ from .voice_activity import analyze_vad, draw_vad, speech_parts, speech_target
 from .waveform_clip import validate_intervals
 from .waveform_project import project_identity, project_path, save_project, load_project
 from .waveform_draft import save_draft, load_draft
+from .project_manager import ProjectManager
 
 
 def selected_interval(data, first, last):
@@ -277,6 +278,8 @@ class PlaybackVisual:
         view.save_project_button.pack(side='left',padx=(4,0))
         view.load_project_button = ttk.Button(edit_controls,text='Proje aç',command=self.load_parts_project)
         view.load_project_button.pack(side='left',padx=(4,0))
+        view.project_manager_button=ttk.Button(edit_controls,text='Projeler',command=self.open_project_manager)
+        view.project_manager_button.pack(side='left',padx=(4,0))
         view.trim_button = ttk.Button(edit_controls,text='Sessizlik kırp',command=self.trim_silence)
         view.trim_button.pack(side='left',padx=(4,0))
         view.vad_button = ttk.Button(export_controls,text='VAD tara',command=self.scan_vad)
@@ -431,7 +434,7 @@ class PlaybackVisual:
                      'clear_button', 'mark_button', 'marks_button', 'loop_button', 'on_position',
                      '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler',
                      'add_part_button','parts_button','reset_parts_button',
-                     'save_project_button','load_project_button','levels','trim_button','vad','vad_button',
+                     'save_project_button','load_project_button','project_manager_button','levels','trim_button','vad','vad_button',
                      'prev_speech','next_speech','keep_speech','advanced','advanced_button','tracks_button','stereo_button'):
             if hasattr(view, name):
                 delattr(view, name)
@@ -708,16 +711,42 @@ class PlaybackVisual:
             self.parts = parts
             self.redraw()
 
-    def edit_parts(self):
+    def open_project_manager(self):
+        if self.app.job or self.app.recording_session is not None or self.effect_preview_lock.locked():
+            return
+        parent=self.app.root.grab_current() or self.app.root
+        dialog=ProjectManager(parent,self.app.home)
+        if dialog.result is None:
+            return
+        identity,state=dialog.result
+        source,signature,ordinal=identity
+        try:
+            verify_playback_source(source,signature)
+            if self.parts and not messagebox.askyesno('Ses projeleri','Mevcut bölüm listesi değiştirilsin mi?',parent=parent):
+                return
+            if self.app.job or self.app.recording_session is not None:
+                return
+            self.app.play(source,state['parts'][0][0],audio_index=ordinal)
+            if self.part_identity()!=(Path(source).resolve(),tuple(signature),ordinal):
+                return
+            self.parts=state['parts']
+            self.redraw()
+            self.edit_parts(recovered_state=state)
+        except (OSError,ValueError) as error:
+            messagebox.showwarning('Ses projeleri',str(error),parent=parent)
+
+    def edit_parts(self,*,recovered_state=None):
         if not self.path or not self.source_valid():
             return
         parent = self.app.root.grab_current() or self.app.root
         identity = self.part_identity()
         parts=list(self.parts)
-        draft=None
+        draft=recovered_state
         try:
-            recovered=load_draft(self.app.home,*identity)
-            if recovered['parts']!=parts or recovered['effects'] is not None:
+            recovered=load_draft(self.app.home,*identity) if recovered_state is None else recovered_state
+            if recovered_state is not None:
+                parts=recovered['parts']
+            elif recovered['parts']!=parts or recovered['effects'] is not None:
                 if messagebox.askyesno('Ses projesi kurtarma',
                         f'Yerel taslak bulundu: {len(recovered["parts"])} bölüm. '
                         'Klipleri ve efekt ayarlarını geri yükle? '
