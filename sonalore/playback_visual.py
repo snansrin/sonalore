@@ -17,6 +17,7 @@ from .silence_dialog import SilenceDialog
 from .effects_dialog import EffectsDialog
 from .spectrogram_window import open_spectrogram
 from .track_compare import open_tracks
+from .stereo_window import open_stereo
 from .spectrogram import MAX_SECONDS
 
 from .report import stamp
@@ -201,6 +202,7 @@ class PlaybackVisual:
         self.loop_count = 0
         self.spectrogram_lock = threading.Lock()
         self.track_compare_lock = threading.Lock()
+        self.stereo_lock = threading.Lock()
         self.effect_preview_lock = threading.Lock()
         self.marks = []
         self.marks_path = None
@@ -280,6 +282,8 @@ class PlaybackVisual:
         view.vad_button.pack(side='left',padx=(4,0))
         view.tracks_button = ttk.Button(clip_controls,text='Ses izleri',command=self.show_tracks)
         view.tracks_button.pack(side='left',padx=(4,0))
+        view.stereo_button = ttk.Button(clip_controls,text='Stereo L/R',command=self.show_stereo)
+        view.stereo_button.pack(side='left',padx=(4,0))
         speech_controls = ttk.Frame(view.advanced)
         speech_controls.pack(fill='x',pady=(2,0))
         view.prev_speech = ttk.Button(speech_controls,text='‹ Konuşma',command=lambda:self.jump_speech(-1))
@@ -427,7 +431,7 @@ class PlaybackVisual:
                      '_wave_cache', '_overlay_cache', 'spectrum_button', 'ruler',
                      'add_part_button','parts_button','reset_parts_button',
                      'save_project_button','load_project_button','levels','trim_button','vad','vad_button',
-                     'prev_speech','next_speech','keep_speech','advanced','advanced_button','tracks_button'):
+                     'prev_speech','next_speech','keep_speech','advanced','advanced_button','tracks_button','stereo_button'):
             if hasattr(view, name):
                 delattr(view, name)
 
@@ -850,6 +854,30 @@ class PlaybackVisual:
         else:
             self.app.play(self.path, ms/1000, audio_index=self.audio_index)
 
+    def show_stereo(self):
+        if not self.data or not self.source_valid() or self.stereo_lock.locked():
+            return
+        lower,upper=self.data['start'],self.data['end']
+        start,end=self.selection or (max(lower,min(self.position,upper)-5),upper)
+        end=min(end,start+30)
+        if end<=start:
+            return
+        parent=self.app.root.grab_current() or self.app.root
+        open_stereo(parent,self.path,start,end,self.audio_index,list(self.signature),
+                    self.stereo_lock,self.export_stereo_window)
+
+    def export_stereo_window(self,parent,source,start,end,ordinal,signature,left,right):
+        if self.app.job or self.app.recording_session is not None:
+            return
+        verify_playback_source(source,signature)
+        dest=filedialog.asksaveasfilename(parent=parent,title='Stereo FLAC kaydet',
+                 defaultextension='.flac',filetypes=[('FLAC ses','*.flac')],initialfile='stereo.flac')
+        if not dest or self.app.job or self.app.recording_session is not None:
+            return
+        self.app.spawn([sys.executable,'-u','-m','sonalore','export-stereo',str(source),dest,
+                        str(start),str(end),str(ordinal),json.dumps(signature),str(left),str(right)],
+                       cwd=self.app.home,kind='clip')
+
     def show_tracks(self):
         if not self.data or not self.source_valid() or self.track_compare_lock.locked():
             return
@@ -985,6 +1013,7 @@ class PlaybackVisual:
                                    state='normal' if self.loop_range or can_loop else 'disabled')
         view.spectrum_button.configure(state='normal' if data else 'disabled')
         view.tracks_button.configure(state='normal' if data else 'disabled')
+        view.stereo_button.configure(state='normal' if data else 'disabled')
         view.mark_button.configure(state='normal' if data and self.marks_path else 'disabled')
         view.marks_button.configure(text=f'İşaretler ({len(self.marks)})', state='normal' if self.marks else 'disabled')
         view.clip_button.configure(state='normal' if data and self.selection else 'disabled')

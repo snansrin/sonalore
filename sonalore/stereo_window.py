@@ -1,0 +1,112 @@
+"""Native stereo channel inspector; decode worker owns no Tk references."""
+import queue
+import subprocess
+import threading
+import tkinter as tk
+from tkinter import ttk,messagebox
+from .stereo_audio import stereo_pcm, channel_levels, validate_gains, RATE
+from .report import stamp
+
+
+def open_stereo(parent,path,start,end,ordinal,signature,lock,export):
+    if not lock.acquire(blocking=False):
+        return
+    events=queue.Queue(maxsize=1)
+
+    def worker():
+        try:
+            samples=stereo_pcm(path,start,end,ordinal,signature)
+            events.put(((channel_levels(samples),start+len(samples)/(2*RATE)),None))
+        except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
+            events.put((None,str(error)))
+        finally:
+            lock.release()
+
+    try:
+        window=tk.Toplevel(parent)
+        window.title('SonaLore · Stereo kanallar')
+        window.transient(parent)
+        frame=ttk.Frame(window,padding=10)
+        frame.pack(fill='both',expand=True)
+        status=ttk.Label(frame,text='Stereo kanallar okunuyor…',wraplength=580)
+        status.pack(anchor='w')
+        canvas=tk.Canvas(frame,width=580,height=180,bg='#17212b',highlightthickness=0)
+        canvas.pack(fill='both',expand=True,pady=6)
+        gains=[]
+        for label in ('Sol L','Sağ R'):
+            row=ttk.Frame(frame)
+            row.pack(fill='x',pady=2)
+            ttk.Label(row,text=label+' · kazanç (−24…+12 dB)').pack(side='left')
+            entry=ttk.Spinbox(row,from_=-24,to=12,increment=1,width=7)
+            entry.set('0')
+            entry.pack(side='right')
+            gains.append(entry)
+        ttk.Label(frame,text='16 kHz stereo FLAC · pozitif kazanç tepeye göre sınırlandırılır. '
+                  'Grafik işlenmemiş kaynak kanallarını gösterir.',wraplength=580).pack(anchor='w',pady=4)
+        controls=ttk.Frame(frame)
+        controls.pack(fill='x')
+        state={'data':None,'timer':None}
+
+        def draw(event=None):
+            if state['data'] is None:
+                return
+            canvas.delete('all')
+            rows,actual_end=state['data']
+            width=max(1,canvas.winfo_width())
+            height=max(1,canvas.winfo_height())
+            left,right=100,max(101,width-10)
+            lane=max(1,(height-22)/2)
+            for i,(label,color,row) in enumerate(zip(('L · Sol','R · Sağ'),('#85c4f7','#60a987'),rows)):
+                center=(i+.5)*lane
+                canvas.create_text(6,center-10,text=label,fill=color,anchor='w')
+                canvas.create_text(6,center+7,text=f'{row["peak_dbfs"]:.1f} dBFS',fill='#cbd5e1',anchor='w')
+                canvas.create_line(left,center,right,center,fill='#344359')
+                for j,peak in enumerate(row['peaks']):
+                    x=left+(j+.5)*(right-left)/len(row['peaks'])
+                    h=peak*lane*.43
+                    canvas.create_line(x,center-h,x,center+h,fill=color)
+            canvas.create_text(left,height-10,text=stamp(start),fill='#cbd5e1',anchor='w')
+            canvas.create_text(right,height-10,text=stamp(actual_end),fill='#cbd5e1',anchor='e')
+
+        def save():
+            if state['data'] is None:
+                return
+            try:
+                left,right=validate_gains(*(float(e.get().replace(',','.')) for e in gains))
+                export(window,path,start,min(end,state['data'][1]),ordinal,signature,left,right)
+            except (OSError,ValueError) as error:
+                messagebox.showwarning('Stereo kanallar',str(error),parent=window)
+
+        button=ttk.Button(controls,text='Stereo FLAC aktar',command=save,state='disabled')
+        button.pack(side='left')
+        ttk.Button(controls,text='Kapat',command=window.destroy).pack(side='right')
+
+        def poll():
+            state['timer']=None
+            try:
+                data,error=events.get_nowait()
+            except queue.Empty:
+                state['timer']=window.after(80,poll)
+                return
+            if error:
+                status.configure(text=error)
+                return
+            state['data']=data
+            rows,actual_end=data
+            status.configure(text=f'İz {ordinal+1} · {stamp(start)} – {stamp(actual_end)} · '
+                             f'RMS L {rows[0]["rms_dbfs"]:.1f} / R {rows[1]["rms_dbfs"]:.1f} dBFS')
+            button.configure(state='normal')
+            draw()
+
+        def close(event):
+            if event.widget is window and state['timer'] is not None:
+                window.after_cancel(state['timer'])
+                state['timer']=None
+
+        canvas.bind('<Configure>',draw)
+        window.bind('<Destroy>',close,add='+')
+        threading.Thread(target=worker,daemon=True).start()
+    except BaseException:
+        lock.release()
+        raise
+    state['timer']=window.after(80,poll)

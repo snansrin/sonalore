@@ -98,6 +98,15 @@ def parser():
     balance.add_argument('spans',type=json.loads)
     balance.add_argument('audio_index',type=int)
     balance.add_argument('signature',type=json.loads)
+    stereo = sub.add_parser('export-stereo',help='İki kanallı ses penceresini ayrı kazançlarla aktar')
+    stereo.add_argument('source',type=Path)
+    stereo.add_argument('destination',type=Path)
+    stereo.add_argument('start',type=float)
+    stereo.add_argument('end',type=float)
+    stereo.add_argument('audio_index',type=int)
+    stereo.add_argument('signature',type=json.loads)
+    stereo.add_argument('left',type=float)
+    stereo.add_argument('right',type=float)
     for command in (waveclip,sequence):
         command.add_argument('--effects',type=json.loads,default=None)
     ask = sub.add_parser('ask-recording', help='Yerel kanıtlarla kayıt hakkında soru sor')
@@ -432,6 +441,11 @@ def main(argv=None):
                 data=load(path)
                 return data.get('speaker_turns') if isinstance(data,dict) else data
             print(json.dumps(score_turns(read_turns(a.reference),read_turns(a.hypothesis)),ensure_ascii=False,indent=2))
+            return 0
+        if a.command == 'export-stereo':
+            from .stereo_audio import export_stereo
+            export_stereo(a.source,a.destination,a.start,a.end,a.audio_index,a.signature,a.left,a.right)
+            print('OK: Stereo FLAC oluşturuldu.')
             return 0
         if a.command == 'export-speaker-balance':
             from .speaker_balance import export_speaker_balance
