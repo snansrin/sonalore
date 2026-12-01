@@ -102,21 +102,23 @@ class PlaybackVisual:
         self.active = True
         self.started = time.monotonic()
         self.state, self.data = 'loading', None
-        self.pending = (self.generation, path, self.start, self.duration, audio_index)
+        self.pending = (self.generation, self.path, self.start, self.duration, audio_index, self.signature)
         self.launch()
         self.redraw()
 
     def launch(self):
         if self.busy or self.pending is None:
             return
-        generation, path, start, duration, ordinal = self.pending
+        generation, path, start, duration, ordinal, signature = self.pending
         self.pending = None
         self.busy = True
         events = self.events
 
         def worker():
             try:
+                verify_playback_source(path, signature)
                 data = playback_waveform(path, start, duration, audio_index=ordinal)
+                verify_playback_source(path, signature)
                 events.put((generation, data))
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                 events.put((generation, None))
@@ -152,11 +154,34 @@ class PlaybackVisual:
         if self.active != active:
             dirty = True
         self.active = active
+        if active and self.advance_preview():
+            dirty = True
         if dirty:
             self.redraw()
 
+    def advance_preview(self):
+        """Advance to another bounded window, without restarting the audio."""
+        data = self.data
+        if self.paused or not data or self.position < data['end']:
+            return False
+        end = data.get('source_end')
+        if self.limit is not None:
+            end = self.limit if end is None else min(end, self.limit)
+        if end is None or self.position >= end-.1:
+            return False
+        if not self.source_valid():
+            return False
+        self.generation += 1
+        self.data = None
+        self.state = 'loading'
+        self.pending = (self.generation, self.path, self.position, end-self.position,
+                        self.audio_index, self.signature)
+        self.launch()
+        return True
+
     def seek_event(self, event):
         if self.data and (self.active or self.paused):
+            event.widget.focus_set()
             fraction = max(0, min(1, event.x/max(1, event.widget.winfo_width())))
             self.seek(self.data['start'] + fraction*(self.data['end']-self.data['start']))
 

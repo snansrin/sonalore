@@ -1753,7 +1753,7 @@ class Studio:
         self.player = None
 
     def stop_player(self):
-        self.terminate_player()
+        Studio.terminate_player(self)
         if hasattr(self,'playback_visual'): self.playback_visual.stop()
         if hasattr(self,'playback_state'): self.playback_state.set('Ses durduruldu')
         if hasattr(self,'playback_stop'): self.playback_stop.configure(state='disabled')

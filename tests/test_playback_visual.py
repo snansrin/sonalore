@@ -63,3 +63,25 @@ class PlaybackVisualTests(unittest.TestCase):
             v.seek(21)
             app.stop_player.assert_called_once()
             self.assertEqual(app.restart_playback.call_count,2)
+
+    def test_long_playback_advances_preview_without_restarting_audio(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'long.wav'
+            path.write_bytes(b'local fixture')
+            app = SimpleNamespace(dark=False, restart_playback=Mock())
+            v = PlaybackVisual(app)
+            with patch.object(v, 'launch'), patch('sonalore.playback_visual.time.monotonic', return_value=100):
+                v.begin(path, 0, None, 1, 1)
+            v.data = {'start': 0, 'end': 1800, 'source_end': 3700, 'peaks': [.4]}
+            with patch.object(v, 'launch') as launch, patch('sonalore.playback_visual.time.monotonic', return_value=1901):
+                v.poll(True)
+                launch.assert_called_once()
+            self.assertEqual(v.position, 1801)
+            self.assertEqual(v.pending[2:5], (1801, 1899, 1))
+            self.assertIsNone(v.data)
+            self.assertEqual(v.state, 'loading')
+            app.restart_playback.assert_not_called()
+            v.data = {'start': 1801, 'end': 3700, 'source_end': 3700, 'peaks': [.3]}
+            v.position = 3700
+            self.assertFalse(v.advance_preview())

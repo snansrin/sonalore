@@ -55,4 +55,5 @@ def playback_waveform(path, start, duration=None, *, audio_index=0):
     width = min(OVERVIEW_BINS, len(data))
     peaks = [max(abs(x) for x in data[i*len(data)//width:(i+1)*len(data)//width])/32768
              for i in range(width)]
-    return dict(start=start, end=min(end, start+len(data)/OVERVIEW_RATE), peaks=peaks)
+    return dict(start=start, end=min(end, start+len(data)/OVERVIEW_RATE), peaks=peaks,
+                source_end=total if total is not None and total > 0 else None)
