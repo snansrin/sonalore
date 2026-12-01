@@ -191,3 +191,29 @@ class PlaybackVisualTests(unittest.TestCase):
             seek.assert_called_with(12)
             self.assertEqual(v.seek_edge(True), 'break')
             seek.assert_called_with(42)
+
+    def test_preview_preserves_parts_when_source_is_unchanged(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'clip.wav'
+            path.write_bytes(b'fixture')
+            app = SimpleNamespace(dark=False)
+            v = PlaybackVisual(app)
+            with patch.object(v,'launch'):
+                v.begin(path,0,None,0,1)
+                v.parts = [(1,2),(4,6)]
+                def play(source,start,duration,*,audio_index):
+                    v.stop()
+                    v.begin(source,start,duration,audio_index,1)
+                app.play = Mock(side_effect=play)
+                v.preview_part((4,6),v.part_identity())
+                app.play.assert_called_once_with(path.resolve(),4,2,audio_index=0)
+                self.assertEqual(v.parts,[(1,2),(4,6)])
+
+    def test_move_parts_keeps_original_list_and_respects_edges(self):
+        from sonalore.parts_dialog import move_part
+        original = [(0,1),(2,3),(4,5)]
+        self.assertEqual(move_part(original,1,-1), ([(2,3),(0,1),(4,5)],0))
+        self.assertEqual(move_part(original,0,-1), (original,0))
+        self.assertEqual(move_part(original,2,1), (original,2))
+        self.assertEqual(original,[(0,1),(2,3),(4,5)])

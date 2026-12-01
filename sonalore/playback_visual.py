@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 from .waveform_marks import marker_file, read_markers, set_marker
 from .marker_dialog import MarkerDialog
+from .parts_dialog import PartsDialog
 from .spectrogram_window import open_spectrogram
 from .spectrogram import MAX_SECONDS
 
@@ -240,7 +241,7 @@ class PlaybackVisual:
         edit_controls.pack(fill='x',pady=(2,0))
         view.add_part_button = ttk.Button(edit_controls,text='Bölüm ekle',command=self.add_part)
         view.add_part_button.pack(side='left')
-        view.parts_button = ttk.Button(edit_controls,text='Birleştir (0)',command=self.export_parts)
+        view.parts_button = ttk.Button(edit_controls,text='Bölümler (0)',command=self.edit_parts)
         view.parts_button.pack(side='left',padx=(4,0))
         view.reset_parts_button = ttk.Button(edit_controls,text='Listeyi temizle',command=self.reset_parts)
         view.reset_parts_button.pack(side='left',padx=(4,0))
@@ -479,7 +480,10 @@ class PlaybackVisual:
             return
         start, end = self.selection
         # Explicitly bounded clip; retain the original source and track identity.
+        parts,identity = list(self.parts),self.part_identity()
         self.app.play(self.path, start, end-start, audio_index=self.audio_index)
+        if self.part_identity() == identity:
+            self.parts = parts
         # Preserve the selection for repeat playback/export after the new decode.
         if self.path is not None and self.state != 'idle':
             self.selection = (start, end)
@@ -541,6 +545,33 @@ class PlaybackVisual:
     def reset_parts(self):
         self.parts = []
         self.redraw()
+
+    def part_identity(self):
+        return (self.path,tuple(self.signature or ()),self.audio_index)
+
+    def preview_part(self,part,identity):
+        if self.part_identity() != identity or not self.source_valid():
+            return
+        parts = list(self.parts)
+        a,b = part
+        self.app.play(self.path,a,b-a,audio_index=self.audio_index)
+        if self.part_identity() == identity:
+            self.parts = parts
+            self.redraw()
+
+    def edit_parts(self):
+        if not self.parts or not self.source_valid():
+            return
+        parent = self.app.root.grab_current() or self.app.root
+        identity = self.part_identity()
+        dialog = PartsDialog(parent,self.parts,lambda part:self.preview_part(part,identity))
+        if dialog.result is None or self.part_identity() != identity or not self.source_valid():
+            return
+        action,parts = dialog.result
+        self.parts = validate_intervals(parts) if parts else []
+        self.redraw()
+        if action == 'export' and self.parts:
+            self.export_parts()
 
     def export_parts(self):
         if not self.parts or self.app.job or self.app.recording_session is not None or not self.source_valid():
@@ -738,7 +769,7 @@ class PlaybackVisual:
         view.export_button.configure(state='normal' if data and self.selection else 'disabled')
         view.clear_button.configure(state='normal' if self.selection else 'disabled')
         view.add_part_button.configure(state='normal' if data and self.selection else 'disabled')
-        view.parts_button.configure(text=f'Birleştir ({len(self.parts)})',state='normal' if self.parts else 'disabled')
+        view.parts_button.configure(text=f'Bölümler ({len(self.parts)})',state='normal' if self.parts else 'disabled')
         view.reset_parts_button.configure(state='normal' if self.parts else 'disabled')
         enabled = self.active or self.paused
         view.pause_button.configure(text='Devam et' if self.paused else 'Duraklat',
