@@ -85,7 +85,7 @@ def export_waveform_sequence(source, destination, intervals, audio_index, signat
             names.append(name)
             total_samples += flac_sample_count(folder/name)
         # Only generated relative filenames enter the concat manifest.
-        (folder/'parts.txt').write_text(''.join(f"file '{name}'\\n" for name in names),encoding='ascii')
+        (folder/'parts.txt').write_text(''.join(f"file '{name}'\n" for name in names),encoding='ascii')
         target = folder/'joined.flac'
         stage('Ses bölümleri birleştiriliyor')
         args = ['ffmpeg','-nostdin','-v','error','-protocol_whitelist','file,pipe',

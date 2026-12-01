@@ -548,9 +548,9 @@ class PlaybackVisual:
         parent = self.app.root.grab_current() or self.app.root
         source, ordinal, signature = self.path,self.audio_index,list(self.signature)
         parts = list(self.parts)
-        preview = '\\n'.join(f'{i+1}. {stamp(a)} – {stamp(b)}' for i,(a,b) in enumerate(parts))
+        preview = '\n'.join(f'{i+1}. {stamp(a)} – {stamp(b)}' for i,(a,b) in enumerate(parts))
         if not messagebox.askokcancel('Bölümleri birleştir',
-                'Bölümler aşağıdaki sırayla tek FLAC dosyasına aktarılır:\\n'+preview,parent=parent):
+                'Bölümler aşağıdaki sırayla tek FLAC dosyasına aktarılır:\n'+preview,parent=parent):
             return
         destination = filedialog.asksaveasfilename(parent=parent,title='Birleşik ses klibini kaydet',
                       defaultextension='.flac',filetypes=[('FLAC ses','*.flac')],initialfile='birlesik-klip.flac')
