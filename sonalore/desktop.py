@@ -27,7 +27,7 @@ from .privacy import private_home, local_model_name
 from .runtime import cpu_retry, native_crash, failure_details
 from .hardware import resolved_command
 from .benchmark_gate import benchmark_busy
-from .performance_presets import PRESETS,preset_settings
+from .performance_presets import PRESETS,preset_settings,recommend_profile
 from .model_setup import recommended_llm, MODEL_GB, WHISPER_GB, ram_gib, refresh_windows_path, preparation_summary
 from . import open_speakers
 from .speaker_evidence import STATUS_LABELS, overlap_windows
@@ -2038,6 +2038,41 @@ class Studio:
                 status.configure(text='Ayarlar uygulandı ancak çalışma alanı kaydedilemedi.')
                 return
             win.destroy()
+        advice=ttk.Label(panel,text='Donanım önerisi henüz alınmadı.',wraplength=460)
+        advice.pack(anchor='w',pady=(4,0))
+        results=queue.Queue()
+        timer=None
+        def worker():
+            try:
+                from .hardware import probe
+                _,description=recommend_profile(probe())
+                results.put(description)
+            except (OSError,ValueError,TypeError,KeyError):
+                results.put('Donanım önerisi alınamadı.')
+        def poll():
+            nonlocal timer
+            timer=None
+            try:
+                description=results.get_nowait()
+            except queue.Empty:
+                timer=win.after(100,poll)
+                return
+            advice.configure(text=description)
+            suggest.configure(state='normal')
+        def request_advice():
+            nonlocal timer
+            if timer is not None or self.job or self.recording_session is not None or benchmark_busy():
+                return
+            suggest.configure(state='disabled')
+            advice.configure(text='Yerel modeller ve boş bellek kontrol ediliyor…')
+            threading.Thread(target=worker,daemon=True).start()
+            timer=win.after(100,poll)
+        def close(event):
+            if event.widget is win and timer is not None:
+                win.after_cancel(timer)
+        win.bind('<Destroy>',close,add='+')
+        suggest=ttk.Button(panel,text='Donanıma göre öner',command=request_advice)
+        suggest.pack(anchor='w',pady=(3,0))
         bar=ttk.Frame(panel); bar.pack(fill='x',pady=(8,0))
         ttk.Button(bar,text='Vazgeç',command=win.destroy).pack(side='left')
         ttk.Button(bar,text='Profili uygula',command=apply).pack(side='right')
