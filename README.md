@@ -11,7 +11,7 @@
   <a href="https://github.com/snansrin/sonalore/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/snansrin/sonalore/actions/workflows/ci.yml/badge.svg?branch=main"></a>
 </p>
 
-<!-- release-downloads:v0.3.36 -->
+<!-- release-downloads:v0.3.37 -->
 <p align="center">
   <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.36/SonaLore-0.3.36-windows.zip"><img src="docs/assets/download-windows.svg" width="340" alt="Windows indir"></a>
   <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.36/SonaLore-0.3.36-linux.zip"><img src="docs/assets/download-linux.svg" width="340" alt="Linux indir"></a>
@@ -46,6 +46,8 @@ Paketli kurulum Git gerektirmez. Aynı kullanıcı için tek çalışma ortamın
 Ana sayfa, Kayıtlar, Hafıza, Bilgi ağı, Görevler, Kişiler ve Projeler görünümü aynı yerel arşivi kullanır. Ctrl+K hafıza aramasını açar. Kaynak ve görev adayları birbirinden ayrılır; ilgili kayda ve zaman damgasına geçilebilir. Kişiler kayıt içi konuşmacı etiketleridir, otomatik kimlik eşleştirmesi yapılmaz. [Arayüz ilkeleri ve kapsamı](docs/WORKSPACE_DESIGN.md).
 
 ## Neler yapabilir?
+
+> 0.3.37 kaynak sürümü: hazır Whisper performans profilleri, donanım önerisi, model yükleme öncesi tahmini RAM/VRAM kontrolü, yerel Ollama kaynakları ve benchmark çakışma koruması. Üstteki indirme bağlantıları yalnızca doğrulanmış son paketi gösterir.
 
 - Ses/video dosyalarını ve klasörleri işleme, yerel mikrofon kaydı, bekleyen dosya kuyruğu.
 - Whisper ile Türkçe ve çok dilli transkripsiyon; hız, standart ve hassas kalite profilleri, özel terim listeleri, CPU veya uygun CUDA donanımı.
