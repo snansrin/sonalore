@@ -33,6 +33,46 @@ def available_ram_mb():
     return None
 
 
+def free_vram_mb():
+    """Conservative minimum free NVIDIA VRAM; None if not measured."""
+    exe=shutil.which('nvidia-smi')
+    if not exe:
+        return None
+    try:
+        result=subprocess.run([exe,'--query-gpu=memory.free','--format=csv,noheader,nounits'],
+            capture_output=True,text=True,check=True,timeout=4,
+            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        values=[int(line.strip()) for line in result.stdout.splitlines() if line.strip()]
+        if values and min(values)>=0:
+            return min(values)
+    except (OSError,ValueError,subprocess.SubprocessError):
+        pass
+    return None
+
+
+def check_load_memory(model,device,compute):
+    """Check only known model/compute combinations before loading, not cache hits."""
+    if model not in MODELS:
+        return
+    if device=='cpu' and compute=='int8':
+        available=available_ram_mb()
+        required=CPU_RAM_MB[model]+RAM_RESERVE_MB
+        label='RAM'
+    elif device=='cuda' and compute=='float16':
+        available=free_vram_mb()
+        required=VRAM_MB[model]
+        label='VRAM'
+    else:
+        return
+    if available is not None and available<required:
+        message=(f'{model}: boş {label} {available} MiB; tahmini güvenlik sınırı {required} MiB. '
+                 'Diğer uygulamaları kapatın veya daha küçük bir model seçin.')
+        if device=='cuda':
+            from .runtime import CUDAUnavailable
+            raise CUDAUnavailable(message)
+        raise ValueError(message)
+
+
 def choose(cached, cuda=False, vram=0, quality='standard', offline=False, ram_available=None):
     cached = set(cached) & set(MODELS)
     order = ('large-v3','large-v3-turbo','medium','small','base','tiny') if quality=='precision' else (
