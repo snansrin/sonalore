@@ -298,7 +298,10 @@ class Analyst:
         if quote_parts:
             print(f'ÖZET UYARISI: {quote_parts} bölüm AI yanıt sınırı veya geçerli not eksikliği nedeniyle kaynak alıntısı olarak korundu.', flush=True)
         notes=merge(parts)
-        from .action_conflicts import flag_action_conflicts
+        from .action_conflicts import deduplicate_actions,flag_action_conflicts
+        duplicates=deduplicate_actions(notes)
+        if duplicates:
+            print(f'ÖZET BİLGİSİ: {duplicates} yinelenen görev kaynakları korunarak birleştirildi.', flush=True)
         count=flag_action_conflicts(notes)
         if count:
             print(f'ÖZET BİLGİSİ: {count} görevde çelişkili sorumlu veya tarih alanları incelemeye ayrıldı.', flush=True)
