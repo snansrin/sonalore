@@ -48,7 +48,7 @@ def search_ledger(home, query, limit=20):
                 rows = load(directory/'transcript.json')['rows']
                 notes = load(directory/'notes.json')
                 title = archive_title(directory)
-                if notes.get('mode') not in ('ollama', 'extractive'):
+                if notes.get('mode') not in ('ollama', 'extractive', 'mixed'):
                     continue
                 entries = ledger_entries(rows, notes['sections'])
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -59,8 +59,11 @@ def search_ledger(home, query, limit=20):
                 if not match:
                     continue
                 score = 4 * len(match) / len(q) + len(q & terms(title)) / len(q)
+                kind=entry['kind']
+                if notes['mode']=='extractive' or entry['title'].startswith('Kaynak alıntısı ·'):
+                    kind += ' · Alıntı'
                 yield dict(score=score, directory=directory, ident=entry['ident'],
-                           title=title, time=stamp(entry['start'])[:8], kind=entry['kind'],
+                           title=title, time=stamp(entry['start'])[:8], kind=kind,
                            text=entry['text'][:400], speaker=entry['speaker'],
                            refs=entry['refs'], evidence=entry['evidence'],
                            mode=notes['mode'])
