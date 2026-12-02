@@ -13,12 +13,12 @@
 
 <!-- release-downloads:v0.3.37 -->
 <p align="center">
-  <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.36/SonaLore-0.3.36-windows.zip"><img src="docs/assets/download-windows.svg" width="340" alt="Windows indir"></a>
-  <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.36/SonaLore-0.3.36-linux.zip"><img src="docs/assets/download-linux.svg" width="340" alt="Linux indir"></a>
+  <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.37/SonaLore-0.3.37-windows.zip"><img src="docs/assets/download-windows.svg" width="340" alt="Windows indir"></a>
+  <a href="https://github.com/snansrin/sonalore/releases/download/v0.3.37/SonaLore-0.3.37-linux.zip"><img src="docs/assets/download-linux.svg" width="340" alt="Linux indir"></a>
 </p>
 
-<p align="center"><strong>v0.3.36 · Windows ve Linux ön sürümü</strong></p>
-<p align="center"><a href="https://github.com/snansrin/sonalore/releases/tag/v0.3.36">Sürüm ve SHA-256 doğrulama dosyaları</a> · <a href="SUPPORT.md">Destek ve sorun giderme</a></p>
+<p align="center"><strong>v0.3.37 · Windows ve Linux ön sürümü</strong></p>
+<p align="center"><a href="https://github.com/snansrin/sonalore/releases/tag/v0.3.37">Sürüm ve SHA-256 doğrulama dosyaları</a> · <a href="SUPPORT.md">Destek ve sorun giderme</a></p>
 <!-- /release-downloads -->
 
 ---
