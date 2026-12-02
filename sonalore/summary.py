@@ -297,7 +297,12 @@ class Analyst:
         mode = 'mixed' if ai_parts and quote_parts else 'extractive' if quote_parts else 'ollama'
         if quote_parts:
             print(f'ÖZET UYARISI: {quote_parts} bölüm AI yanıt sınırı veya geçerli not eksikliği nedeniyle kaynak alıntısı olarak korundu.', flush=True)
-        return merge(parts), mode
+        notes=merge(parts)
+        from .action_conflicts import flag_action_conflicts
+        count=flag_action_conflicts(notes)
+        if count:
+            print(f'ÖZET BİLGİSİ: {count} görevde çelişkili sorumlu veya tarih alanları incelemeye ayrıldı.', flush=True)
+        return notes, mode
 
     def summarize(self, rows):
         if not self.a.llm:
