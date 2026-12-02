@@ -1,5 +1,5 @@
 import unittest
-from sonalore.performance_presets import PRESETS,preset_settings
+from sonalore.performance_presets import PRESETS,preset_settings,recommend_profile
 
 
 class PerformancePresetTests(unittest.TestCase):
@@ -20,3 +20,30 @@ class PerformancePresetTests(unittest.TestCase):
     def test_invalid_profile_rejected(self):
         with self.assertRaises(ValueError):
             preset_settings('unknown')
+
+
+class RecommendationTests(unittest.TestCase):
+    def test_gpu_fast_profile(self):
+        name,detail=recommend_profile(dict(cached=['small','large-v3'],cuda=True,vram=11000,ram_available=8000))
+        self.assertEqual(name,'Performans')
+        self.assertIn('small / CUDA',detail)
+
+    def test_cpu_economy_and_balanced(self):
+        name,_=recommend_profile(dict(cached=['small','base'],ram_available=2500))
+        self.assertEqual(name,'Ekonomik')
+        name,_=recommend_profile(dict(cached=['small','base'],ram_available=8000))
+        self.assertEqual(name,'Dengeli')
+
+    def test_no_unverified_cpu_recommendation(self):
+        for data in (dict(cached=['base']),dict(cached=['base'],ram_available=1000),dict(cached=[],ram_available=8000)):
+            self.assertIsNone(recommend_profile(data)[0])
+
+    def test_gpu_with_only_large_model(self):
+        name,detail=recommend_profile(dict(cached=['large-v3'],cuda=True,vram=11000))
+        self.assertEqual(name,'Dengeli')
+        self.assertIn('large-v3 / CUDA',detail)
+
+    def test_tiny_only_does_not_recommend_missing_base(self):
+        name,detail=recommend_profile(dict(cached=['tiny'],ram_available=2000))
+        self.assertEqual(name,'Dengeli')
+        self.assertIn('tiny / CPU',detail)
