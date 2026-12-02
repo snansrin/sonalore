@@ -55,6 +55,9 @@ def verify_release(repo, version, commit):
     wheel_name = f'sonalore-{version}-py3-none-any.whl'
     if len(artifacts) != 1 or artifacts[0].get('filename') != wheel_name:
         raise ValueError('Unexpected release wheel')
+    public_wheel = download(wheel_name, 50 * 1024**2)
+    if len(public_wheel) != artifacts[0]['bytes'] or hashlib.sha256(public_wheel).hexdigest() != artifacts[0]['sha256']:
+        raise ValueError('Public update wheel differs from release manifest')
     links = {}
     for platform in ('windows', 'linux'):
         name = f'SonaLore-{version}-{platform}.zip'
