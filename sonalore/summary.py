@@ -242,8 +242,21 @@ class Analyst:
                     notes = self.call(group, {r['id'] for r in group})
                 else:
                     notes = self.call(group, {r['id'] for r in group}, instruction)
-                parts.append(notes)
-                ai_parts += 1
+                # An empty validated result is not a successful AI summary.
+                # For normal reports retain the original evidence, explicitly labelled.
+                # Profile-specific summaries keep their existing strict failure policy.
+                if not any(notes[f] for f in FIELDS) and any(r['text'].strip() for r in group):
+                    if not fallback:
+                        raise ValueError('Yerel AI kaynaklı not üretemedi; mevcut rapor korunuyor.')
+                    quoted=extract(group)
+                    for items in quoted.values():
+                        for item in items:
+                            item['title']='Kaynak alıntısı · doğrulanmış AI notu yok'
+                    parts.append(quoted)
+                    quote_parts += 1
+                else:
+                    parts.append(notes)
+                    ai_parts += 1
                 advance(len(group))
                 return
             except OutputLimit:
@@ -283,7 +296,7 @@ class Analyst:
                 analyze(group, [15])
         mode = 'mixed' if ai_parts and quote_parts else 'extractive' if quote_parts else 'ollama'
         if quote_parts:
-            print(f'ÖZET UYARISI: {quote_parts} bölüm yerel AI sınırı nedeniyle kaynak alıntısı olarak korundu.', flush=True)
+            print(f'ÖZET UYARISI: {quote_parts} bölüm AI yanıt sınırı veya geçerli not eksikliği nedeniyle kaynak alıntısı olarak korundu.', flush=True)
         return merge(parts), mode
 
     def summarize(self, rows):
