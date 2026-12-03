@@ -72,8 +72,12 @@ def cached_with_status(root, namespace, config, create):
         from .storage import is_link
         from .privacy import data_home
         if root == data_home()/'cache' and not is_link(path) and not is_link(path.parent):
-            try: os.utime(path, None, follow_symlinks=False)
-            except OSError: pass
+            try:
+                os.utime(path, None, follow_symlinks=False)
+            except (OSError, NotImplementedError):
+                # Windows may not support no-follow timestamp updates. Cache
+                # recency is best-effort; never discard an already valid hit.
+                pass
         return value, True
     except (FileNotFoundError, ValueError):
         pass  # Replace incomplete or invalid JSON only after successful recomputation.
